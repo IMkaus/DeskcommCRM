@@ -3,6 +3,8 @@ import { Suspense } from "react";
 
 import { EntrarComGoogle } from "@/components/auth/EntrarComGoogle";
 import { SeOGoogleNaoEstiverDesligado } from "@/components/auth/SeOGoogleNaoEstiverDesligado";
+import estiloDaCasca from "@/components/auth/casca-de-acesso/casca-de-acesso.module.css";
+import { Alternador } from "@/components/auth/casca-de-acesso/Alternador";
 import { SignupForm } from "@/components/auth/SignupForm";
 import { Button } from "@/components/ui/button";
 import { marcaDaSaida } from "@/lib/branding/saida";
@@ -15,6 +17,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { lerCadastroNaTela, planoInicialDoSeletor, planosNaMoedaDoLink } from "@/lib/cobranca/cadastro";
 import { selecionarPlanoDoLink } from "@/lib/cobranca/selecao-do-link";
 import { tituloDaTelaPublica } from "@/lib/i18n/titulo-da-tela-publica";
+import { cn } from "@/lib/utils";
 
 // A aba no idioma do visitante, como o corpo (`lib/i18n/titulo-da-tela-publica.ts`).
 export const generateMetadata = () => tituloDaTelaPublica((t) => t("Criar conta"));
@@ -90,7 +93,7 @@ export default async function SignupPage({
     return (
       <div className="space-y-6 text-center">
         <div className="space-y-1.5">
-          <h1 className="text-2xl font-semibold tracking-tight">
+          <h1 className={cn("text-2xl font-bold tracking-tight", estiloDaCasca.exibicao)}>
             {t("Cadastro apenas por convite")}
           </h1>
           <p className="text-sm text-muted-foreground">
@@ -111,9 +114,21 @@ export default async function SignupPage({
   }
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-6 [@media(max-height:780px)]:space-y-4">
+      <Alternador
+        ativo="criar-conta"
+        hrefEntrar={convite ? `/login?next=${encodeURIComponent(`/team/accept-invite/${convite.token}`)}` : "/login"}
+        hrefCriarConta={convite ? `/signup?invite=${encodeURIComponent(convite.token)}` : "/signup"}
+        rotulos={{
+          navegacao: t("Alternar entre entrar e criar conta"),
+          entrar: t("Entrar"),
+          criarConta: t("Criar conta"),
+        }}
+      />
       <div className="space-y-1.5 text-center">
-        <h1 className="text-2xl font-semibold tracking-tight">{t("Criar conta")}</h1>
+        <h1 className={cn("text-3xl font-bold tracking-tight", estiloDaCasca.exibicao)}>
+          {t("Criar conta")}
+        </h1>
         <p className="text-sm text-muted-foreground">
           {convite
             ? t("Crie sua senha para entrar na empresa que te convidou")
@@ -160,19 +175,8 @@ export default async function SignupPage({
         </Suspense>
       )}
 
-      <p className="text-center text-sm text-muted-foreground">
-        {t("Já tem conta?")}{" "}
-        <Link
-          href={
-            convite
-              ? `/login?next=${encodeURIComponent(`/team/accept-invite/${convite.token}`)}`
-              : "/login"
-          }
-          className="font-medium text-foreground underline underline-offset-4"
-        >
-          {t("Entrar")}
-        </Link>
-      </p>
+      {/* "Entrar" mora só no alternador do topo (fork Scalium), que leva o
+          convite adiante para o login — ver o comentário em `login/page.tsx`. */}
     </div>
   );
 }

@@ -2,10 +2,13 @@ import Link from "next/link";
 import { Suspense } from "react";
 
 import { EntrarComGoogle } from "@/components/auth/EntrarComGoogle";
+import estiloDaCasca from "@/components/auth/casca-de-acesso/casca-de-acesso.module.css";
+import { Alternador } from "@/components/auth/casca-de-acesso/Alternador";
 import { LoginForm } from "@/components/auth/LoginForm";
 import { SeOGoogleNaoEstiverDesligado } from "@/components/auth/SeOGoogleNaoEstiverDesligado";
 import { verifyInviteToken } from "@/lib/auth/invite-token";
 import { marcaDaSaida } from "@/lib/branding/saida";
+import { cn } from "@/lib/utils";
 import { createClient } from "@/lib/supabase/server";
 import { idiomaDoVisitante } from "@/lib/i18n/idiomaAnonimo";
 import { traduzir } from "@/lib/i18n/dicionario";
@@ -37,9 +40,21 @@ export default async function LoginPage({
   const marca = await marcaDaSaida(null);
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-6 [@media(max-height:780px)]:space-y-4">
+      <Alternador
+        ativo="entrar"
+        hrefEntrar={"/login"}
+        hrefCriarConta={convite && invite ? `/signup?invite=${encodeURIComponent(invite)}` : "/signup"}
+        rotulos={{
+          navegacao: t("Alternar entre entrar e criar conta"),
+          entrar: t("Entrar"),
+          criarConta: t("Criar conta"),
+        }}
+      />
       <div className="space-y-1.5 text-center">
-        <h1 className="text-2xl font-semibold tracking-tight">{t("Entrar")}</h1>
+        <h1 className={cn("text-3xl font-bold tracking-tight", estiloDaCasca.exibicao)}>
+          {t("Entrar")}
+        </h1>
         <p className="text-sm text-muted-foreground">{marca.nome}</p>
       </div>
       {reset === "success" && (
@@ -155,25 +170,17 @@ export default async function LoginPage({
           <EntrarComGoogle next={next} />
         </SeOGoogleNaoEstiverDesligado>
       </Suspense>
-      <div className="space-y-2 text-center text-sm">
-        <p>
-          <Link
-            href="/login/forgot"
-            className="text-muted-foreground underline underline-offset-4 hover:text-foreground"
-          >
-            {t("Esqueci minha senha")}
-          </Link>
-        </p>
-        <p className="text-muted-foreground">
-          {t("Não tem conta?")}{" "}
-          <Link
-            href={convite && invite ? `/signup?invite=${encodeURIComponent(invite)}` : "/signup"}
-            className="font-medium text-foreground underline underline-offset-4"
-          >
-            {t("Criar conta")}
-          </Link>
-        </p>
-      </div>
+      {/* "Criar conta" mora só no alternador do topo (fork Scalium), que leva
+          o convite verificado adiante. Um segundo link com o mesmo nome torna
+          ambíguo "o link Criar conta". */}
+      <p className="text-center text-sm">
+        <Link
+          href="/login/forgot"
+          className="text-muted-foreground underline underline-offset-4 hover:text-foreground"
+        >
+          {t("Esqueci minha senha")}
+        </Link>
+      </p>
     </div>
   );
 }
