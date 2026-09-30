@@ -87,11 +87,13 @@ describe("Sidebar — controle de recolher no alto (#2722)", () => {
     expect(vi.mocked(toggleSidebar)).toHaveBeenCalledWith(false);
   });
 
-  it("recolhida: o «» existe fora da linha da logo, antes do menu", () => {
+  it("recolhida: o controle continua na linha da logo (fork Scalium: a logo É o botão), antes do menu", () => {
     comoPapel("admin");
     render(<Sidebar collapsed={true} />);
     const botao = screen.getByRole("button", { name: "Expandir sidebar" });
-    expect(linhaDaLogo()?.contains(botao)).toBe(false);
+    // No original, recolhida, o «» virava faixa sob a marca. No fork a marca
+    // inteira é o controle e só encolhe de altura — cabe nos 64px do trilho.
+    expect(linhaDaLogo()?.contains(botao)).toBe(true);
     expect(rodape()?.contains(botao)).toBe(false);
     // Antes do menu, não depois: o controle é o primeiro thing do alto.
     const menu = document.querySelector("nav")!;
@@ -133,12 +135,16 @@ describe("Sidebar — a marca não disputa a barra com o botão (#2722 / review 
     expect(botao).toHaveAttribute("title", "Expandir sidebar");
   });
 
-  it("aberta: o wrapper do botão é shrink-0, para não ser o primeiro espremido", () => {
+  it("aberta: a marca É o controle — não há segundo botão disputando a linha", () => {
+    // Fork Scalium: no lugar do botão ao lado da logo (que o original precisou
+    // proteger com shrink-0), o clique na própria marca recolhe e expande.
+    // Sem dois itens na linha, não há quem seja espremido.
     comoPapel("admin");
     render(<Sidebar collapsed={false} />);
     const botao = screen.getByRole("button", { name: "Recolher sidebar" });
-    // O botão é o CONTROLE — se ele encolher, some o que o usuário clica.
-    expect(botao.parentElement?.className).toContain("shrink-0");
+    const botoesNaLinha = linhaDaLogo()!.querySelectorAll("button");
+    expect(botoesNaLinha).toHaveLength(1);
+    expect(botoesNaLinha[0]).toBe(botao);
   });
 
   it("com marca própria: a imagem tem teto que encolhe, e o wrapper é min-w-0", () => {
@@ -151,10 +157,14 @@ describe("Sidebar — a marca não disputa a barra com o botão (#2722 / review 
     };
     render(<Sidebar collapsed={false} />);
     const img = document.querySelector("img")!;
-    // O review provou a pegadinha: `max-w-full` + `max-w-[10rem]` disputam a
-    // MESMA propriedade e só um vale. O teto tem de ser um único `min()`.
-    expect(img.className).toContain("max-w-[min(10rem,100%)]");
-    expect(img.className).not.toContain("max-w-[10rem]");
+    const botao = screen.getByRole("button", { name: "Recolher sidebar" });
+    // A logo é o conteúdo do botão (fork Scalium).
+    expect(botao.contains(img)).toBe(true);
+    // O review do original provou a pegadinha: `max-w-full` + `max-w-[...]`
+    // disputam a MESMA propriedade e só um vale. Um teto só: 11rem (176px)
+    // cabe nos 224px úteis da barra de 240px com `px-2`.
+    const tetos = img.className.split(/\s+/).filter((c) => c.startsWith("max-w-"));
+    expect(tetos).toEqual(["max-w-[11rem]"]);
     // `min-w-0` porque item de flex não encolhe abaixo do `min-width: auto`.
     expect(img.parentElement?.className).toContain("min-w-0");
   });

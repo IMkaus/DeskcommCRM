@@ -427,15 +427,14 @@ export function CampoDeLogo({
                 style={{ backgroundColor: fundo }}
               >
                 {(rotulo === t("Aparência escura") ? escuroEmVigor || emVigor : emVigor) ? (
-                  // A arte específica dispensa a moldura; o logo único conserva
-                  // a proteção do #659. A prévia simula ambos os temas lado a lado.
-                  <span
-                    className={
-                      rotulo === t("Aparência escura") && !escuroEmVigor
-                        ? "rounded-md bg-white px-2 py-1 shadow-sm"
-                        : undefined
-                    }
-                  >
+                  // Mesma regra da barra lateral (`components/shell/Sidebar.tsx`):
+                  // com arte própria do escuro, ela aparece crua; sem ela, a
+                  // aparência escura mostra o logo único como silhueta branca —
+                  // a prévia deixaria de ser prévia se mostrasse outra coisa.
+                  // As duas caixas renderizam lado a lado no MESMO tema real
+                  // (simulado via `style`), então a condição é o rótulo da caixa,
+                  // não a variante `dark:` do Tailwind.
+                  <span>
                     {/* <img> e não next/image pelo mesmo motivo da barra lateral e da
                       tela de acesso: a URL é do projeto de quem hospeda, e
                       `next/image` exige allowlist de domínios fechada em BUILD — a
@@ -449,7 +448,11 @@ export function CampoDeLogo({
                         undefined
                       }
                       alt={nomeEmVigor}
-                      className="max-h-12 w-auto max-w-full object-contain"
+                      className={
+                        rotulo === t("Aparência escura") && !escuroEmVigor
+                          ? "max-h-12 w-auto max-w-full object-contain [filter:brightness(0)_invert(1)]"
+                          : "max-h-12 w-auto max-w-full object-contain"
+                      }
                     />
                   </span>
                 ) : (

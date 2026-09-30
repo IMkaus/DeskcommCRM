@@ -2,8 +2,8 @@
 import Link from "next/link";
 import { useT } from "@/hooks/i18n/useT";
 import { usePathname } from "next/navigation";
-import { useEffect, useState, useTransition } from "react";
-import { ArrowRight, ArrowSquareOut, BookOpen, CaretDoubleLeft, CaretDoubleRight, CaretDown, Gear } from "@/lib/ui/icons";
+import { useEffect, useOptimistic, useState, useTransition } from "react";
+import { ArrowRight, ArrowSquareOut, BookOpen, CaretDown, Gear } from "@/lib/ui/icons";
 import { cn } from "@/lib/utils";
 import { toggleSidebar } from "@/app/actions/shell/toggleSidebar";
 import { useAuth } from "@/hooks/auth/AuthProvider";
@@ -30,6 +30,8 @@ const CHAVE_GRUPOS_FECHADOS = "sidebar-grupos-fechados";
 interface SidebarContentProps {
   collapsed: boolean;
   showCollapseControl?: boolean;
+  /** Alternar recolhido/expandido; sem ele, a barra chama a action do servidor direto. */
+  onToggle?: () => void;
   onNavigate?: () => void;
 }
 
@@ -44,13 +46,14 @@ interface SidebarContentProps {
 export function SidebarContent({
   collapsed,
   showCollapseControl = true,
+  onToggle,
   onNavigate,
 }: SidebarContentProps) {
   // A barra lateral aparece em TODA tela — traduzi-la aqui é o que faz a
   // escolha de idioma virar algo visível no primeiro clique.
   const t = useT();
   const pathname = usePathname();
-  const [isPending, startTransition] = useTransition();
+  const [, startTransition] = useTransition();
   const { user, activeOrg } = useAuth();
   /**
    * O menu não prefetcha sozinho (#3170): um render RSC por link do menu (19
@@ -168,96 +171,63 @@ export function SidebarContent({
   const marcaDaOrganizacao = Boolean(activeOrg?.marca?.nome || activeOrg?.marca?.logoUrl);
   const simbolo = marcaDaOrganizacao ? null : brand.simboloUrl || null;
 
-  return (
-    <>
-      <div
-        className={cn(
-          "flex h-14 items-center border-b px-4",
-          collapsed ? "justify-center" : "justify-start",
-        )}
-      >
-        {(logo || logoEscuro) && !collapsed ? (
-          // Sem arte própria para o escuro, preserva a proteção de contraste.
-          <div
-            // `data-logo-selo`: sem logo do tema escuro, o selo branco do modo
-            // escuro também vale no menu escuro de um template (`aparencia.css`).
-            data-logo-selo={logoEscuro ? undefined : ""}
-            className={cn(
-              // `min-w-0`: item de flex não encolhe abaixo do `min-width: auto`,
-              // que é o valor padrão — sem isso, uma arte própria larga empurra o
-              // botão de recolher para fora da barra em vez de encolher.
-              "min-w-0 rounded-md",
-              !logoEscuro && "dark:bg-white dark:px-2 dark:py-1 dark:shadow-sm",
-            )}
-          >
-            {/* <img> em vez de next/image de propósito: a URL vem de quem hospeda
-              (banco ou .env), e next/image exige allowlist de domínios fechada em
-              build — a imagem pré-buildada rejeitaria o domínio do self-hoster.
-              Altura fixa e largura livre porque a arte enviada tem proporção
-              desconhecida; forçar as duas distorceria o logo de quem configurou. */}
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            {logo ? (
-              <img
-                src={logo}
-                alt={nome}
-                data-logo={logoEscuro ? "claro" : undefined}
-                className={cn(
-                  // `max-w-[min(10rem,100%)]` e não `max-w-[10rem]` sozinho, como o
-                  // review mediu (#2723): a linha da logo tem ~207px úteis na barra
-                  // aberta e o botão de recolher disputa o mesmo espaço. Uma arte
-                  // própria larga (160px) vazava 7px do fundo claro e ficava a 1px
-                  // do botão. O teto de 10rem continua valendo, mas agora a imagem
-                  // encolhe antes de estourar.
-                  //
-                  // `max-w-[10rem]` + `max-w-full` não valem os dois: disputam a
-                  // MESMA propriedade no CSS e só um sobrevive — a pegadinha que o
-                  // review apontou, e por isso o teto é um único `min()`.
-                  "h-7 w-auto max-w-[min(10rem,100%)] object-contain",
-                  logoEscuro && "dark:hidden",
-                )}
-              />
-            ) : (
-              // `truncate` + `title`: o nome longo (uma clínica com nome grande,
-              // medido no review) virava 3 linhas dentro de uma linha de 56px e
-              // estourava a barra. Uma linha com reticências, e o nome completo
-              // continua no tooltip. `block` porque este wrapper não é flex: inline,
-              // o `truncate` não corta e o nome passa por cima do botão.
-              <span className="block min-w-0 truncate dark:hidden" title={nome}>
-                {nome}
-              </span>
-            )}
-            {logoEscuro ? (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img
-                src={logoEscuro}
-                alt={nome}
-                data-logo="escuro"
-                className="hidden h-7 w-auto max-w-[min(10rem,100%)] object-contain dark:block"
-              />
-            ) : null}
-          </div>
-        ) : marcaDoProduto ? (
-          // O desenho do produto, inline (ver `components/branding/MarcaDoProduto.tsx`):
-          // logotipo com a barra aberta, só o símbolo com ela recolhida.
-          collapsed ? (
-            <SimboloDoProduto nome={nome} className="h-8 w-8" />
-          ) : (
-            <LogotipoDoProduto nome={nome} className="h-8 w-auto" />
-          )
+  const alternar = onToggle ?? (() => startTransition(() => toggleSidebar(collapsed)));
+
+  // Logo de quem hospeda, desenhada nos DOIS estados da barra (fork Scalium): só
+  // a ALTURA muda, então a marca "encolhe" em vez de trocar de desenho. Sem arte
+  // própria para o escuro, no tema escuro ela vira silhueta branca
+  // (brightness 0 + invert) — serve a qualquer arte, sem depender de cor ou de
+  // CORS, e é o que impede o logo de sumir contra `--color-surface` escuro. Com
+  // a arte do escuro (recurso do original), cada tema mostra a sua.
+  // <img> em vez de next/image: a URL vem de quem hospeda e o `next/image`
+  // exige allowlist de domínios fechada em build.
+  const tamanhoDoLogo = cn(
+    "w-auto object-contain transition-[height,max-width] duration-slow ease-out motion-reduce:transition-none",
+    collapsed ? "h-5 max-w-10" : "h-11 max-w-[11rem]",
+  );
+  const marcaDaBarra =
+    logo || logoEscuro ? (
+      // `data-logo-selo`: sem logo do escuro, o selo branco que um template de
+      // menu escuro no modo claro aplica (`lib/aparencia/css.ts`).
+      <span data-logo-selo={logoEscuro ? undefined : ""} className="flex min-w-0 items-center rounded-md">
+        {logo ? (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img
+            src={logo}
+            alt={nome}
+            data-logo={logoEscuro ? "claro" : undefined}
+            className={cn(tamanhoDoLogo, logoEscuro ? "dark:hidden" : "dark:[filter:brightness(0)_invert(1)]")}
+          />
         ) : (
-          <span
-            className={cn(
-              "min-w-0 truncate font-semibold tracking-tight",
-              collapsed && "sr-only",
-            )}
-            title={nome}
-          >
+          <span className={cn("block min-w-0 truncate dark:hidden", collapsed && "sr-only")} title={nome}>
             {nome}
           </span>
         )}
-        {collapsed && !marcaDoProduto && simbolo ? (
-          // `alt=""` + `aria-hidden`: o nome já está no `<span className="sr-only">`
-          // acima; repetir no `alt` faria o leitor de tela dizer a marca duas vezes.
+        {logoEscuro ? (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img
+            src={logoEscuro}
+            alt={nome}
+            data-logo="escuro"
+            className={cn(tamanhoDoLogo, "hidden dark:block")}
+          />
+        ) : null}
+      </span>
+    ) : marcaDoProduto ? (
+      // O desenho do produto, inline (ver `components/branding/MarcaDoProduto.tsx`):
+      // logotipo com a barra aberta, só o símbolo com ela recolhida.
+      collapsed ? (
+        <SimboloDoProduto nome={nome} className="h-8 w-8" />
+      ) : (
+        <LogotipoDoProduto nome={nome} className="h-8 w-auto" />
+      )
+    ) : (
+      <>
+        <span className={cn("min-w-0 truncate font-semibold tracking-tight", collapsed && "sr-only")} title={nome}>
+          {nome}
+        </span>
+        {collapsed && simbolo ? (
+          // `alt=""` + `aria-hidden`: o nome já está no `sr-only` acima.
           // eslint-disable-next-line @next/next/no-img-element
           <img
             src={simbolo}
@@ -266,41 +236,39 @@ export function SidebarContent({
             data-simbolo-da-marca=""
             className="h-8 w-8 max-w-none shrink-0 object-contain"
           />
-        ) : collapsed && !marcaDoProduto ? (
+        ) : collapsed ? (
           <span aria-hidden className="text-lg font-bold text-primary">
             {/* Spread e não `[0]`: nome começando com emoji ou acento composto
-                quebraria no meio do code point. Mesma regra de `resolveBranding`
-                — a inicial precisa acompanhar o nome que a barra mostra, senão
-                recolher o menu troca a marca. */}
+                quebraria no meio do code point. */}
             {[...nome][0]?.toUpperCase() ?? brand.initial}
           </span>
         ) : null}
-        {/* Issue #2722 — o controle de recolher mora no ALTO, como no
-            mercado: na linha da logo, à direita, quando a barra está aberta. */}
-        {showCollapseControl && !collapsed && (
-          // `shrink-0`: sem isso o botão é o primeiro a ser espremido quando a
-          // marca é larga — e ele é o controle, não sobra.
-          <div className="ml-auto shrink-0 pl-2">
-            <BotaoDeRecolher
-              collapsed={false}
-              isPending={isPending}
-              soIcone
-              onClick={() => startTransition(() => toggleSidebar(collapsed))}
-            />
-          </div>
+      </>
+    );
+
+  return (
+    <>
+      <div className="flex h-14 items-center justify-center border-b px-2">
+        {showCollapseControl ? (
+          /* A logo é o controle de recolher/expandir: um clique, sem botão
+             separado no rodapé. Centralizada nos dois estados (a barra encolhe
+             ao redor dela), e só a ALTURA muda — a largura acompanha pela
+             proporção da arte, então a marca "encolhe" em vez de trocar de
+             desenho. No mobile (`showCollapseControl` falso) ela é só marca. */
+          <button
+            type="button"
+            onClick={alternar}
+            aria-label={collapsed ? t("Expandir sidebar") : t("Recolher sidebar")}
+            aria-expanded={!collapsed}
+            title={collapsed ? t("Expandir sidebar") : t("Recolher sidebar")}
+            className="flex items-center justify-center rounded-md p-1 transition-transform duration-slow ease-out active:scale-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent motion-reduce:transition-none"
+          >
+            {marcaDaBarra}
+          </button>
+        ) : (
+          marcaDaBarra
         )}
       </div>
-      {/* Issue #2722 — no trilho recolhido (64px) não cabe controle ao lado
-          do símbolo: ele vira uma faixa imediatamente abaixo da marca. */}
-      {showCollapseControl && collapsed && (
-        <div className="border-b px-2 py-1">
-          <BotaoDeRecolher
-            collapsed
-            isPending={isPending}
-            onClick={() => startTransition(() => toggleSidebar(collapsed))}
-          />
-        </div>
-      )}
       {/*
         A DENSIDADE É MEDIDA, NÃO ESTÉTICA.
 
@@ -623,58 +591,17 @@ function AtalhosExternos({
   );
 }
 
-/**
- * Issue #2722 — o MESMO controle de antes (classes, `toggleSidebar` via
- * `startTransition`, `isPending`, `aria-label` Recolher/Expandir), só que no
- * ALTO: na linha da logo quando aberta (padrão de mercado), e numa faixa sob
- * o símbolo quando recolhida — os 64px do trilho não comportam botão ao lado
- * da marca sem espremer.
- */
-function BotaoDeRecolher({
-  collapsed,
-  isPending,
-  onClick,
-  soIcone = false,
-}: {
-  collapsed: boolean;
-  isPending: boolean;
-  onClick: () => void;
-  /**
-   * Barra aberta, sem o rótulo. O review mediu (#2723) que o rótulo custa
-   * ~54px de uma linha com ~207px úteis, e uma logo-palavra de 5:1 (140px)
-   * já estourava por causa disso. Só o ícone devolve ~161px para a marca.
-   *
-   * Acessibilidade não muda: o `aria-label` é o mesmo ("Recolher sidebar"),
-   * e o `title` cobre o hover para quem só enxerga o desenho.
-   */
-  soIcone?: boolean;
-}) {
-  const t = useT();
-  // Um rótulo só para `aria-label` e `title`: os dois nomeiam a MESMA ação.
-  const rotulo = collapsed ? t("Expandir sidebar") : t("Recolher sidebar");
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      disabled={isPending}
-      className={cn(
-        "flex w-full items-center gap-2 rounded-md px-3 py-2 text-xs text-muted-foreground hover:bg-accent/50 hover:text-foreground",
-        (collapsed || soIcone) && "justify-center px-2",
-      )}
-      aria-label={rotulo}
-      title={collapsed || soIcone ? rotulo : undefined}
-    >
-      {collapsed ? (
-        <CaretDoubleRight size={14} aria-hidden />
-      ) : (
-        <CaretDoubleLeft size={14} aria-hidden />
-      )}
-      {!collapsed && !soIcone && <span>{t("Recolher")}</span>}
-    </button>
-  );
-}
-
 export function Sidebar({ collapsed }: { collapsed: boolean }) {
+  // Otimista: a barra responde ao clique na hora e a action grava o cookie em
+  // seguida. Sem isto a animação só começaria depois da ida e volta ao servidor.
+  const [colapsada, setColapsada] = useOptimistic(collapsed);
+  const [, startTransition] = useTransition();
+  const alternar = () =>
+    startTransition(async () => {
+      setColapsada(!collapsed);
+      await toggleSidebar(collapsed);
+    });
+
   return (
     <aside
       // Ganchos da tela Aparência (`app/app/aparencia.css`): sem template
@@ -714,11 +641,11 @@ export function Sidebar({ collapsed }: { collapsed: boolean }) {
         // `shrink-0` porque item de flex encolhe por padrão, e uma barra de 60
         // espremida para caber é o mesmo defeito por outro caminho.
         //
-        // `duration-base` em vez do `duration-200` literal: 200ms é o mesmo
-        // número, mas vindo de `--duration-base`. A Lei de movimento fecha a
+        // `duration-slow` (fork Scalium: a logo anima a altura no mesmo tempo)
+        // em vez de número literal, vindo de `--duration-slow`. A Lei de movimento fecha a
         // tabela de durações, e número solto é o que a faz apodrecer.
-        "sticky top-[var(--faixas-de-cima,0px)] z-30 flex h-[calc(100dvh-var(--faixas-de-cima,0px))] shrink-0 flex-col border-r bg-card transition-[width] duration-base",
-        collapsed ? "w-16" : "w-60",
+        "sticky top-[var(--faixas-de-cima,0px)] z-30 flex h-[calc(100dvh-var(--faixas-de-cima,0px))] shrink-0 flex-col border-r bg-card transition-[width] duration-slow ease-out motion-reduce:transition-none",
+        colapsada ? "w-16" : "w-60",
       )}
     >
       {/*
@@ -728,7 +655,7 @@ export function Sidebar({ collapsed }: { collapsed: boolean }) {
         não muda. Sem template, é uma coluna flex que só repassa os filhos.
       */}
       <div data-casca="menu-painel" className="flex h-full min-h-0 flex-col">
-        <SidebarContent collapsed={collapsed} />
+        <SidebarContent collapsed={colapsada} onToggle={alternar} />
       </div>
     </aside>
   );

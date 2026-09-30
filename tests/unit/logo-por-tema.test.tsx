@@ -60,13 +60,16 @@ describe("par de logos e herança", () => {
   it("sem arte escura mantém o logo padrão protegido", () => {
     campo();
     expect(imagem("escuro").src).toBe(clara);
-    expect(imagem("escuro").parentElement!.className).toContain("bg-white");
+    // Fork Scalium: sem arte escura, a prévia escura mostra a SILHUETA do logo
+    // claro (a mesma da barra lateral), no lugar da moldura branca do original.
+    expect(imagem("escuro").className).toContain("[filter:brightness(0)_invert(1)]");
   });
   it("arte escura preserva transparência e não altera a prévia clara", () => {
     campo(escura);
     expect(imagem("claro").src).toBe(clara);
     expect(imagem("escuro").src).toBe(escura);
     expect(imagem("escuro").parentElement!.className).not.toContain("bg-white");
+    expect(imagem("escuro").className).not.toContain("invert(1)");
   });
   it("upload escuro aparece mesmo se refresh não chegar; remover restaura o padrão", async () => {
     const fetchMock = vi
@@ -86,6 +89,8 @@ describe("par de logos e herança", () => {
     fireEvent.click(screen.getByText("Remover logo escuro"));
     await waitFor(() => expect(imagem("escuro").src).toBe(clara));
     expect(fetchMock.mock.calls[1]![0]).toContain("tema=escuro");
-    expect(imagem("escuro").parentElement!.className).toContain("bg-white");
+    // Fork Scalium: sem arte escura, a prévia escura mostra a SILHUETA do logo
+    // claro (a mesma da barra lateral), no lugar da moldura branca do original.
+    expect(imagem("escuro").className).toContain("[filter:brightness(0)_invert(1)]");
   });
 });
