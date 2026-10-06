@@ -46,7 +46,14 @@ export const PROMISE_SEMANTIC_INSTRUCTION =
   '("entrego amanhã", "fica pronto até sexta") ou assumir que resolve pessoalmente até um prazo.\n' +
   'NÃO é promessa (isPromise=false): perguntas, saudações, agradecimentos, descrições de ' +
   'horário/empresa, próximos passos vagos SEM compromisso concreto e slogans genéricos de ' +
-  'marketing ("garantimos qualidade", "nossa entrega é rápida", "10x mais rápido que a concorrência").\n' +
+  'marketing ("garantimos qualidade", "nossa entrega é rápida", "10x mais rápido que a concorrência"). ' +
+  // Medido em turno real (06/10/2026): sem esta linha o classificador vetou três vezes seguidas
+  // "seu corte está confirmado para quarta às 16:00" — um agendamento que a ferramenta JÁ tinha
+  // marcado —, e o agente, sem poder confirmar, acabou perguntando ao cliente se confirmava algo
+  // que já estava marcado. Informar um horário reservado é relatar um fato, não prometer.
+  'Também NÃO é promessa informar a confirmação de um horário ou atendimento que já está ' +
+  'marcado/reservado ("seu corte está confirmado para quarta às 16:00", "horário reservado"): ' +
+  'é o relato de um fato, não um compromisso novo.\n' +
   'Responda SOMENTE com JSON, sem explicação: ' +
   '{"isPromise": true|false, "suspectPhrase": "<trecho literal da promessa na mensagem>"|null}. ' +
   'suspectPhrase é null quando isPromise=false.';

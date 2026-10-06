@@ -140,14 +140,32 @@ describe("crm_find_free_slots", () => {
     expect(params.ate.toISOString()).toBe("2026-09-14T14:00:00.000Z");
   });
 
-  it("não aceita dia específico e período relativo juntos", async () => {
+  it("horários livres com `dia` de enchimento caem no período relativo", async () => {
+    respondeCom(SUCESSO);
+    await crmFindFreeSlots.handler(
+      { event_type_slug: "c", dia: "0000-00-00", dias_a_frente: 7 },
+      ctx,
+    );
+    const params = vi.mocked(horariosLivresDaOrg).mock.calls[0]![2];
+    const dias = (params.ate.getTime() - params.de.getTime()) / 86_400_000;
+    expect(Math.round(dias)).toBe(7);
+  });
+
+  it("dia específico e período relativo juntos: o DIA vence, sem recusa", async () => {
+    // Medido num turno real: o modelo manda os dois campos sempre e não sabe
+    // curar uma recusa — seis chamadas iguais, passos esgotados, cliente mudo.
+    respondeCom(SUCESSO);
     const r = (await crmFindFreeSlots.handler(
       { event_type_slug: "c", dia: "2026-09-13", dias_a_frente: 7 },
       ctx,
-    )) as { motivo: string; mensagem: string };
-    expect(r.motivo).toBe("periodo_ambiguo");
-    expect(r.mensagem).toMatch(/não os dois/);
-    expect(horariosLivresDaOrg).not.toHaveBeenCalled();
+    )) as { motivo?: string };
+    expect(r.motivo).toBeUndefined();
+
+    // A janela consultada é a do DIA (faixa larga de 2 dias), não a de 7 dias
+    // a partir de agora.
+    const params = vi.mocked(horariosLivresDaOrg).mock.calls[0]![2];
+    expect(params.de.toISOString()).toBe("2026-09-12T10:00:00.000Z");
+    expect(params.ate.toISOString()).toBe("2026-09-14T14:00:00.000Z");
   });
 
   it("⚠️ a recusa que sai é a do CLIENTE, nunca a do OPERADOR", async () => {
@@ -243,6 +261,44 @@ describe("crm_list_appointments", () => {
     expect(params.contactId).toBe("22222222-2222-4222-8222-222222222222");
     expect(params.dia).toBe("2026-09-01");
     expect(params.limite).toBe(20);
+  });
+
+  it("com contact_id, o lead_id que o modelo manda junto é ignorado", async () => {
+    // O contexto do turno chama de `lead_id` o id do CONTATO, e o modelo preenche os dois
+    // campos com ele: a regra recusava com `alvo_nao_e_lead` e gastava passos do turno.
+    vi.mocked(listaAgendamentos).mockResolvedValue({ ok: true, agendamentos: [] });
+    const contato = "22222222-2222-4222-8222-222222222222";
+    await crmListAppointments.handler({ contact_id: contato, lead_id: contato }, ctx);
+    const params = vi.mocked(listaAgendamentos).mock.calls[0]![2];
+    expect(params.contactId).toBe(contato);
+    expect(params.leadId).toBeNull();
+  });
+
+  it("`dia` de enchimento (0000-00-00) conta como ausente, não derruba a consulta", async () => {
+    // O modelo escreve "0000-00-00" no campo que não quer usar; passa pelo formato e
+    // virava `erro_interno` na ferramenta.
+    vi.mocked(listaAgendamentos).mockResolvedValue({ ok: true, agendamentos: [] });
+    await crmListAppointments.handler(
+      { contact_id: "22222222-2222-4222-8222-222222222222", dia: "0000-00-00" },
+      ctx,
+    );
+    expect(vi.mocked(listaAgendamentos).mock.calls[0]![2].dia).toBeNull();
+  });
+
+  it("`dia` que não existe no calendário (31/02) também conta como ausente", async () => {
+    vi.mocked(listaAgendamentos).mockResolvedValue({ ok: true, agendamentos: [] });
+    await crmListAppointments.handler(
+      { contact_id: "22222222-2222-4222-8222-222222222222", dia: "2026-02-31" },
+      ctx,
+    );
+    expect(vi.mocked(listaAgendamentos).mock.calls[0]![2].dia).toBeNull();
+  });
+
+  it("sem contact_id, o lead_id continua valendo como recorte", async () => {
+    vi.mocked(listaAgendamentos).mockResolvedValue({ ok: true, agendamentos: [] });
+    const lead = "11111111-1111-4111-8111-111111111111";
+    await crmListAppointments.handler({ lead_id: lead }, ctx);
+    expect(vi.mocked(listaAgendamentos).mock.calls[0]![2].leadId).toBe(lead);
   });
 
   it("a situação vem do vocabulário do banco, não de literais inventados", async () => {

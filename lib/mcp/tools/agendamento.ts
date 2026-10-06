@@ -189,6 +189,20 @@ type ConsultaOk = Extract<Awaited<ReturnType<typeof horariosLivresDaOrg>>, { ok:
  * perguntar a mesma coisa: o dia que o cliente nomeou, sem converter "13/09" em
  * meia-noite UTC e perder a noite de Manaus (é isto que `-14h/+38h` cobre).
  */
+/**
+ * `dia` que não é um dia do calendário conta como AUSENTE. O modelo (gpt-5-mini, medido em
+ * turno real em 06/10/2026) preenche todo campo opcional que vê, e o que ele escreve num
+ * campo que não quer usar é "0000-00-00": passa pelo formato `AAAA-MM-DD` e derrubava a
+ * consulta com `erro_interno`.
+ */
+function diaDoCalendario(dia: string | undefined): string | undefined {
+  if (dia === undefined) return undefined;
+  const d = new Date(`${dia}T00:00:00.000Z`);
+  if (Number.isNaN(d.getTime())) return undefined;
+  if (d.toISOString().slice(0, 10) !== dia || d.getUTCFullYear() < 2000) return undefined;
+  return dia;
+}
+
 function faixaAmplaDoDia(dia: string): { de: Date; ate: Date } {
   const inicioDoDiaUtc = new Date(`${dia}T00:00:00.000Z`);
   return {
@@ -300,13 +314,15 @@ export const crmFindFreeSlots: McpToolDefinition<typeof horariosLivresShape> = {
   requiresScope: "mcp:read",
   handler: async (input, ctx) => {
     const agora = new Date();
-    if (input.dia !== undefined && input.dias_a_frente !== undefined) {
-      return {
-        horarios: [],
-        motivo: "periodo_ambiguo",
-        mensagem: "informe um dia específico ou quantos dias olhar, não os dois.",
-      };
-    }
+
+    // `dia` E `dias_a_frente` juntos NÃO é erro: o dia nomeado vence e o período
+    // relativo é ignorado. Antes a ferramenta recusava com `periodo_ambiguo`, e
+    // medido num turno real (gpt-5-mini, 06/10/2026) o modelo mandou os dois SEIS
+    // vezes seguidas — ele preenche todo campo que vê no esquema e não entende a
+    // recusa —, esgotou os passos e o cliente ficou sem resposta. Erro que o
+    // modelo não sabe curar é armadilha; o pedido do cliente é o dia, então é ele
+    // que manda. O modelo nunca é avisado de que o outro campo foi ignorado: não
+    // há o que ele fazer com isso.
 
     // A faixa larga contém o dia civil em QUALQUER fuso. Depois de a coleta
     // revelar o fuso da regra, filtramos pelo mesmo dia local. Assim a IA não
@@ -317,7 +333,8 @@ export const crmFindFreeSlots: McpToolDefinition<typeof horariosLivresShape> = {
     // agenda precisam perguntar a mesma coisa" e ficou com um chamador só,
     // enquanto esta cópia seguia inline — duas fontes para a mesma janela, que
     // divergem no primeiro ajuste.
-    const janela = input.dia === undefined ? null : faixaAmplaDoDia(input.dia);
+    const diaPedido = diaDoCalendario(input.dia);
+    const janela = diaPedido === undefined ? null : faixaAmplaDoDia(diaPedido);
     const de = janela === null ? agora : janela.de;
     const ate =
       janela === null
@@ -413,8 +430,12 @@ export const crmListAppointments: McpToolDefinition<typeof listarShape> = {
   handler: async (input, ctx) => {
     const r = await listaAgendamentos(ctx.supabase, ctx.organizationId, {
       contactId: input.contact_id ?? null,
-      leadId: input.lead_id ?? null,
-      dia: input.dia ?? null,
+      // Com `contact_id` na mão, o `lead_id` NÃO entra: o contexto do turno chama de
+      // `lead_id` o id do CONTATO, e o modelo preenche os dois campos com ele. A regra
+      // então recusa com `alvo_nao_e_lead` — medido em turno real (06/10/2026): dois dos
+      // seis passos do turno foram gastos nessa recusa, e o cliente ficou sem resposta.
+      leadId: input.contact_id !== undefined ? null : (input.lead_id ?? null),
+      dia: diaDoCalendario(input.dia) ?? null,
       ownerUserId: input.owner_user_id ?? null,
       situacao: input.situacao ?? null,
       limite: input.limite ?? 20,
