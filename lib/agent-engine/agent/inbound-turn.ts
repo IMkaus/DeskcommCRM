@@ -155,6 +155,7 @@ import { isStatusSendable } from '../../channels/meta/template-binding';
 import { capabilitiesOf } from '@/lib/channels/capabilities';
 import { renderTemplateBody } from '@/lib/channels/meta/render-template';
 import { esperarComoHumano } from './atraso-humano';
+import { iniciarDigitando, type DigitandoDoTurno } from './digitando-durante-o-turno';
 import { sendInBubbles, splitForSend } from './split-message';
 import type { DisclosureMode } from '../guardrails/disclosure/template';
 import { decidePromise } from '../guardrails/promise/engine';
@@ -2525,6 +2526,11 @@ async function executarTurnoDoAgente(
   // turno com dois vetos ficaria mudo por mais de 20 segundos: o conserto do
   // "rápido demais" viraria o defeito simétrico, mais caro que o original.
   let jaEsperouComoHumano = false;
+  // O "digitando…" que cobre o PROCESSAMENTO do turno (digitando-durante-o-turno.ts).
+  // Nasce logo antes do `try` que fecha o turno e morre em toda saída dele — ver lá.
+  // `let` no closure do turno, como `jaEsperouComoHumano`: vazar entre turnos
+  // acenderia o indicador na conversa do cliente seguinte.
+  let digitando: DigitandoDoTurno | null = null;
   // Cap de envio (warm-up/diário) vetado neste turno — capturado aqui porque o veto
   // não empurra outcome nenhum a `outcomes` (ver comentário no ponto de captura, mais
   // abaixo). Diferente da janela horária (checada ANTES do modelo rodar, linha ~1233):
@@ -3002,29 +3008,37 @@ async function executarTurnoDoAgente(
             },
             // `finalBody` = corpo após a cadeia (o disclosureGate F4-05 pode prependar o
             // disclosure via inject); é ELE que vai ao canal, não o `body` capturado da tool.
-            send: (finalBody: string) =>
-              sendInBubbles(finalBody, {
-                enabled: agentConfig?.splitMessages ?? false,
-                maxChars: agentConfig?.splitMaxChars ?? 600,
-                sleep: deps.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms))),
-                jitter: () => 1200 + Math.floor(Math.random() * 800), // piso no throttle anti-ban (1.2s) — bolhas são mensagens físicas
-                // A pausa humana do turno NÃO mora mais aqui: ela subiu para
-                // `esperaForaDoLock` (paga antes de o guardrail tomar o lock do número) —
-                // issue #654. Neste ponto fica só o jitter anti-ban entre bolhas.
-                send: (bubble): Promise<ChannelSendResult> => {
-                  seq += 1;
-                  return liveChannel().send({
-                    tenantId,
-                    leadId,
-                    jobId: liveJob().id,
-                    jobClaim: claimOfJob(liveJob()),
-                    agentOperation,
-                    seq,
-                    conversationId: input.conversationId,
-                    body: bubble,
-                  });
-                },
-              }),
+            send: async (finalBody: string) => {
+              try {
+                return await sendInBubbles(finalBody, {
+                  enabled: agentConfig?.splitMessages ?? false,
+                  maxChars: agentConfig?.splitMaxChars ?? 600,
+                  sleep: deps.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms))),
+                  jitter: () => 1200 + Math.floor(Math.random() * 800), // piso no throttle anti-ban (1.2s) — bolhas são mensagens físicas
+                  // A pausa humana do turno NÃO mora mais aqui: ela subiu para
+                  // `esperaForaDoLock` (paga antes de o guardrail tomar o lock do número) —
+                  // issue #654. Neste ponto fica só o jitter anti-ban entre bolhas.
+                  send: (bubble): Promise<ChannelSendResult> => {
+                    seq += 1;
+                    return liveChannel().send({
+                      tenantId,
+                      leadId,
+                      jobId: liveJob().id,
+                      jobClaim: claimOfJob(liveJob()),
+                      agentOperation,
+                      seq,
+                      conversationId: input.conversationId,
+                      body: bubble,
+                    });
+                  },
+                });
+              } finally {
+                // A resposta saiu: o modelo ainda gasta um passo (texto final do
+                // loop) e depois a chamada de fechamento — renovar o "digitando…"
+                // nessa janela o faria reaparecer DEPOIS da mensagem.
+                digitando?.parar();
+              }
+            },
           };
           let chain = await runBeforeSend(beforeSendArgs);
           if (chain.status === 'vetoed' && chain.code === 'case_promise_without_case') {
@@ -3599,6 +3613,49 @@ async function executarTurnoDoAgente(
   // role/scope da ponte nativa; envio e handoff do catálogo são bloqueados —
   // ver edge/crm/mcp-tools.ts). As 8 tools do engine têm precedência de nome.
   let mcpCleanup: (() => Promise<void>) | null = null;
+
+  // ── "DIGITANDO…" DURANTE O PROCESSAMENTO ────────────────────────────────────
+  //
+  // Daqui para baixo está o tempo que o cliente espera: ferramentas, os dois
+  // classificadores e o modelo — 8 a 30s. `esperarComoHumano` (lá em cima, no
+  // `esperaForaDoLock`) só acende o indicador quando AINDA falta pausa, e depois
+  // de tanto processamento nunca falta: o cliente via silêncio e a mensagem.
+  // Aqui o indicador acende no começo e se renova até a resposta sair.
+  //
+  // Pontos de partida, por que cada um barra:
+  //   • PRÉVIA e sandbox — não há transporte (`channel` é null); nada vai ao
+  //     WhatsApp de ninguém.
+  //   • contato BLOQUEADO (STOP/opt-out) ou ANONIMIZADO (LGPD) — o gate de envio
+  //     vai vetar qualquer mensagem; mostrar "digitando…" a quem pediu para parar
+  //     é falar com ele. Mesma fonte de verdade do gate (`contacts` lido na
+  //     abertura do turno). Pedido de humano e suspeita de STOP JÁ saíram do
+  //     turno bem acima (e `isLeadInHandoff`, no começo).
+  //   • follow-up e demais turnos — o cliente não está esperando resposta, e um
+  //     follow-up que decide calar acenderia o indicador à toa. Só o que
+  //     RESPONDE ao cliente (`inbound_turn`, `case_reply_turn`) acende.
+  //   • canal sem presença — `signalTyping` é opcional no contrato.
+  //
+  // O que NÃO dá para saber antes: o modelo decidir não mandar nada (silêncio por
+  // escolha dele). Nesse turno o indicador pisca até a saída — `parar()` no
+  // `finally` abaixo — e some sozinho no aparelho do cliente.
+  //
+  // Parada: ao sair do laço do modelo (a chamada de fechamento roda DEPOIS da
+  // resposta e não pode renovar), no envio da resposta (callback `send` acima) e
+  // no `finally` que cobre toda saída do turno — inclusive a que lança.
+  if (
+    !preview &&
+    channel !== null &&
+    channel.signalTyping !== undefined &&
+    !optedOutThisTurn &&
+    !lgpd.isAnonymized &&
+    (liveJob().kind === 'inbound_turn' || liveJob().kind === 'case_reply_turn')
+  ) {
+    const canalDoTurno = channel;
+    digitando = iniciarDigitando({
+      sinalizar: () => canalDoTurno.signalTyping!({ tenantId, conversationId: input.conversationId }),
+      log: runLog,
+    });
+  }
   try {
     if (agentConfig !== null && agentConfig.toolIds.length > 0) {
       try {
@@ -3926,6 +3983,9 @@ async function executarTurnoDoAgente(
       },
       { registry: deps.registry, log: runLog },
     );
+    // O laço do modelo acabou: a resposta (se houve) já saiu. Os passos abaixo —
+    // checkpoint, operador, score — não são espera do cliente.
+    digitando?.parar();
 
     // F4-04: correlação dos dois sinais do MESMO turno — jailbreak ALTO + tentativa de
     // promessa fora de tabela (F4-01). Ambos estão determinados aqui (o jailbreak rodou na
@@ -4305,6 +4365,9 @@ async function executarTurnoDoAgente(
       model: turn.model,
     });
   } finally {
+    // Primeiro, e síncrono: nenhuma saída do turno (resposta, veto, erro, turno
+    // sem resposta, handoff por orçamento) deixa o laço do "digitando…" vivo.
+    digitando?.parar();
     await mcpCleanup?.();
   }
 }
