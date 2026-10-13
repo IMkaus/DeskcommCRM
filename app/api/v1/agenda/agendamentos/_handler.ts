@@ -476,28 +476,31 @@ async function exigeDonoDoCompromisso(
  * dupla), então rodar aqui e na rodada seguinte não duplica nada. A falha NUNCA sobe: o
  * compromisso já está gravado, o cliente já foi atendido, e o agendador reenvia na rodada
  * seguinte. Sem `ctx.google`, não faz nada (testes e chamadores que não declaram).
+ *
+ * ⚠️ DUAS PROTEÇÕES, e as duas importam: a TAREFA (o envio pode falhar) e o AGENDAMENTO dela
+ * (`depois` é injetado por quem chama e pode lançar na hora — `after()` do Next lança fora de
+ * uma requisição). Quando esta função roda a linha já foi gravada: um `depois` que lança aqui
+ * viraria 500 para algo que já está confirmado no banco.
  */
 function empurrarAoGoogleDepois(ctx: HandlerCtx, appointmentId: string): void {
   const google = ctx.google;
   if (!google) return;
-  const avisar = (erro: unknown) =>
+  const avisaQueFalhou = (erro: unknown): void =>
     logger.warn("[agenda] envio instantâneo ao Google falhou; o agendador reenvia", {
       organization_id: ctx.organization_id,
       appointment_id: appointmentId,
       erro: erro instanceof Error ? erro.message : String(erro),
     });
-  // `depois` também pode lançar na hora (o `after` do Next fora de uma requisição). O compromisso
-  // já está gravado: nem esse erro pode virar 500.
   try {
     google.depois(async () => {
       try {
         await google.empurrar(ctx.organization_id, appointmentId);
       } catch (erro) {
-        avisar(erro);
+        avisaQueFalhou(erro);
       }
     });
   } catch (erro) {
-    avisar(erro);
+    avisaQueFalhou(erro);
   }
 }
 

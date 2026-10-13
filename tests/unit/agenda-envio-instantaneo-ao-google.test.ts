@@ -1,10 +1,13 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from "vitest";
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 
-import type { ResultadoDaConsulta } from "@/lib/agenda/consulta";
+import type * as Consulta from "@/lib/agenda/consulta";
+import type * as NextServer from "next/server";
 import type { GoogleAoVivo, HandlerCtx } from "@/lib/api/handlers/types";
 import type { McpContext } from "@/lib/mcp/types";
+
+import { logger } from "@/lib/logger";
 
 /**
  * O QUE A IA OU A PESSOA GRAVA CHEGA AO GOOGLE EM SEGUNDOS, NÃO NA PRÓXIMA RODADA DO AGENDADOR.
@@ -17,15 +20,19 @@ import type { McpContext } from "@/lib/mcp/types";
 // A integração real é trocada por um dublê com a MESMA forma de `googleAoVivo(depois)`: o que muda
 // entre a rota e o worker é só `depois`, e é ele que os testes de fiação abaixo observam.
 const ao = vi.hoisted(() => ({
+  fabrica: vi.fn(),
   empurrar: vi.fn(),
   conferir: vi.fn(),
   depoisDaRota: vi.fn(),
 }));
 vi.mock("@/lib/agenda/google/ao-vivo", () => ({
-  googleAoVivo: (depois: GoogleAoVivo["depois"]) => ({ depois, conferir: ao.conferir, empurrar: ao.empurrar }),
+  googleAoVivo: (depois: GoogleAoVivo["depois"]) => {
+    ao.fabrica(depois);
+    return { depois, conferir: ao.conferir, empurrar: ao.empurrar };
+  },
 }));
 // `after` do Next só vive dentro de uma requisição; aqui ele é o ponto de observação da rota.
-vi.mock("next/server", async (original) => ({ ...(await original<typeof import("next/server")>()), after: ao.depoisDaRota }));
+vi.mock("next/server", async (original) => ({ ...(await original<typeof NextServer>()), after: ao.depoisDaRota }));
 vi.mock("@/lib/auth/require-role", () => ({ requireRole: vi.fn() }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn() }));
 vi.mock("@/lib/impersonate/support", () => ({ requireSupportWrite: vi.fn(async () => null) }));
@@ -34,7 +41,7 @@ vi.mock("@/lib/audit", () => ({
   isServiceRoleConfigured: vi.fn(() => true),
 }));
 vi.mock("@/lib/agenda/consulta", async (original) => {
-  const real = await original<typeof import("@/lib/agenda/consulta")>();
+  const real = await original<typeof Consulta>();
   return { ...real, horariosLivresDaOrg: vi.fn() };
 });
 
@@ -68,7 +75,7 @@ const agendamentoPadrao: Linha = {
   time_zone: "America/Sao_Paulo", revision: 1,
 };
 
-function coletaOk(inicioIso: string): ResultadoDaConsulta {
+function coletaOk(inicioIso: string): Consulta.ResultadoDaConsulta {
   const inicio = new Date(inicioIso);
   return {
     ok: true, slots: [{ inicio, fim: new Date(inicio.getTime() + 30 * 60_000) }],
@@ -163,10 +170,22 @@ describe("o envio ao Google sai logo depois de gravar", () => {
     await expect(tarefas[0]!()).resolves.toBeUndefined();
   });
 
-  it("sem `ctx.google`, nada é agendado", async () => {
-    const ctx: HandlerCtx = { organization_id: ORG, actor: { type: "user", id: USUARIO, role: "admin" }, requestId: "r" };
-    await marcarAgendamentoHandler(cliente(), ctx, { event_type_id: TIPO, starts_at: HORARIO });
+  it("sem `ctx.google`, os três verbos respondem normal e NENHUMA peça do Google é tocada", async () => {
+    // O dublê da integração está no ar (o módulo `ao-vivo` está mockado) mas NÃO é entregue ao
+    // handler. Se ele resolvesse a sua própria (fábrica, conferência, envio, agendamento), um dos
+    // contadores abaixo denunciaria.
+    const semGoogle = (): HandlerCtx => ({ organization_id: ORG, actor: { type: "user", id: USUARIO, role: "admin" }, requestId: "r" });
+    const marcado = await marcarAgendamentoHandler(cliente(), semGoogle(), { event_type_id: TIPO, starts_at: HORARIO });
+    const remarcado = await alterarAgendamentoHandler(cliente(), semGoogle(), { id: AGENDAMENTO, starts_at: "2026-09-02T15:00:00.000Z" });
+    const cancelado = await cancelarAgendamentoHandler(cliente(), semGoogle(), { id: AGENDAMENTO, reason: "cliente desistiu" });
+    expect(marcado.id).toBe(AGENDAMENTO);
+    expect(remarcado.revision).toBe(2);
+    expect(cancelado.status).toBe("cancelled");
     expect(tarefas).toHaveLength(0);
+    expect(ao.fabrica).not.toHaveBeenCalled();
+    expect(ao.conferir).not.toHaveBeenCalled();
+    expect(ao.empurrar).not.toHaveBeenCalled();
+    expect(ao.depoisDaRota).not.toHaveBeenCalled();
   });
 
   it("marcar RECUSADO (horário indisponível) não agenda envio nenhum", async () => {
@@ -176,6 +195,62 @@ describe("o envio ao Google sai logo depois de gravar", () => {
       marcarAgendamentoHandler(cliente(), ctx, { event_type_id: TIPO, starts_at: HORARIO }),
     ).rejects.toMatchObject({ code: "agenda_horario_indisponivel" });
     expect(tarefas).toHaveLength(0);
+  });
+
+  it("remarcar RECUSADO pelo Google ao vivo (ocupado) não agenda envio nenhum", async () => {
+    const ctx = ctxComGoogle();
+    ctx.google!.conferir = async () => ({ resultado: "ocupado" });
+    await expect(
+      alterarAgendamentoHandler(cliente(), ctx, { id: AGENDAMENTO, starts_at: "2026-09-02T15:00:00.000Z" }),
+    ).rejects.toMatchObject({ code: "agenda_horario_indisponivel" });
+    expect(tarefas).toHaveLength(0);
+  });
+
+  it("remarcar sem mudar nada (`inalterado`) não agenda envio nenhum", async () => {
+    // Remarcar para o instante em que já está: nenhum campo muda, e não há o que mandar.
+    const r = await alterarAgendamentoHandler(cliente(), ctxComGoogle(), { id: AGENDAMENTO, starts_at: HORARIO });
+    expect(r).toMatchObject({ inalterado: true });
+    expect(tarefas).toHaveLength(0);
+  });
+
+  it("cancelar o que já estava cancelado (`ja_estava`) não agenda envio nenhum", async () => {
+    agendamento = { ...agendamentoPadrao, status: "cancelled" };
+    const r = await cancelarAgendamentoHandler(cliente(), ctxComGoogle(), { id: AGENDAMENTO, reason: "cliente desistiu" });
+    expect(r).toMatchObject({ ja_estava: true });
+    expect(tarefas).toHaveLength(0);
+  });
+});
+
+/**
+ * `depois` é injetado por quem chama e pode LANÇAR na hora (o `after()` do Next lança fora de uma
+ * requisição). Quando o handler o chama, a linha já está gravada: lançar dali seria devolver 500
+ * para algo que o banco já confirmou.
+ */
+describe("um `depois` que lança na hora não derruba o que já foi gravado", () => {
+  let aviso: MockInstance<typeof logger.warn>;
+  beforeEach(() => {
+    aviso = vi.spyOn(logger, "warn").mockImplementation(() => undefined);
+  });
+  afterEach(() => aviso.mockRestore());
+
+  function ctxQueLanca(): HandlerCtx {
+    const ctx = ctxComGoogle();
+    ctx.google!.depois = () => {
+      throw new Error("after fora de uma requisição");
+    };
+    return ctx;
+  }
+
+  it.each([
+    ["marcar", async () => (await marcarAgendamentoHandler(cliente(), ctxQueLanca(), { event_type_id: TIPO, starts_at: HORARIO })).id, AGENDAMENTO],
+    ["remarcar", async () => (await alterarAgendamentoHandler(cliente(), ctxQueLanca(), { id: AGENDAMENTO, starts_at: "2026-09-02T15:00:00.000Z" })).revision, 2],
+    ["cancelar", async () => (await cancelarAgendamentoHandler(cliente(), ctxQueLanca(), { id: AGENDAMENTO, reason: "cliente desistiu" })).status, "cancelled"],
+  ] as const)("%s: devolve o resultado normal e só avisa no log", async (_verbo, executa, esperado) => {
+    await expect(executa()).resolves.toBe(esperado);
+    expect(aviso).toHaveBeenCalledWith(
+      expect.stringContaining("envio instantâneo ao Google falhou"),
+      expect.objectContaining({ organization_id: ORG, appointment_id: AGENDAMENTO, erro: "after fora de uma requisição" }),
+    );
   });
 });
 
