@@ -158,4 +158,27 @@ describe("remarcar confere o Google ao vivo, sem se recusar por causa do própri
       alterarAgendamentoHandler(cliente(), ctxComGoogle(), { id: AGENDAMENTO, starts_at: "2026-09-02T15:00:00.000Z" }),
     ).rejects.toMatchObject({ status: 422, code: "agenda_horario_indisponivel" });
   });
+
+  // O corte é ESTRITO (`<` e `>`): janela que só ENCOSTA na atual não tem o próprio evento dentro,
+  // então a conferência tem de rodar. Trocar por `<=`/`>=` pularia a conferência de um horário que
+  // pode estar ocupado no Google — e nenhum outro teste enxergaria.
+  it("janela nova que COMEÇA exatamente onde a atual termina (13:30): confere, não é pulada", async () => {
+    await alterarAgendamentoHandler(cliente(), ctxComGoogle(), { id: AGENDAMENTO, starts_at: "2026-09-02T13:30:00.000Z" });
+    expect(conferencias).toHaveLength(1);
+    expect(conferencias[0]!.de.toISOString()).toBe("2026-09-02T13:30:00.000Z");
+    expect(conferencias[0]!.ate.toISOString()).toBe("2026-09-02T14:00:00.000Z");
+  });
+
+  it("janela nova que TERMINA exatamente onde a atual começa (12:30-13:00): confere, não é pulada", async () => {
+    await alterarAgendamentoHandler(cliente(), ctxComGoogle(), { id: AGENDAMENTO, starts_at: "2026-09-02T12:30:00.000Z" });
+    expect(conferencias).toHaveLength(1);
+    expect(conferencias[0]!.ate.toISOString()).toBe("2026-09-02T13:00:00.000Z");
+  });
+
+  it("janela adjacente com o Google OCUPADO: 422 agenda_horario_indisponivel", async () => {
+    resposta = { resultado: "ocupado" };
+    await expect(
+      alterarAgendamentoHandler(cliente(), ctxComGoogle(), { id: AGENDAMENTO, starts_at: "2026-09-02T13:30:00.000Z" }),
+    ).rejects.toMatchObject({ status: 422, code: "agenda_horario_indisponivel" });
+  });
 });
