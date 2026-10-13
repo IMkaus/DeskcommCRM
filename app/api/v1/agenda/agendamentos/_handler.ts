@@ -469,6 +469,38 @@ async function exigeDonoDoCompromisso(
   throw new ApiError(403, "appointment_do_colega", undefined, ctx.requestId, RECUSA_DO_COLEGA);
 }
 
+/**
+ * Dispara o envio ao Google logo DEPOIS de gravar, sem fazer a resposta esperar.
+ *
+ * É o mesmo `reconcileAppointment` que o agendador usa (com trava interna contra execução
+ * dupla), então rodar aqui e na rodada seguinte não duplica nada. A falha NUNCA sobe: o
+ * compromisso já está gravado, o cliente já foi atendido, e o agendador reenvia na rodada
+ * seguinte. Sem `ctx.google`, não faz nada (testes e chamadores que não declaram).
+ */
+function empurrarAoGoogleDepois(ctx: HandlerCtx, appointmentId: string): void {
+  const google = ctx.google;
+  if (!google) return;
+  const avisar = (erro: unknown) =>
+    logger.warn("[agenda] envio instantâneo ao Google falhou; o agendador reenvia", {
+      organization_id: ctx.organization_id,
+      appointment_id: appointmentId,
+      erro: erro instanceof Error ? erro.message : String(erro),
+    });
+  // `depois` também pode lançar na hora (o `after` do Next fora de uma requisição). O compromisso
+  // já está gravado: nem esse erro pode virar 500.
+  try {
+    google.depois(async () => {
+      try {
+        await google.empurrar(ctx.organization_id, appointmentId);
+      } catch (erro) {
+        avisar(erro);
+      }
+    });
+  } catch (erro) {
+    avisar(erro);
+  }
+}
+
 const ENDPOINT_IDEMPOTENCIA_AGENDA = "/api/v1/agenda/agendamentos";
 
 /**
@@ -886,6 +918,7 @@ async function executarCriacaoDeAgendamento(
     });
   }
 
+  empurrarAoGoogleDepois(ctx, criado.id as string);
   return {
     ...(criado as Record<string, unknown>),
     ...(input.responsible_user_ids !== undefined
@@ -1288,6 +1321,7 @@ async function executarAlteracaoDeAgendamento(
     }
   }
 
+  empurrarAoGoogleDepois(ctx, atual.id as string);
   return {
     ...(salvo as Record<string, unknown>),
     ...(responsaveisDepois !== undefined
@@ -1368,6 +1402,7 @@ export async function cancelarAgendamentoHandler(
     agora: new Date(),
   });
 
+  empurrarAoGoogleDepois(ctx, atual.id as string);
   return salvo as Record<string, unknown>;
 }
 

@@ -32,6 +32,7 @@ import { diaLocalISO } from "@/lib/agenda/fuso";
 import { somarDias } from "@/lib/automation/gatilho-de-data-do-funil";
 import { lerServico, primeiroLugarLivre, lugaresDoServico, type DadosDoServico } from "@/lib/agenda/servicos/consulta";
 import { MOTIVOS_DO_SERVICO } from "@/lib/agenda/servicos/motivos";
+import { googleAoVivo } from "@/lib/agenda/google/ao-vivo";
 import { rotuloLocal } from "@/lib/tempo/agora";
 import {
   alterarAgendamentoHandler,
@@ -48,6 +49,17 @@ import { SITUACOES_DO_AGENDAMENTO } from "@/lib/agenda/tipos";
 import { contatoDoNegocio } from "@/lib/operacao/modelos-de-mensagem";
 import type { McpContext, McpToolDefinition } from "@/lib/mcp/types";
 import { nomesDosAtendentesCom } from "@/lib/users/nome-do-atendente";
+
+/**
+ * O worker da IA é um processo de vida longa: a tarefa pode simplesmente ser disparada, sem
+ * `after`. O handler dá o mesmo envio instantâneo ao Google que a tela tem.
+ *
+ * ⚠️ `void` sobre uma tarefa que NUNCA rejeita: `empurrarAoGoogleDepois` (no handler) envolve o
+ * envio em try/catch. Se isso mudar, uma rejeição aqui vira "unhandled rejection" no worker.
+ */
+const googleDaIA = googleAoVivo((tarefa) => {
+  void tarefa();
+});
 
 /** Teto do horizonte pedido — espelha o da rota, e o excesso é erro de chamada. */
 const DIAS_PADRAO = 14;
@@ -961,6 +973,7 @@ export const crmBookAppointment: McpToolDefinition<typeof marcarShape> = {
           meetingBooking: ctx.meetingBooking,
           ...(ctx.idempotencyKey !== undefined ? { idempotencyKey: ctx.idempotencyKey } : {}),
           ...(ctx.sourceJobId !== undefined ? { sourceJobId: ctx.sourceJobId } : {}),
+          google: googleDaIA,
         },
         {
           event_type_id: tipo.id,
@@ -1351,6 +1364,7 @@ export const crmRescheduleAppointment: McpToolDefinition<typeof remarcarShape> =
           amigoAgentExecution: Boolean(ctx.contatoDoTurno),
           amigoAgentToolIds: ctx.amigoAgentToolIds,
           ...(idempotencyKey !== undefined ? { idempotencyKey } : {}),
+          google: googleDaIA,
         },
         {
           id: input.appointment_id,
@@ -1390,7 +1404,7 @@ export const crmCancelAppointment: McpToolDefinition<typeof cancelarShape> = {
     semDerrubarOTurno("cancelado", async () => {
       const r = await cancelarAgendamentoHandler(
         ctx.supabase,
-        { organization_id: ctx.organizationId, actor: ctx.actor, requestId: ctx.requestId, amigoAgentExecution: Boolean(ctx.contatoDoTurno), amigoAgentToolIds: ctx.amigoAgentToolIds },
+        { organization_id: ctx.organizationId, actor: ctx.actor, requestId: ctx.requestId, amigoAgentExecution: Boolean(ctx.contatoDoTurno), amigoAgentToolIds: ctx.amigoAgentToolIds, google: googleDaIA },
         { id: input.appointment_id, reason: input.reason },
       );
       return { cancelado: true, compromisso: compromissoComHorarioLocal(r) };
@@ -1421,7 +1435,7 @@ export const crmConfirmAppointment: McpToolDefinition<typeof confirmarShape> = {
     semDerrubarOTurno("confirmado", async () => {
       const r = await alterarAgendamentoHandler(
         ctx.supabase,
-        { organization_id: ctx.organizationId, actor: ctx.actor, requestId: ctx.requestId, amigoAgentExecution: Boolean(ctx.contatoDoTurno), amigoAgentToolIds: ctx.amigoAgentToolIds },
+        { organization_id: ctx.organizationId, actor: ctx.actor, requestId: ctx.requestId, amigoAgentExecution: Boolean(ctx.contatoDoTurno), amigoAgentToolIds: ctx.amigoAgentToolIds, google: googleDaIA },
         {
           id: input.appointment_id,
           status: "confirmed",
@@ -1484,6 +1498,7 @@ export const crmSetAppointmentOutcome: McpToolDefinition<typeof desfechoShape> =
           // O escopo é do TOKEN; sem ele o handler recusa. Passar aqui é o que
           // faz a tool e a rota usarem a MESMA decisão (#4515).
           escoposDoToken: ctx.tokenScopes,
+          google: googleDaIA,
         },
         {
           id: input.appointment_id,

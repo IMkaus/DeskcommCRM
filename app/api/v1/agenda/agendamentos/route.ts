@@ -13,7 +13,7 @@ import { requireSupportWrite } from "@/lib/impersonate/support";
  */
 import { randomUUID } from "node:crypto";
 
-import { type NextRequest } from "next/server";
+import { after, type NextRequest } from "next/server";
 import { z } from "zod";
 
 import { listaAgendamentos, type AgendamentoListado } from "@/lib/agenda/consulta";
@@ -21,13 +21,14 @@ import { MAXIMO_DE_CONVIDADOS_DA_EQUIPE } from "@/lib/agenda/convidados-da-equip
 import { DURACAO_MAXIMA_MIN, DURACAO_MINIMA_MIN } from "@/lib/agenda/duracao-escolhida";
 import { TETO_ADICIONAIS } from "@/lib/agenda/responsaveis";
 import { donosDaAgenda } from "@/lib/agenda/donos-da-agenda";
+import { googleAoVivo } from "@/lib/agenda/google/ao-vivo";
 import { lerOcupacaoExterna } from "@/lib/agenda/ocupacao-externa";
 import { resolveAuthDual, tetoDeEscritaDoToken } from "@/lib/api/auth-dual";
 import {
   RECUSA_DO_COMPARECIMENTO,
   tokenTemEscopoDoComparecimento,
 } from "@/lib/agenda/comparecimento";
-import type { Actor } from "@/lib/api/handlers/types";
+import type { Actor, HandlerCtx } from "@/lib/api/handlers/types";
 import { ApiError } from "@/lib/api/types";
 import { chaveDaRequisicao } from "@/lib/api/idempotency";
 import { fail, ok } from "@/lib/api/wrappers";
@@ -446,14 +447,7 @@ async function despachar<T>(
   schema: z.ZodType<T>,
   handler: (
     supabase: Awaited<ReturnType<typeof createClient>>,
-    ctx: {
-      organization_id: string;
-      actor: Actor;
-      requestId: string;
-      idempotencyKey?: string;
-      /** Escopos do Bearer, só no modo token — o desfecho os lê (#4515). */
-      escoposDoToken?: readonly string[];
-    },
+    ctx: HandlerCtx,
     input: T,
   ) => Promise<Record<string, unknown>>,
   status: 200 | 201,
@@ -534,6 +528,8 @@ async function despachar<T>(
         // decidir o desfecho (#4515). Sessão fica sem o campo, de propósito.
         ...(authz.via === "token" ? { escoposDoToken: authz.scopes } : {}),
         ...(idempotencyKey !== null ? { idempotencyKey } : {}),
+        // O envio ao Google sai DEPOIS da resposta: `after` mantém a função viva até a tarefa terminar.
+        google: googleAoVivo((tarefa) => after(tarefa)),
       },
       parsed.data,
     );
