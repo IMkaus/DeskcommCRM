@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { observeMeeting, type MeetingObservation } from "./meet";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { nomeDoContato } from "@/lib/contacts/rotulo-do-contato";
+import { gravaOuRecusaPorSobreposicao } from "@/lib/agenda/recusa-de-sobreposicao";
 import {
   paraEventoDoGoogle,
   participantesDoAgendamento,
@@ -248,7 +249,22 @@ export async function reconcileAppointment(
       p_args: { ...expectedAppointment(a, options.calendarFence), ...extra },
     });
   const commit = async (result: Record<string, unknown>) => {
-    const saved = await call("commit", { result });
+    // Uma mudança que veio do Google (o barbeiro arrastou o evento por cima de outro horário) esbarra
+    // na restrição de sobreposição do banco (migration 0659). Sem este desvio o erro subia, a rodada
+    // contava "failed" e REPETIA a mesma falha a cada ciclo, sem nunca avisar ninguém. O conflito
+    // `overlap` já existe para este caso: ele guarda a versão do Google e deixa a equipe decidir.
+    //
+    // O desvio vale SÓ para o commit que aplica a mudança (`apply_remote`): é o único que mexe em
+    // horário no banco. Os demais só atualizam colunas `google_*`, e um 23P01 ali não é "horário
+    // ocupado" — engoli-lo faria a rodada contar "processed" sem ter gravado nada.
+    let saved: unknown;
+    if (result.apply_remote) {
+      const gravacao = await gravaOuRecusaPorSobreposicao(() => call("commit", { result }));
+      if (!gravacao.ok) return false;
+      saved = gravacao.valor;
+    } else {
+      saved = await call("commit", { result });
+    }
     if (saved && typeof saved === "object" && "overlap" in saved) return false;
     a = appointmentSnapshotSchema.parse(saved);
     return true;
