@@ -5,6 +5,7 @@ import type { MeetingDeliveryContext, MeetingBookingContext } from "@/lib/agenda
 import type { ProactiveContext } from "@/lib/agenda/efeito";
 import type { ServiceOrigin } from "@/lib/atendimento/origem";
 import type { ServiceBoundary } from "@/lib/atendimento/fronteira";
+import type { ConferenciaNoGoogle } from "@/lib/agenda/google/livre-no-google";
 /**
  * Shared types for `app/api/v1/<resource>/_handler.ts` core functions.
  *
@@ -111,6 +112,22 @@ export type Actor =
       pessoaId?: string;
     };
 
+/**
+ * A integração AO VIVO com o Google, entregue ao handler por QUEM O CHAMA.
+ *
+ * Opcional de propósito: quem não declara (testes, outros chamadores) não toca o Google nem o
+ * banco real. A rota passa `after` do Next (a resposta sai e a tarefa termina depois); o worker
+ * da IA passa uma função que apenas dispara a tarefa.
+ */
+export interface GoogleAoVivo {
+  /** Roda a tarefa DEPOIS de a resposta sair. Nunca deve fazer o pedido esperar por ela. */
+  depois(tarefa: () => Promise<unknown>): void;
+  /** Pergunta ao Google se o intervalo está livre (falha aberta). */
+  conferir(args: { organizationId: string; ownerUserId: string; de: Date; ate: Date }): Promise<ConferenciaNoGoogle>;
+  /** Empurra o compromisso ao Google agora, em vez de esperar a rodada do agendador. */
+  empurrar(organizationId: string, appointmentId: string): Promise<unknown>;
+}
+
 export interface HandlerCtx {
   /**
    * POR ONDE a identidade entrou (`resolveAuthDual`): sessão de navegador ou
@@ -196,4 +213,6 @@ export interface HandlerCtx {
    * `traduzir()`), que é o comportamento de sempre para esses dois canais.
    */
   idioma?: Idioma;
+  /** Conferência e envio ao vivo no Google. Ausente = o handler não toca o Google. */
+  google?: GoogleAoVivo;
 }

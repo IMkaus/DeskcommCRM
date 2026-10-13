@@ -61,6 +61,17 @@ export class GoogleHttpError extends Error {
 const eventSchema = z
   .object({ id: z.string().min(1), etag: z.string().optional(), status: z.string().optional(), conferenceData: conferenceSchema.optional(), hangoutLink: z.string().optional() })
   .passthrough();
+const freeBusySchema = z.object({
+  calendars: z
+    .record(
+      z.string(),
+      z.object({
+        busy: z.array(z.object({ start: z.string(), end: z.string() })).default([]),
+        errors: z.array(z.object({ domain: z.string().optional(), reason: z.string().optional() })).optional(),
+      }),
+    )
+    .default({}),
+});
 export function googleTransport(accessToken: string, transport: GoogleFetch = fetch) {
   async function request(
     path: string,
@@ -168,6 +179,16 @@ export function googleTransport(accessToken: string, transport: GoogleFetch = fe
           nextSyncToken: z.string().optional(),
         })
         .parse(await request(`${path(calendar)}?${q}`));
+    },
+    /** "Estes calendários estão ocupados neste intervalo?" — o Google já ignora evento marcado como livre. */
+    async freeBusy(calendarIds: string[], timeMin: string, timeMax: string) {
+      return freeBusySchema.parse(
+        await request("/freeBusy", "POST", {
+          timeMin,
+          timeMax,
+          items: calendarIds.map((id) => ({ id })),
+        }),
+      );
     },
     async calendars() {
       const entries: CalendarEntry[] = [];

@@ -50,6 +50,7 @@ import {
   setorDoAtorNaRegra,
 } from "@/lib/agenda/colegas-na-agenda";
 import { colide } from "@/lib/agenda/horarios-livres";
+import type { ConferenciaNoGoogle } from "@/lib/agenda/google/livre-no-google";
 import { ehRecusaDeSobreposicao, MENSAGEM_DE_HORARIO_OCUPADO } from "@/lib/agenda/recusa-de-sobreposicao";
 import {
   atividadeDaTransicao,
@@ -1155,6 +1156,10 @@ async function executarAlteracaoDeAgendamento(
         // de um bloco de 30 (#4450).
         duracaoMin: duracaoDoBlocoMin,
         ignorarAgendamentoId: atual.id as string,
+        janelaAtual: {
+          inicio: new Date(atual.starts_at as string),
+          fim: new Date(atual.ends_at as string),
+        },
       });
       // O INÍCIO só é reescrito quando o pedido trouxe início: mudar só o tempo
       // não é remarcação.
@@ -1562,6 +1567,13 @@ async function exigeHorarioLivre(
      * (issue #1084).
      */
     ignorarAgendamentoId?: string;
+    /**
+     * Ao REMARCAR, a janela atual do compromisso. Se a nova janela a SOBREPÕE (mover 15 min), o
+     * evento dele no Google acusaria "ocupado" por causa de si mesmo, e a conferência ao vivo
+     * não tem como excluí-lo. Nesse caso ela é pulada: a leitura local acima já excluiu o
+     * próprio compromisso (`ignorarAgendamentoId`).
+     */
+    janelaAtual?: { inicio: Date; fim: Date };
   },
 ): Promise<{ fusoDaRegra: string }> {
   const consulta = await horariosLivresDaOrg(supabase, ctx.organization_id, {
@@ -1599,6 +1611,34 @@ async function exigeHorarioLivre(
       ctx.requestId,
       "Este horário não está disponível. Consulte os horários livres e escolha outro.",
     );
+  }
+
+  // ─── A CONFERÊNCIA AO VIVO NO GOOGLE (falha aberta) ───
+  const sobrepoeAJanelaAtual =
+    args.janelaAtual !== undefined &&
+    args.inicio < args.janelaAtual.fim &&
+    args.fim > args.janelaAtual.inicio;
+  if (ctx.google && !sobrepoeAJanelaAtual) {
+    let conferencia: ConferenciaNoGoogle;
+    try {
+      conferencia = await ctx.google.conferir({
+        organizationId: ctx.organization_id,
+        ownerUserId: args.donoId,
+        de: args.inicio,
+        ate: args.fim,
+      });
+    } catch {
+      conferencia = { resultado: "nao_conferido", motivo: "erro" };
+    }
+    if (conferencia.resultado === "ocupado") {
+      throw new ApiError(422, "agenda_horario_indisponivel", undefined, ctx.requestId, MENSAGEM_DE_HORARIO_OCUPADO);
+    }
+    if (conferencia.resultado === "nao_conferido") {
+      logger.warn("[agenda] conferência no Google não respondeu; a marcação segue", {
+        organization_id: ctx.organization_id,
+        motivo: conferencia.motivo,
+      });
+    }
   }
   return { fusoDaRegra: consulta.fusoDaRegra };
 }
