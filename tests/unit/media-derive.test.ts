@@ -30,8 +30,12 @@ describe("deriveMediaText", () => {
   it("document NÃO-pdf → vazio (sem extrator)", async () => {
     expect(await deriveMediaText("document", Buffer.from([1]), "text/csv", deps())).toBe("");
   });
-  it("tipo sem derivação (sticker/video) → vazio", async () => {
-    expect(await deriveMediaText("sticker", Buffer.from([1]), "image/webp", deps())).toBe("");
+  it("sticker → descrição por visão, como imagem", async () => {
+    expect(await deriveMediaText("sticker", Buffer.from([1]), "image/webp", deps())).toBe(
+      "uma foto de um tênis vermelho",
+    );
+  });
+  it("vídeo sem deriveVideo → vazio", async () => {
     expect(await deriveMediaText("video", Buffer.from([1]), "video/mp4", deps())).toBe("");
   });
   it("trunca derivado gigante a 8000 chars", async () => {

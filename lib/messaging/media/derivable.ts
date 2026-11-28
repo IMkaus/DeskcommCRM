@@ -11,6 +11,7 @@
 export const TIPOS_DERIVAVEIS: ReadonlySet<string> = new Set([
   "audio",
   "image",
+  "sticker",
   "document",
   "video",
 ]);

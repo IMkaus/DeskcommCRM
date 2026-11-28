@@ -27,11 +27,11 @@ export async function deriveMediaText(
     text = await deps.transcriber.transcribe(buffer, mime);
   } else if (kind === "document" && base === "application/pdf") {
     text = await deps.extractPdf(buffer);
-  } else if (kind === "image") {
+  } else if (kind === "image" || kind === "sticker") {
     text = await deps.describeImage(buffer, mime);
   } else if (kind === "video" && deps.deriveVideo) {
     text = await deps.deriveVideo(buffer, mime);
   }
-  // sticker/document-não-pdf (e vídeo sem deriveVideo): sem derivado.
+  // document-não-pdf (e vídeo sem deriveVideo): sem derivado.
   return (text ?? "").slice(0, MAX_DERIVED_CHARS);
 }
