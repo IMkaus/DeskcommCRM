@@ -391,7 +391,12 @@ describe("travessia tela → rota: a tela não manda campo que a rota descarta",
   // `camposDoTipo` e `alterarSchema` moraram nesta rota até a #4688; hoje moram
   // no módulo. `criarComRascunhoSchema` nunca saiu da rota (a criação ficou).
   const camposDoTipo = chavesDaConstante([rota, modulo], "camposDoTipo");
-  const soNoPatch = chavesDoExtend([rota, modulo], "alterarSchema");
+  // O PATCH da rota é `alterarComPrestadoresSchema` (fork Scalium): o `alterarSchema`
+  // do módulo mais `prestadores_ids`. As duas camadas de `.extend` são lidas.
+  const soNoPatch = [
+    ...chavesDoExtend([rota, modulo], "alterarSchema"),
+    ...chavesDoExtend([rota], "alterarComPrestadoresSchema"),
+  ];
   const soNaCriacao = chavesDoExtend([rota], "criarComRascunhoSchema");
 
   it("CONTROLE: as duas pontas foram realmente lidas", () => {

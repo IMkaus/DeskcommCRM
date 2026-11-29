@@ -12,7 +12,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { format, formatRelative, isToday, isYesterday } from "date-fns";
 import { toast } from "sonner";
 import { apiClient } from "@/lib/api/client";
-import { CaretDown, CaretUp, ChatCircle, Check, PencilSimple, Trash } from "@/lib/ui/icons";
+import { ArrowsClockwise, CaretDown, CaretUp, ChatCircle, Check, PencilSimple, Trash } from "@/lib/ui/icons";
 import {
   Table,
   TableBody,
@@ -33,10 +33,11 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import { useActiveOrg } from "@/hooks/auth/AuthProvider";
+import { useActiveOrg, usePermission } from "@/hooks/auth/AuthProvider";
 import { useContactTagVocabulary } from "@/hooks/contacts/useContactTagVocabulary";
 import { useCamposDeContatoDaOrg } from "@/hooks/contacts/useCamposDeContatoDaOrg";
 import { useDeleteContact, mensagemDeBloqueioPorVinculo, destinoDoBloqueio } from "@/hooks/contacts/useDeleteContact";
+import { useResetContact } from "@/hooks/contacts/useResetContact";
 import type { ContactOrderBy } from "@/lib/schemas/contacts";
 import type { Contact } from "@/lib/types/contacts";
 import { rotuloParaAEquipe } from "@/lib/contacts/rotulo-do-contato";
@@ -141,6 +142,8 @@ export function ContactsTable({
   // que já existe.
   const vocabularioDeEtiquetas = useContactTagVocabulary(orgAtiva?.orgId ?? null);
   const del = useDeleteContact();
+  const reset = useResetContact();
+  const podeReiniciar = usePermission("contacts.reset");
   const [alvo, setAlvo] = useState<Contact | null>(null);
   // Issue #2715 — editar pela linha, sem abrir a ficha.
   // Issue #4929 — e com os MESMOS campos personalizados da ficha: a lista não
@@ -149,6 +152,8 @@ export function ContactsTable({
   // leitor do servidor (`defsDeContatoDaOrg`).
   const [contatoEmEdicao, setContatoEmEdicao] = useState<Contact | null>(null);
   const camposDeContato = useCamposDeContatoDaOrg(Boolean(orgAtiva?.orgId));
+  // Reiniciar conversa (fork Scalium).
+  const [alvoReinicio, setAlvoReinicio] = useState<Contact | null>(null);
   const router = useRouter();
   const qc = useQueryClient();
   // Issue #2382 — seletor de canal ao INICIAR a conversa. O diálogo é o retorno
@@ -193,6 +198,17 @@ export function ContactsTable({
     // O hook decide se há escolha (issue #2382) e faz o POST; quem decide o
     // destino depois é `aoAbrir`, declarado acima.
     await abrirConversa({ contact_id: c.id, phone_number: c.phone_number });
+  }
+
+  async function confirmarReinicio() {
+    if (!alvoReinicio) return;
+    try {
+      await reset.mutateAsync(alvoReinicio.id);
+      toast.success(t("Conversa reiniciada. O agente não lembra mais deste contato."));
+      setAlvoReinicio(null);
+    } catch {
+      // hook handles toast
+    }
   }
 
   async function confirmarExclusao() {
@@ -397,6 +413,18 @@ export function ContactsTable({
                     <PencilSimple size={16} weight="regular" aria-hidden />
                   </Button>
                 )}
+                {podeReiniciar ? (
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    className="md:h-8 md:w-8"
+                    title={t("Reiniciar conversa")}
+                    aria-label={`${t("Reiniciar conversa")} ${displayName(c, t)}`}
+                    onClick={() => setAlvoReinicio(c)}
+                  >
+                    <ArrowsClockwise size={16} weight="regular" aria-hidden />
+                  </Button>
+                ) : null}
                 <Button
                   variant="ghost"
                   size="icon"
@@ -468,6 +496,29 @@ export function ContactsTable({
     )}
     {/* Issue #2382 — o seletor de canal, quando há mais de um elegível. */}
     {seletorDeCanal}
+
+    <AlertDialog open={alvoReinicio !== null} onOpenChange={(open) => { if (!open) setAlvoReinicio(null); }}>
+      <AlertDialogContent>
+        <AlertDialogHeader>
+          <AlertDialogTitle>{t("Reiniciar conversa?")}</AlertDialogTitle>
+          <AlertDialogDescription>
+            {alvoReinicio
+              ? `${t("Isso apaga as mensagens, a memória do agente, o negócio e o follow-up de")} ${displayName(alvoReinicio, t)}. ${t("O contato continua na lista e o agente vai atendê-lo como novo. Compromissos na agenda não são apagados. Esta ação não pode ser desfeita.")}`
+              : null}
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogCancel disabled={reset.isPending}>{t("Cancelar")}</AlertDialogCancel>
+          <Button
+            variant="destructive"
+            onClick={() => void confirmarReinicio()}
+            disabled={reset.isPending}
+          >
+            {reset.isPending ? t("Reiniciando…") : t("Reiniciar")}
+          </Button>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
     </>
   );
 }

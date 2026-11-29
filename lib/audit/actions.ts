@@ -1079,6 +1079,10 @@ export const AUDIT_ACTIONS = [
   // exatamente o que faltou no incidente: o histórico foi destruído ANTES do
   // erro, sem rastro de nada.
   "contact.delete_blocked",
+  // Reiniciar conversa (contato fica, histórico e memória do agente saem).
+  // `metadata.apagados` lista as tabelas limpas; `_failed` diz que parou no meio.
+  "contact.reset",
+  "contact.reset_failed",
   // Visão de plataforma sobre o agente de um cliente (fase A da spec 19). Entra
   // porque toda leitura de `admin/` é auditada neste repo — e porque aqui o
   // operador enxerga o agente publicado na organização de outra pessoa.

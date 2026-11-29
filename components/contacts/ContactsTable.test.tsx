@@ -23,6 +23,11 @@ vi.mock("@/hooks/auth/AuthProvider", () => ({
     orgId: "00000000-0000-4000-8000-000000000002",
     cliente_pela_agenda: false,
   }),
+  // Reiniciar conversa (fork Scalium) pede `contacts.reset`; aqui ninguém pode.
+  usePermission: () => false,
+}));
+vi.mock("@/hooks/contacts/useResetContact", () => ({
+  useResetContact: () => ({ mutateAsync: vi.fn(), isPending: false }),
 }));
 vi.mock("@/components/channels/SeletorDeCanalParaConversa", () => ({
   useConversaNovaComEscolhaDeCanal: () => ({

@@ -308,6 +308,7 @@
       "POST /api/v1/contacts/[id]/phones",
       "POST /api/v1/contacts/[id]/phones/[id]/primary",
       "POST /api/v1/contacts/[id]/proposals/[id]",
+      "POST /api/v1/contacts/[id]/reiniciar",
       "POST /api/v1/contacts/[id]/roteiros/[id]/negocio",
       "POST /api/v1/contacts/[id]/sem-interesse",
       "POST /api/v1/contacts/bulk",
@@ -584,14 +585,14 @@
     "/api/v1/agenda/tipos": {
       "corpo": [
         {
-          "nome": "alterarSchema",
-          "origem": "@/lib/agenda/tipos-de-agendamento",
-          "hash": "2fe3d519c3f10e07"
+          "nome": "alterarComPrestadoresSchema",
+          "origem": "local",
+          "hash": "d628fb47a64740a7"
         },
         {
           "nome": "criarComRascunhoSchema",
           "origem": "local",
-          "hash": "8fba77b82a7329bc"
+          "hash": "709df9a536b6cc65"
         },
         {
           "nome": "desativarSchema",

@@ -26,6 +26,11 @@ import type { Contact } from "@/lib/types/contacts";
 vi.mock("@/hooks/auth/AuthProvider", () => ({
   useActiveOrg: () => null,
   useAuth: () => ({ user: { id: "u-1", support: null }, activeOrg: null }),
+  // Reiniciar conversa (fork Scalium) pede `contacts.reset`; aqui ninguém pode.
+  usePermission: () => false,
+}));
+vi.mock("@/hooks/contacts/useResetContact", () => ({
+  useResetContact: () => ({ mutateAsync: vi.fn(), isPending: false }),
 }));
 vi.mock("@/hooks/i18n/useT", () => ({ useT: () => (s: string) => s }));
 vi.mock("@/hooks/i18n/useLocaleDeData", () => ({ useLocaleDeData: () => undefined }));

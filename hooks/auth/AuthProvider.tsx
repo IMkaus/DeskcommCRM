@@ -200,6 +200,8 @@ const ACTION_MIN_ROLE: Record<string, Role> = {
   // banner de chamada para quem não pode atendê-la é uma promessa falsa, e a
   // sondagem por trás dele levava 403 em toda navegação.
   "voice.call": "agent",
+  // Reiniciar conversa apaga o histórico e a memória do agente: gerente ou acima.
+  "contacts.reset": "manager",
 };
 
 export function usePermission(action: string): boolean {

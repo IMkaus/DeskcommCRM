@@ -40,6 +40,11 @@ vi.mock("@/hooks/i18n/useT", () => ({ useT: () => (s: string) => s }));
 vi.mock("@/hooks/auth/AuthProvider", () => ({
   useActiveOrg: () => ({ orgId: "org-1", name: "Clínica", role: "admin", cliente_pela_agenda: false }),
   useAuth: () => ({ user: { id: "u-1", is_platform_admin: false }, activeOrg: null }),
+  // Reiniciar conversa (fork Scalium) pede `contacts.reset`; aqui ninguém pode.
+  usePermission: () => false,
+}));
+vi.mock("@/hooks/contacts/useResetContact", () => ({
+  useResetContact: () => ({ mutateAsync: vi.fn(), isPending: false }),
 }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }) }));
 vi.mock("@/lib/auth/require-role", () => ({ requireRole: vi.fn(), orgAtivaDaApi: vi.fn() }));
