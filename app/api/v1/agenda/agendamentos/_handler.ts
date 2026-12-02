@@ -50,6 +50,7 @@ import {
   setorDoAtorNaRegra,
 } from "@/lib/agenda/colegas-na-agenda";
 import { colide } from "@/lib/agenda/horarios-livres";
+import { ehRecusaDeSobreposicao, MENSAGEM_DE_HORARIO_OCUPADO } from "@/lib/agenda/recusa-de-sobreposicao";
 import {
   atividadeDaTransicao,
   autorParaTimeline,
@@ -806,6 +807,13 @@ async function executarCriacaoDeAgendamento(
       .select("id, starts_at, ends_at, status, time_zone, revision, meeting_state, meeting_url")
       .single();
     if (erroInsert) {
+      // A DISPUTA PELO MESMO HORÁRIO: outro pedido gravou entre a conferência acima e este INSERT.
+      // A recusa vem do banco (índice de mesmo início ou a restrição da migration 9594) e é uma
+      // resposta de negócio, não um defeito: a tool a traduz em "acabou de ficar indisponível" e
+      // oferece alternativas. Como 500, o modelo só via "erro interno".
+      if (ehRecusaDeSobreposicao(erroInsert)) {
+        throw new ApiError(422, "agenda_horario_indisponivel", undefined, ctx.requestId, MENSAGEM_DE_HORARIO_OCUPADO);
+      }
       throw new ApiError(500, "internal_error", undefined, ctx.requestId, erroInsert.message);
     }
     criado = data as typeof criado;
@@ -820,6 +828,10 @@ async function executarCriacaoDeAgendamento(
     );
     // Nunca ignorar erro de gravação: a exceção nomeada vira o código da recusa; o resto, 500.
     if (erroRpc) {
+      // A RPC não tem tratador de exceção: a recusa por sobreposição chega crua, como no INSERT.
+      if (ehRecusaDeSobreposicao(erroRpc)) {
+        throw new ApiError(422, "agenda_horario_indisponivel", undefined, ctx.requestId, MENSAGEM_DE_HORARIO_OCUPADO);
+      }
       throw (
         traduzErroResponsaveis(erroRpc, ctx.requestId) ??
         new ApiError(500, "internal_error", undefined, ctx.requestId, erroRpc.message)
@@ -1996,6 +2008,10 @@ async function alteraComRevisao(supabase:SB,ctx:HandlerCtx,id:string,revision:nu
   const {data,error}=await supabase.rpc("fn_appointment_change",{p_org:ctx.organization_id,p_id:id,p_revision:revision,p_patch:{...patch,...(execution ? {_service_execution:execution} : {})}});
   // Preserve upstream PT409 and the backward-compatible 40001 conflict mapping.
   const conflito=error?.code === "PT409" || error?.code === "40001";
+  // Remarcar para cima de outro compromisso: a restrição do banco recusa (migration 9594).
+  if (error && ehRecusaDeSobreposicao(error)) {
+    throw new ApiError(422, "agenda_horario_indisponivel", undefined, ctx.requestId, MENSAGEM_DE_HORARIO_OCUPADO);
+  }
   if (error) {
     // Erro nomeado de responsáveis (teto, membro, principal, ocupação, equipe) vence o genérico.
     const nomeado = traduzErroResponsaveis(error, ctx.requestId);
