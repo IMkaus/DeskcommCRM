@@ -612,6 +612,34 @@ const STATUS_ENCERRADOS = ["completed", "cancelled", "dead"] as const;
 /** Teto de linhas por resposta do PostgREST (`max-rows`); páginas maiores voltam cortadas em silêncio. */
 const PAGINA_DE_INSCRICOES = 1000;
 
+/**
+ * Contatos cujo negócio foi encerrado como perdido e que não têm nenhum aberto.
+ * A resposta da pessoa já cancela a cadência em curso (`cancel_on_reply`); sem
+ * isto, o silêncio seguinte matriculava de novo quem disse que não queria.
+ * Em lotes, porque a lista vai na URL do PostgREST.
+ */
+async function contatosSoComNegocioPerdido(
+  admin: SupabaseClient,
+  orgId: string,
+  contactIds: string[],
+): Promise<Set<string>> {
+  const aberto = new Set<string>();
+  const perdido = new Set<string>();
+  for (let i = 0; i < contactIds.length; i += 100) {
+    const { data, error } = await admin
+      .from("crm_leads")
+      .select("contact_id, status")
+      .eq("organization_id", orgId)
+      .in("contact_id", contactIds.slice(i, i + 100))
+      .in("status", ["open", "lost"]);
+    if (error) throw new Error(error.message);
+    for (const l of (data ?? []) as Array<{ contact_id: string; status: string }>) {
+      (l.status === "open" ? aberto : perdido).add(l.contact_id);
+    }
+  }
+  return new Set([...perdido].filter((id) => !aberto.has(id)));
+}
+
 /** Production adapter: `SilenceSweepDb` sobre o client service-role real. */
 export function createSupabaseSilenceSweepDb(admin: SupabaseClient): SilenceSweepDb {
   const origins = new Map<string, ServiceBoundary>();
@@ -871,7 +899,10 @@ export function createSupabaseSilenceSweepDb(admin: SupabaseClient): SilenceSwee
         if (v.pessoaNoComando) pessoaNoComando.add(`${orgId}:${contactId}`);
         else pessoaNoComando.delete(`${orgId}:${contactId}`);
       }
-      return silentIds;
+      // Quem recusou não é cobrado: negócio perdido e nenhum aberto tira o
+      // contato do silêncio (a recusa vem de `crm_close_demand` ou da tela).
+      const recusou = await contatosSoComNegocioPerdido(admin, orgId, silentIds);
+      return silentIds.filter((id) => !recusou.has(id));
     },
 
     async loadEncerramentosDoFluxo(orgId, pointerId, contactIds) {
