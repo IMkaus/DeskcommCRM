@@ -89,7 +89,7 @@ export function AdminThreadClient({ conversationId }: Props) {
         </div>
 
         {/* Messages */}
-        <div className="flex-1 overflow-y-auto py-2">
+        <div data-casca="conversa" className="flex-1 overflow-y-auto py-2">
           {fio.falas.length === 0 ? (
             <p className="p-4 text-center text-xs text-muted-foreground">
               {t("Sem mensagens nesta conversa.")}

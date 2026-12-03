@@ -958,3 +958,27 @@ describe("MessageBubble — nota de voz da IA (#5302)", () => {
     expect(screen.queryByTestId("transcricao-de-audio")).toBeNull();
   });
 });
+
+describe("ganchos do visual da conversa", () => {
+  // `app/visual-grafite.css` desenha o balão por estes atributos; sem eles a
+  // conversa volta ao desenho antigo sem erro nenhum.
+  it.each([
+    ["outbound", "saida"],
+    ["inbound", "entrada"],
+  ] as const)("mensagem %s marca a linha e o balão como %s", (direction, lado) => {
+    const { container } = render(<MessageBubble message={msg({ direction })} />);
+    expect(container.firstElementChild?.getAttribute("data-linha")).toBe(lado);
+    const balao = screen.getByTestId("message-bubble");
+    expect(balao.getAttribute("data-bolha")).toBe(lado);
+    expect(balao.querySelector("[data-meta]")?.textContent).toMatch(/\d{2}:\d{2}/);
+  });
+
+  it("figurinha sem legenda não ganha balão", () => {
+    render(
+      <MessageBubble
+        message={msg({ type: "sticker", body: null, media_url: "https://exemplo.test/f.webp" })}
+      />,
+    );
+    expect(screen.getByTestId("message-bubble").hasAttribute("data-bolha")).toBe(false);
+  });
+});

@@ -340,16 +340,17 @@ export function ChatThread({
     return (
       <div
         {...sinalDoCanal}
+        data-casca="conversa"
         className="flex h-full items-center justify-center text-sm text-muted-foreground"
       >
-        {t("Selecione uma conversa")}
+        <span data-chip="">{t("Selecione uma conversa")}</span>
       </div>
     );
   }
 
   if (q.isLoading) {
     return (
-      <div {...sinalDoCanal} className="space-y-3 p-4">
+      <div {...sinalDoCanal} data-casca="conversa" className="h-full space-y-3 p-4">
         {[1, 2, 3, 4].map((i) => (
           <Skeleton key={i} className="h-12 w-2/3" />
         ))}
@@ -361,9 +362,10 @@ export function ChatThread({
     return (
       <div
         {...sinalDoCanal}
+        data-casca="conversa"
         className="flex h-full flex-col items-center justify-center gap-2 text-sm text-muted-foreground"
       >
-        <p>{t("Erro ao carregar mensagens.")}</p>
+        <p data-chip="">{t("Erro ao carregar mensagens.")}</p>
         <Button size="sm" variant="outline" onClick={() => q.refetch()}>
           {t("Tentar novamente")}
         </Button>
@@ -375,9 +377,10 @@ export function ChatThread({
     return (
       <div
         {...sinalDoCanal}
+        data-casca="conversa"
         className="flex h-full items-center justify-center text-sm text-muted-foreground"
       >
-        {t("Nenhuma mensagem nesta conversa.")}
+        <span data-chip="">{t("Nenhuma mensagem nesta conversa.")}</span>
       </div>
     );
   }
@@ -393,7 +396,7 @@ export function ChatThread({
   }
 
   return (
-    <div {...sinalDoCanal} className="relative flex h-full min-h-0 min-w-0 flex-col">
+    <div {...sinalDoCanal} data-casca="conversa" className="relative flex h-full min-h-0 min-w-0 flex-col">
       {termo && (
         <div className="px-4 py-1 text-xs text-muted-foreground" role="status">
           {t("Resultados nas mensagens carregadas")}: {resultados.size}
@@ -410,6 +413,7 @@ export function ChatThread({
             <Button
               size="sm"
               variant="ghost"
+              data-chip=""
               onClick={() => { scroll.beforeLoadOlder(); q.fetchNextPage(); }}
               disabled={q.isFetchingNextPage}
             >
@@ -421,7 +425,7 @@ export function ChatThread({
         {groups.map((g) => (
           <div key={g.key} className="space-y-1">
             <div className="sticky top-0 z-10 flex justify-center py-1">
-              <span className="rounded-full bg-background/80 px-2.5 py-0.5 text-[11px] font-medium text-muted-foreground backdrop-blur">
+              <span data-chip="" className="rounded-full bg-background/80 px-2.5 py-0.5 text-[11px] font-medium text-muted-foreground backdrop-blur">
                 {dayLabel(g.date, t, localeDaData)}
               </span>
             </div>

@@ -549,6 +549,7 @@ export function MessageBubble({
       // caractere precisa de escape em seletor de atributo entre aspas).
       data-message-id={message.id}
       data-destacada={destacada || undefined}
+      data-linha={isOutbound ? "saida" : "entrada"}
       className={cn(
         "group flex w-full min-w-0 items-center gap-1 px-4 py-1",
         isOutbound ? "justify-end" : "justify-start",
@@ -561,6 +562,8 @@ export function MessageBubble({
         // fez a spec achar que havia mensagem onde não havia (issue #1318).
         data-testid="message-bubble"
         data-dispatch-mode={mensagemInstitucional ? "institutional" : undefined}
+        // Gancho do desenho da conversa (`app/visual-grafite.css`).
+        data-bolha={isBareSticker ? undefined : isOutbound ? "saida" : "entrada"}
         className={cn(
           "relative max-w-[75%] min-w-0 text-sm",
           isBareSticker
@@ -905,6 +908,7 @@ export function MessageBubble({
         )}
 
         <div
+          data-meta=""
           className={cn(
             "mt-1 flex items-center justify-end gap-1 text-[10px]",
             // O carimbo acompanha o FUNDO: numa bolha apagada (cinza) o
