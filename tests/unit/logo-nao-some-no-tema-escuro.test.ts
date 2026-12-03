@@ -82,6 +82,20 @@ describe("o logo do operador não some no tema escuro", () => {
     expect(fonte).not.toMatch(/dark:bg-white/);
   });
 
+  it("no tema CLARO o logo da INSTALAÇÃO vira silhueta escura, e o da organização não", () => {
+    const fonte = semComentario(leia("components/shell/Sidebar.tsx"));
+    // A condição nasce da origem do logo: a organização que subiu o dela
+    // continua vendo as cores dela no claro.
+    expect(fonte).toMatch(/logoDaInstalacao\s*=\s*!activeOrg\?\.marca\?\.logoUrl/);
+    const img = fonte.match(/<img\s[^>]*>/)?.[0] ?? "";
+    expect(img).toMatch(/logoDaInstalacao\s*&&\s*"\[filter:brightness\(0\)\]"/);
+
+    const previa = semComentario(leia("components/branding/CampoDeLogo.tsx"));
+    expect(previa, "a prévia clara deixou de prever o que a barra desenha").toMatch(
+      /escopo === "instalacao" \|\| !logoGravado/,
+    );
+  });
+
   it("a TELA DE ENTRADA NÃO desenha mais o chip — decisão do redesign, não regressão", () => {
     // Ver o cabeçalho deste arquivo e o de `app/(public)/layout.tsx`: o chip
     // aqui trocava um defeito por outro (branco sobre branco quando a arte
@@ -104,7 +118,11 @@ describe("o logo do operador não some no tema escuro", () => {
     expect(
       fonte,
       "a prévia da aparência escura voltou a mostrar o logo cru — ela deixa de prever o que o app desenha",
-    ).toMatch(/Apar.ncia escura["')\s]*\s*&&\s*!escuroEmVigor\s*\?\s*["'`][^"'`]*\[filter:brightness\(0\)_invert\(1\)\]/);
+    ).toMatch(
+      // Com a arte do escuro, nada recolore (o texto sem `[`); sem ela, a caixa
+      // escura desenha a silhueta branca.
+      /escuroEmVigor\s*\?\s*["'`][^"'`[]*["'`]\s*:\s*rotulo === t\("Apar.ncia escura"\)\s*\?\s*["'`][^"'`]*\[filter:brightness\(0\)_invert\(1\)\]/,
+    );
   });
 
   it("CONTROLE: as três superfícies continuam sendo as três que desenham o logo do operador", () => {

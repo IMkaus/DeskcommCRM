@@ -155,6 +155,8 @@ export function SidebarContent({
       : activeOrg?.marca?.logoUrl
         ? null
         : brand.logoDarkUrl;
+  // Só o logo da instalação é recolorido no claro; o da organização mantém as cores.
+  const logoDaInstalacao = !activeOrg?.marca?.logoUrl && Boolean(brand.logoUrl);
   // Só quando NINGUÉM — nem a instalação, nem a organização — pôs marca própria:
   // é a condição de `lib/branding.ts`, avaliada sobre o que a barra vai mostrar.
   const marcaDoProduto = marcaEhADoProduto({ name: nome, logoUrl: logo ?? null });
@@ -178,7 +180,9 @@ export function SidebarContent({
   // própria para o escuro, no tema escuro ela vira silhueta branca
   // (brightness 0 + invert) — serve a qualquer arte, sem depender de cor ou de
   // CORS, e é o que impede o logo de sumir contra `--color-surface` escuro. Com
-  // a arte do escuro (recurso do original), cada tema mostra a sua.
+  // a arte do escuro (recurso do original), cada tema mostra a sua. Sem ela, no
+  // tema CLARO o logo da INSTALAÇÃO vira silhueta escura (a arte da Scalium é
+  // branca); o da organização fica com as cores originais.
   // <img> em vez de next/image: a URL vem de quem hospeda e o `next/image`
   // exige allowlist de domínios fechada em build.
   const tamanhoDoLogo = cn(
@@ -196,7 +200,7 @@ export function SidebarContent({
             src={logo}
             alt={nome}
             data-logo={logoEscuro ? "claro" : undefined}
-            className={cn(tamanhoDoLogo, logoEscuro ? "dark:hidden" : "dark:[filter:brightness(0)_invert(1)]")}
+            className={cn(tamanhoDoLogo, logoEscuro ? "dark:hidden" : cn(logoDaInstalacao && "[filter:brightness(0)]", "dark:[filter:brightness(0)_invert(1)]"))}
           />
         ) : (
           <span className={cn("block min-w-0 truncate dark:hidden", collapsed && "sr-only")} title={nome}>

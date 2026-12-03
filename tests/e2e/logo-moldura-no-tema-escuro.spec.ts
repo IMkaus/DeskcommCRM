@@ -377,9 +377,10 @@ async function corDoCentro(page: Page, alvo: Locator): Promise<readonly [number,
 /** Branco de verdade: os três canais no teto (a silhueta é `invert(1)` de preto puro). */
 const pixelEBranco = (c: readonly number[]): boolean => c.every((v) => v >= 240);
 
-/** O azul-marinho de `PNG_AZUL_MARINHO` (16,24,64), com folga para gerenciamento de cor. */
-const pixelEAzulMarinho = (c: readonly number[]): boolean =>
-  c[0]! <= 60 && c[1]! <= 60 && c[2]! >= 30 && c[2]! <= 110;
+/** O logo da instalação no tema claro: silhueta preta, qualquer que seja a arte. */
+const pixelEPreto = (c: readonly number[]): boolean => c[0]! <= 8 && c[1]! <= 8 && c[2]! <= 8;
+const ehSilhuetaPreta = (filtro: string): boolean =>
+  /brightness\(0\)/.test(filtro) && !/invert/.test(filtro);
 
 async function temaDaPagina(page: Page): Promise<string | null> {
   return page.evaluate(() => document.documentElement.getAttribute("data-theme"));
@@ -583,7 +584,7 @@ test.describe("a moldura do logo no tema escuro", () => {
     expect(desvio, "o logo não está centralizado na barra aberta").toBeLessThanOrEqual(2);
   });
 
-  test("(2) tema CLARO + logo ENVIADO: NÃO há silhueta — o filtro é `dark:`", async ({ page }) => {
+  test("(2) tema CLARO + logo da INSTALAÇÃO: a barra desenha a silhueta preta", async ({ page }) => {
     await loginComTotp(page, creds.users.dono!.email, secret());
     await page.goto("/app/inbox");
     await escolherTemaPelaTela(page, "light");
@@ -596,13 +597,12 @@ test.describe("a moldura do logo no tema escuro", () => {
     await page.screenshot({ path: evidencia("2-barra-claro.png") });
 
     expect(
-      m.filtro,
-      `no tema claro o logo ganhou filtro (${m.filtro}) — a silhueta deveria ser só \`dark:\``,
-    ).toBe("none");
-    // No claro a arte fica com as cores originais e nada é pintado por trás dela.
+      ehSilhuetaPreta(m.filtro),
+      `no tema claro o logo da instalação não virou silhueta preta (filter=${m.filtro})`,
+    ).toBe(true);
     expect(
-      pixelEAzulMarinho(centro),
-      `no tema claro o centro do logo não é o azul-marinho da arte: rgb(${centro.join(", ")})`,
+      pixelEPreto(centro),
+      `no tema claro o centro do logo não é preto: rgb(${centro.join(", ")})`,
     ).toBe(true);
     const comFundo = m.ancestrais.filter((n) => !fundoETransparente(n.fundo));
     expect(
@@ -698,12 +698,12 @@ test.describe("a moldura do logo no tema escuro", () => {
       `a prévia da aparência ESCURA voltou a desenhar moldura clara: ${JSON.stringify(molduraNaPrevia)}`,
     ).toEqual([]);
     expect(
-      clara.filtro,
-      `a prévia da aparência CLARA ganhou filtro (${clara.filtro}) — o app não desenha isso`,
-    ).toBe("none");
+      ehSilhuetaPreta(clara.filtro),
+      `a prévia da aparência CLARA não mostra a silhueta preta (filter=${clara.filtro})`,
+    ).toBe(true);
     expect(
-      pixelEAzulMarinho(centroClaro),
-      `o centro do logo na prévia CLARA não é o azul-marinho da arte: rgb(${centroClaro.join(", ")})`,
+      pixelEPreto(centroClaro),
+      `o centro do logo na prévia CLARA não é preto: rgb(${centroClaro.join(", ")})`,
     ).toBe(true);
   });
 

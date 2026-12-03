@@ -449,9 +449,17 @@ export function CampoDeLogo({
                       }
                       alt={nomeEmVigor}
                       className={
-                        rotulo === t("Aparência escura") && !escuroEmVigor
-                          ? "max-h-12 w-auto max-w-full object-contain [filter:brightness(0)_invert(1)]"
-                          : "max-h-12 w-auto max-w-full object-contain"
+                        // Com arte própria do escuro, nenhuma caixa recolore
+                        // (cada tema mostra a sua). Sem ela, a mesma regra da
+                        // barra: silhueta branca no escuro; no claro, silhueta
+                        // escura só para o logo da INSTALAÇÃO.
+                        escuroEmVigor
+                          ? "max-h-12 w-auto max-w-full object-contain"
+                          : rotulo === t("Aparência escura")
+                            ? "max-h-12 w-auto max-w-full object-contain [filter:brightness(0)_invert(1)]"
+                            : escopo === "instalacao" || !logoGravado
+                              ? "max-h-12 w-auto max-w-full object-contain [filter:brightness(0)]"
+                              : "max-h-12 w-auto max-w-full object-contain"
                       }
                     />
                   </span>
