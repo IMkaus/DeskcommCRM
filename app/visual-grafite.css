@@ -85,7 +85,8 @@ body:where(:has([data-visual="grafite"])) {
 
   /* Vermelho só em sinal mínimo (não lidas, ponto do modo plataforma). */
   --sinal: var(--color-brand, var(--color-error));
-  --sinal-texto: #ffffff;
+  /* Preto ou branco conforme a claridade: a cor da marca pode ser qualquer uma. */
+  --sinal-texto: oklch(from var(--sinal) clamp(0, (0.62 - l) * 1000, 1) 0 0);
 
   --menu-fundo: #f1f1f3;
   --menu-texto: #4d5158;
@@ -151,6 +152,12 @@ body:has([data-visual="grafite"]) .data-\[state\=open\]\:bg-accent[data-state="o
   color: var(--color-text);
 }
 
+/* Excluir e remover continuam vermelhos sob o cursor. */
+body:has([data-visual="grafite"]) .focus\:text-destructive:focus,
+body:has([data-visual="grafite"]) .text-error-fg:focus {
+  color: var(--color-error-fg);
+}
+
 /* ---- menu lateral (app e admin) ---- */
 body:has([data-visual="grafite"]) [data-casca="menu"] {
   --color-text-muted: var(--menu-texto);
@@ -214,6 +221,26 @@ body:has([data-visual="grafite"]) [data-bolha] [data-meta] {
   color: var(--conversa-meta);
 }
 body:has([data-visual="grafite"]) [data-bolha] .text-blue-400 {
+  color: var(--conversa-lido);
+}
+
+/* Apagada e citada esmaecem menos: sobre o balão colorido, 60% não se lê. */
+body:has([data-visual="grafite"]) [data-bolha] :is(.opacity-60, .opacity-70) {
+  opacity: 0.9;
+}
+
+/* Figurinha não tem balão: a hora precisa de fundo próprio sobre o desenho. */
+body:has([data-visual="grafite"]) [data-testid="message-bubble"]:not([data-bolha]) [data-meta] {
+  --color-accent-fg: var(--conversa-texto);
+  --color-error: var(--conversa-erro);
+  width: fit-content;
+  margin-left: auto;
+  padding: 0 6px;
+  border-radius: 8px;
+  background-color: var(--conversa-entrada);
+  color: var(--conversa-meta);
+}
+body:has([data-visual="grafite"]) [data-testid="message-bubble"]:not([data-bolha]) .text-blue-400 {
   color: var(--conversa-lido);
 }
 

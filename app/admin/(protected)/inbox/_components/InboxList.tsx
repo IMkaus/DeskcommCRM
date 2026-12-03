@@ -179,7 +179,7 @@ export function InboxList() {
               onClick={() => handleSelect(row.id)}
               className={cn(
                 "group flex w-full flex-col gap-1 border-b border-border px-3 py-2.5 text-left transition-colors hover:bg-accent/40",
-                isSelected && "bg-surface-elevated",
+                isSelected && "bg-surface-elevated shadow-[inset_2px_0_0_var(--color-text)]",
               )}
               aria-current={isSelected ? "true" : undefined}
             >

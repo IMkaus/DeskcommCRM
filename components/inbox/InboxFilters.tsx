@@ -1015,7 +1015,7 @@ export function InboxFilters({ value, onChange, filas: filasDaOrganizacao, abasI
                 "h-9 shrink-0 rounded-full border px-3 text-xs font-medium transition-colors",
                 "focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2",
                 value.onlyUnread
-                  ? "border-border-strong bg-surface-elevated text-text"
+                  ? "border-text-muted bg-surface-elevated font-semibold text-text"
                   : "border-border bg-transparent text-text-muted hover:bg-surface-elevated",
               )}
             >
@@ -1032,7 +1032,7 @@ export function InboxFilters({ value, onChange, filas: filasDaOrganizacao, abasI
                 "h-9 shrink-0 rounded-full border px-3 text-xs font-medium transition-colors",
                 "focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2",
                 value.onlyGroups
-                  ? "border-border-strong bg-surface-elevated text-text"
+                  ? "border-text-muted bg-surface-elevated font-semibold text-text"
                   : "border-border bg-transparent text-text-muted hover:bg-surface-elevated",
               )}
             >
@@ -1097,7 +1097,7 @@ export function InboxFilters({ value, onChange, filas: filasDaOrganizacao, abasI
                   "h-9 flex-1 rounded-full border px-3 text-xs font-medium transition-colors",
                   "focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2",
                   value.onlyUnread
-                    ? "border-border-strong bg-surface-elevated text-text"
+                    ? "border-text-muted bg-surface-elevated font-semibold text-text"
                     : "border-border bg-transparent text-text-muted hover:bg-surface-elevated",
                 )}
               >
@@ -1111,7 +1111,7 @@ export function InboxFilters({ value, onChange, filas: filasDaOrganizacao, abasI
                   "h-9 flex-1 rounded-full border px-3 text-xs font-medium transition-colors",
                   "focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2",
                   value.onlyGroups
-                    ? "border-border-strong bg-surface-elevated text-text"
+                    ? "border-text-muted bg-surface-elevated font-semibold text-text"
                     : "border-border bg-transparent text-text-muted hover:bg-surface-elevated",
                 )}
               >

@@ -13,6 +13,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import { razaoDeContraste } from "@/lib/branding/contraste";
+import { compor } from "@/lib/branding/rampa";
 
 const RAIZ = join(__dirname, "..", "..");
 const leia = (rel: string) => readFileSync(join(RAIZ, rel), "utf8");
@@ -147,5 +148,56 @@ describe("desenho da conversa", () => {
 
   it("a licença dos ícones vai junto", () => {
     expect(leia("public/conversa/LICENCA.txt")).toMatch(/MIT License/);
+  });
+});
+
+const regra = (trecho: string) => regras.find((r) => r.seletor.includes(trecho))?.corpo ?? "";
+
+describe.each([
+  ["claro", claro],
+  ["escuro", escuro],
+])("texto esmaecido dentro do balão, tema %s", (_nome, tema) => {
+  const opacidade = Number(/opacity:\s*([\d.]+)/.exec(regra(".opacity-60, .opacity-70"))?.[1]);
+  const tinta = () => cor(tema, "--conversa-texto");
+
+  it.each(["--conversa-entrada", "--conversa-saida"])("mensagem apagada sobre %s", (fundo) => {
+    const base = cor(tema, fundo);
+    expect(razaoDeContraste(compor(tinta(), opacidade, base), base)).toBeGreaterThanOrEqual(4.5);
+  });
+
+  it("citação dentro do balão que sai (fundo com 10% da tinta)", () => {
+    const base = compor(tinta(), 0.1, cor(tema, "--conversa-saida"));
+    expect(razaoDeContraste(compor(tinta(), opacidade, base), base)).toBeGreaterThanOrEqual(4.5);
+  });
+
+  // O vermelho do item destrutivo é o `--color-error-fg` do globals.css.
+  it("item destrutivo sob o cursor continua legível", () => {
+    const erro = _nome === "claro" ? "#8a3a2e" : "#d99182";
+    expect(razaoDeContraste(erro, cor(tema, "--color-surface-elevated"))).toBeGreaterThanOrEqual(4.5);
+  });
+});
+
+describe("estados que a primeira revisão pegou", () => {
+  it("figurinha sem balão ganha etiqueta na hora, senão a hora some no fundo", () => {
+    const corpo = regra('[data-testid="message-bubble"]:not([data-bolha]) [data-meta]');
+    expect(corpo).toContain("background-color: var(--conversa-entrada)");
+    expect(corpo).toContain("color: var(--conversa-meta)");
+  });
+
+  it("item destrutivo de menu continua vermelho sob o cursor", () => {
+    const destrutivo = String.raw`.focus\:text-destructive:focus`;
+    expect(regra(destrutivo)).toContain("color: var(--color-error-fg)");
+    expect(regra(".text-error-fg:focus")).toContain("color: var(--color-error-fg)");
+    const generica = regras.findIndex((r) => r.seletor.includes(String.raw`.focus\:bg-accent:focus`));
+    expect(regras.findIndex((r) => r.seletor.includes(destrutivo))).toBeGreaterThan(generica);
+  });
+
+  it("o texto do sinal escolhe preto ou branco pela claridade da cor da marca", () => {
+    expect(claro["--sinal-texto"]).toContain("oklch(from var(--sinal) ");
+  });
+
+  it("selecionado e ligado se distinguem do simples cursor em cima", () => {
+    expect(leia("app/admin/(protected)/inbox/_components/InboxList.tsx")).toMatch(/isSelected && "bg-surface-elevated shadow-/);
+    expect(leia("components/inbox/InboxFilters.tsx")).toMatch(/border-text-muted bg-surface-elevated font-semibold text-text/);
   });
 });
