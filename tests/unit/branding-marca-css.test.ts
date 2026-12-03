@@ -367,8 +367,10 @@ describe("guardas de mecanismo", () => {
     // descobre pelo cliente reclamando que "a cor não funciona".
     const layout = fs.readFileSync(path.join(RAIZ, "app/app/layout.tsx"), "utf8");
     // Os atributos de aparência (`atributosDaAparencia`) entram no MESMO marcador:
-    // o template escolhido na tela Aparência é escopado por ele.
+    // o template escolhido na tela Aparência é escopado por ele. O visual da
+    // Scalium (`data-visual="grafite"`) também.
     expect(layout).toMatch(/<div data-marca-org=""[^>]*className="contents">/);
+    expect(layout).toMatch(/<div data-marca-org=""[^>]*data-visual="grafite"[^>]*className="contents">/);
     // `contents` porque o elemento não pode gerar caixa: com uma div normal, o
     // shell (`flex min-h-screen`) passaria a ter um ancestral a mais no box tree
     // e a altura de tela inteira deixaria de valer.
