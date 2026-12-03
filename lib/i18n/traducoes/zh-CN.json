@@ -2067,6 +2067,7 @@
   "Cor da marca no tema escuro (opcional)": "深色主题的品牌色（可选）",
   "Cor da sua marca no tema escuro (opcional)": "贵公司品牌色（深色主题，可选）",
   "Deixe em branco para os dois modos usarem a cor acima.": "留空则两种模式都使用上面的颜色。",
+  "A partir da sua cor o sistema monta esta escala e escolhe, dentro dela, o tom das telas de entrada e dos e-mails:": "系统根据你的颜色生成此色阶，并从中选择用于登录页面和电子邮件的色调：",
   "A partir da sua cor o sistema monta esta escala e escolhe, dentro dela, o tom que vai nos botões:": "系统根据你的颜色生成此色阶，并从中选择用于按钮的色调：",
   "No modo escuro o sistema usa naturalmente um tom mais claro da escala, para a cor não se perder no fundo escuro.": "在深色模式下，系统会自动使用色阶中较浅的色调，以免颜色在深色背景中难以辨认。",
   "Sem cor definida, o sistema usa a cor padrão dele.": "未定义颜色时，系统使用其默认颜色。",

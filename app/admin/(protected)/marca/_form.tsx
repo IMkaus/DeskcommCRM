@@ -397,7 +397,7 @@ export function FormularioDaMarca({
           <div className="space-y-2">
             <p className="text-sm text-text-muted">
               {t(
-                "A partir da sua cor o sistema monta esta escala e escolhe, dentro dela, o tom que vai nos botões:",
+                "A partir da sua cor o sistema monta esta escala e escolhe, dentro dela, o tom das telas de entrada e dos e-mails:",
               )}
             </p>
             <TiraDeTons tons={derivada.rampa} legenda={legenda} />

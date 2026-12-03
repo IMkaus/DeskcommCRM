@@ -1,0 +1,248 @@
+/*
+ * Visual monocromático de /app e /admin. Login, convite, onboarding e e-mails
+ * ficam como estão: nada aqui casa sem o marcador `data-visual="grafite"`.
+ *
+ * SEM @layer de propósito: regra sem camada vence as utilidades do Tailwind.
+ *
+ * Os dois blocos de tema usam :where() para ficar em (0,0,1), ABAIXO de
+ * `body:has([data-marca-org])` (lib/branding/css.ts): a cor que a organização
+ * escolheu continua vencendo. A cor da instalação mora no <html> e é sombreada
+ * por herança.
+ *
+ * Quem vigia: tests/unit/visual-grafite.test.ts
+ */
+
+body:where(:has([data-visual="grafite"])) {
+  --color-bg: #f8f8f9;
+  --color-surface: #ffffff;
+  --color-surface-elevated: #ececef;
+  --color-text: #15171a;
+  --color-text-muted: #4d5158;
+  --color-text-subtle: #676b73;
+  --color-border: #e6e6e8;
+  --color-border-strong: #d5d6d9;
+
+  --color-accent-50: #f8f8f9;
+  --color-accent-100: #ececef;
+  --color-accent-200: #e0e1e4;
+  --color-accent-300: #c9cbd0;
+  --color-accent-400: #a6abb3;
+  --color-accent-500: #80868f;
+  --color-accent-600: #4d5158;
+  --color-accent-700: #34373d;
+  --color-accent-800: #20242a;
+  --color-accent-900: #15171a;
+  --color-accent-950: #0e1013;
+  --color-accent: #15171a;
+  --color-accent-fg: #ffffff;
+  --color-accent-hover: #2c2f34;
+  --color-accent-soft: #ececef;
+
+  --color-neutral-50: #f8f8f9;
+  --color-neutral-100: #ececef;
+  --color-neutral-200: #e0e1e4;
+  --color-neutral-300: #c9cbd0;
+  --color-neutral-400: #a6abb3;
+  --color-neutral-500: #80868f;
+  --color-neutral-600: #4d5158;
+  --color-neutral-700: #34373d;
+  --color-neutral-800: #20242a;
+  --color-neutral-900: #15171a;
+  --color-neutral-950: #0e1013;
+
+  /* O globals.css calcula estas no <html>; sem redeclarar aqui, ficam antigas. */
+  --background: var(--color-bg);
+  --foreground: var(--color-text);
+  --card: var(--color-surface);
+  --card-foreground: var(--color-text);
+  --popover: var(--color-surface);
+  --popover-foreground: var(--color-text);
+  --primary: var(--color-accent);
+  --primary-foreground: var(--color-accent-fg);
+  --secondary: var(--color-surface-elevated);
+  --secondary-foreground: var(--color-text);
+  --muted: var(--color-surface-elevated);
+  --muted-foreground: var(--color-text-muted);
+  --accent-foreground: var(--color-accent-fg);
+  --border: var(--color-border);
+  --input: var(--color-border);
+  --ring: var(--color-accent-500);
+  --color-accent-foreground: var(--color-accent-fg);
+  --color-primary: var(--color-accent);
+  --color-primary-foreground: var(--color-accent-fg);
+  --color-secondary: var(--color-surface-elevated);
+  --color-muted: var(--color-surface-elevated);
+  --color-muted-foreground: var(--color-text-muted);
+  --color-ring: var(--color-accent-500);
+  --color-input: var(--color-border);
+  --color-background: var(--color-bg);
+  --color-foreground: var(--color-text);
+  --color-secondary-foreground: var(--color-text);
+  --color-popover: var(--color-surface);
+  --color-popover-foreground: var(--color-text);
+  --color-card: var(--color-surface);
+  --color-card-foreground: var(--color-text);
+
+  /* Vermelho só em sinal mínimo (não lidas, ponto do modo plataforma). */
+  --sinal: var(--color-brand, var(--color-error));
+  --sinal-texto: #ffffff;
+
+  --menu-fundo: #f1f1f3;
+  --menu-texto: #4d5158;
+  --menu-suave: #666a72;
+  --menu-borda: #e3e3e6;
+  --menu-sob-o-cursor: #ffffff;
+  --menu-ativo-fundo: #e6e6e9;
+  --menu-ativo-texto: #15171a;
+  --menu-ativo-borda: #d5d6d9;
+
+  --conversa-desenho: url("/conversa/claro.svg");
+  --conversa-fundo: #e5ddd5;
+  --conversa-entrada: #ffffff;
+  --conversa-saida: #d9fdd3;
+  --conversa-texto: #111b21;
+  --conversa-meta: #54656f;
+  --conversa-lido: #1f8fc4;
+  --conversa-erro: #8a3a2e;
+  --conversa-aviso: #fdf1dc;
+}
+
+:where([data-theme="dark"]) body:where(:has([data-visual="grafite"])) {
+  --color-bg: #121418;
+  --color-surface: #171a1f;
+  --color-surface-elevated: #20242a;
+  --color-text: #eef0f2;
+  --color-text-muted: #a6abb3;
+  --color-text-subtle: #868c95;
+  --color-border: #24272c;
+  --color-border-strong: #353940;
+
+  --color-accent: #eef0f2;
+  --color-accent-fg: #121418;
+  --color-accent-hover: #d5d8dd;
+  --color-accent-soft: #20242a;
+  --ring: var(--color-accent-400);
+
+  --menu-fundo: #0e1013;
+  --menu-texto: #a6abb3;
+  --menu-suave: #80868f;
+  --menu-borda: #1d2025;
+  --menu-sob-o-cursor: #171a1f;
+  --menu-ativo-fundo: #20242a;
+  --menu-ativo-texto: #eef0f2;
+  --menu-ativo-borda: #353940;
+
+  --conversa-desenho: url("/conversa/escuro.svg");
+  --conversa-fundo: #0b141a;
+  --conversa-entrada: #202c33;
+  --conversa-saida: #005c4b;
+  --conversa-texto: #e9edef;
+  --conversa-meta: #c4cdd0;
+  --conversa-lido: #53bdeb;
+  --conversa-erro: #ffb4a8;
+  --conversa-aviso: #2b2416;
+}
+
+/* ---- sob o cursor e aberto: com o destaque quase preto, viraria tinta sobre tinta ---- */
+body:has([data-visual="grafite"]) :is(.hover\:bg-accent, .hover\:bg-accent\/40, .hover\:bg-accent\/50):hover:not(.bg-accent),
+body:has([data-visual="grafite"]) .focus\:bg-accent:focus,
+body:has([data-visual="grafite"]) .data-\[state\=open\]\:bg-accent[data-state="open"] {
+  background-color: var(--color-surface-elevated);
+  color: var(--color-text);
+}
+
+/* ---- menu lateral (app e admin) ---- */
+body:has([data-visual="grafite"]) [data-casca="menu"] {
+  --color-text-muted: var(--menu-texto);
+  --muted-foreground: var(--menu-texto);
+  --color-text-subtle: var(--menu-suave);
+  --border: var(--menu-borda);
+  --color-border: var(--menu-borda);
+  background-color: var(--menu-fundo);
+  border-color: var(--menu-borda);
+}
+body:has([data-visual="grafite"]) [data-casca="menu"] :is(a, nav button):hover:not([aria-current="page"]) {
+  background-color: var(--menu-sob-o-cursor);
+  color: var(--color-text);
+}
+body:has([data-visual="grafite"]) [data-casca="menu"] a[aria-current="page"] {
+  background-color: var(--menu-ativo-fundo);
+  color: var(--menu-ativo-texto);
+  box-shadow: inset 0 0 0 1px var(--menu-ativo-borda);
+}
+
+body:has([data-visual="grafite"]) [data-sinal] {
+  background-color: var(--sinal);
+  color: var(--sinal-texto);
+}
+
+/* ---- conversa ---- */
+body:has([data-visual="grafite"]) [data-casca="conversa"] {
+  --color-warning-bg: var(--conversa-aviso);
+  background-color: var(--conversa-fundo);
+  background-image: var(--conversa-desenho);
+  background-size: 560px;
+}
+body:has([data-visual="grafite"]) [data-casca="conversa"] [data-chip] {
+  background-color: var(--conversa-entrada);
+  color: var(--conversa-meta);
+  border-radius: 8px;
+  padding: 2px 12px;
+  box-shadow: 0 1px 1px rgb(0 0 0 / 0.12);
+}
+body:has([data-visual="grafite"]) [data-casca="conversa"] :is(.animate-pulse, .bg-muted\/40) {
+  background-color: var(--conversa-entrada);
+}
+
+body:has([data-visual="grafite"]) [data-bolha] {
+  position: relative;
+  max-width: min(560px, 82%);
+  border-radius: 8px;
+  background-color: var(--conversa-entrada);
+  color: var(--conversa-texto);
+  font-size: 14.5px;
+  line-height: 20px;
+}
+/* Redefinir os tokens no balão faz hora, ticks, citação e anexo acompanharem. */
+body:has([data-visual="grafite"]) [data-bolha="saida"] {
+  --color-accent: var(--conversa-saida);
+  --color-accent-fg: var(--conversa-texto);
+  --color-error: var(--conversa-erro);
+  background-color: var(--conversa-saida);
+}
+body:has([data-visual="grafite"]) [data-bolha] [data-meta] {
+  color: var(--conversa-meta);
+}
+body:has([data-visual="grafite"]) [data-bolha] .text-blue-400 {
+  color: var(--conversa-lido);
+}
+
+/* A ponta fica na primeira mensagem de cada sequência do mesmo lado. */
+body:has([data-visual="grafite"]) [data-bolha]::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  border-style: solid;
+}
+body:has([data-visual="grafite"]) [data-bolha="entrada"] {
+  border-top-left-radius: 0;
+}
+body:has([data-visual="grafite"]) [data-bolha="entrada"]::before {
+  left: -8px;
+  border-width: 0 8px 10px 0;
+  border-color: transparent var(--conversa-entrada) transparent transparent;
+}
+body:has([data-visual="grafite"]) [data-bolha="saida"] {
+  border-top-right-radius: 0;
+}
+body:has([data-visual="grafite"]) [data-bolha="saida"]::before {
+  right: -8px;
+  border-width: 0 0 10px 8px;
+  border-color: transparent transparent transparent var(--conversa-saida);
+}
+body:has([data-visual="grafite"]) :is([data-linha="entrada"] + [data-linha="entrada"], [data-linha="saida"] + [data-linha="saida"]) [data-bolha] {
+  border-radius: 8px;
+}
+body:has([data-visual="grafite"]) :is([data-linha="entrada"] + [data-linha="entrada"], [data-linha="saida"] + [data-linha="saida"]) [data-bolha]::before {
+  content: none;
+}

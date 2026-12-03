@@ -7876,6 +7876,9 @@ export const DICIONARIO: Traducoes = {
   "Cor da marca no tema escuro (opcional)": { es: "Color de la marca en el tema oscuro (opcional)" },
   "Cor da sua marca no tema escuro (opcional)": { es: "Color de tu marca en el tema oscuro (opcional)" },
   "Deixe em branco para os dois modos usarem a cor acima.": { es: "Déjalo en blanco para que ambos modos usen el color de arriba." },
+  "A partir da sua cor o sistema monta esta escala e escolhe, dentro dela, o tom das telas de entrada e dos e-mails:": {
+    es: "A partir de tu color el sistema arma esta escala y elige, dentro de ella, el tono de las pantallas de entrada y de los correos:",
+  },
   "A partir da sua cor o sistema monta esta escala e escolhe, dentro dela, o tom que vai nos botões:": {
     es: "A partir de tu color el sistema arma esta escala y elige, dentro de ella, el tono que va en los botones:",
   },

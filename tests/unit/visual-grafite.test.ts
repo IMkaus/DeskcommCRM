@@ -1,0 +1,151 @@
+/**
+ * O visual monocromático de /app e /admin (`app/visual-grafite.css`).
+ *
+ * Três coisas que quebram sem aviso nenhum na tela de quem programa:
+ *  - uma regra sem o marcador vazaria para o login, que não pode mudar;
+ *  - uma variável que o `globals.css` calcula no <html> e a folha esqueça de
+ *    redeclarar no <body> continua pintando a cor antiga;
+ *  - um par de cores ilegível só aparece no tema e no estado que ninguém abriu.
+ */
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+
+import { describe, expect, it } from "vitest";
+
+import { razaoDeContraste } from "@/lib/branding/contraste";
+
+const RAIZ = join(__dirname, "..", "..");
+const leia = (rel: string) => readFileSync(join(RAIZ, rel), "utf8");
+const semComentario = (s: string) => s.replace(/\/\*[\s\S]*?\*\//g, "");
+
+const FOLHA = "app/visual-grafite.css";
+const css = existsSync(join(RAIZ, FOLHA)) ? semComentario(leia(FOLHA)) : "";
+const regras = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map((m) => ({
+  seletor: m[1]!.trim().replace(/\s+/g, " "),
+  corpo: m[2]!,
+}));
+
+const CLARO = 'body:where(:has([data-visual="grafite"]))';
+const ESCURO = ':where([data-theme="dark"]) body:where(:has([data-visual="grafite"]))';
+
+function declaracoes(corpo: string): Record<string, string> {
+  return Object.fromEntries(
+    [...corpo.matchAll(/(--[a-z0-9-]+)\s*:\s*([^;]+);/g)].map((m) => [m[1]!, m[2]!.trim()]),
+  );
+}
+const bloco = (seletor: string) => declaracoes(regras.find((r) => r.seletor === seletor)?.corpo ?? "");
+const claro = bloco(CLARO);
+const escuro = { ...claro, ...bloco(ESCURO) };
+
+/** Segue `var(--x)` dentro do próprio tema até chegar ao hex. */
+function cor(tema: Record<string, string>, nome: string): string {
+  const v = tema[nome];
+  if (!v) throw new Error(`token ausente: ${nome}`);
+  const ref = /^var\((--[a-z0-9-]+)\)$/.exec(v)?.[1];
+  return ref ? cor(tema, ref) : v;
+}
+
+describe("alcance: nada pinta fora de /app e /admin", () => {
+  it("a folha existe e toda regra depende do marcador", () => {
+    expect(regras.length).toBeGreaterThan(5);
+    for (const { seletor } of regras) {
+      for (const parte of seletor.split(/,(?![^(]*\))/)) {
+        expect(parte, `regra sem o marcador: ${parte}`).toContain('[data-visual="grafite"]');
+      }
+    }
+  });
+
+  it("não usa @layer (perderia para as utilidades) nem !important", () => {
+    expect(css).not.toBe("");
+    expect(css).not.toMatch(/@layer|!important/);
+  });
+
+  it("os blocos de tema ficam abaixo da cor da ORGANIZAÇÃO e o escuro vem depois do claro", () => {
+    const i = regras.findIndex((r) => r.seletor === CLARO);
+    const j = regras.findIndex((r) => r.seletor === ESCURO);
+    expect(i).toBeGreaterThanOrEqual(0);
+    expect(j).toBeGreaterThan(i);
+  });
+
+  it("os dois layouts importam a folha e põem o marcador; o login não conhece nenhum dos dois", () => {
+    expect(leia("app/app/layout.tsx")).toMatch(/visual-grafite\.css/);
+    expect(leia("app/app/layout.tsx")).toMatch(/data-visual="grafite"/);
+    expect(leia("app/admin/(protected)/layout.tsx")).toMatch(/visual-grafite\.css/);
+    expect(leia("components/admin/AdminShell.tsx")).toMatch(/data-visual="grafite"/);
+    expect(leia("app/(public)/layout.tsx")).not.toMatch(/visual-grafite|data-visual/);
+    expect(leia("app/layout.tsx")).not.toMatch(/visual-grafite|data-visual/);
+  });
+});
+
+describe("nenhuma variável fica presa à cor antiga", () => {
+  it("toda ponte do globals.css para um token trocado é redeclarada no body", () => {
+    const globals = semComentario(leia("app/globals.css"));
+    const blocoDe = (inicio: RegExp) => {
+      const i = globals.search(inicio);
+      return globals.slice(i, globals.indexOf("\n}", i));
+    };
+    const pontes = [blocoDe(/^:root \{/m), blocoDe(/^@theme inline \{/m)]
+      .flatMap((b) => [...b.matchAll(/(--[a-z0-9-]+)\s*:\s*var\((--[a-z0-9-]+)\)\s*;/g)])
+      .filter((m) => m[1] !== m[2] && claro[m[2]!] !== undefined)
+      .map((m) => m[1]!);
+
+    expect(pontes, "a sonda não achou ponte nenhuma").toContain("--primary");
+    expect(pontes).toContain("--color-primary");
+    expect(pontes.filter((nome) => claro[nome] === undefined)).toEqual([]);
+  });
+});
+
+describe.each([
+  ["claro", claro],
+  ["escuro", escuro],
+])("legibilidade no tema %s", (_nome, tema) => {
+  const texto: [string, string][] = [
+    ["--color-text", "--color-bg"],
+    ["--color-text", "--color-surface"],
+    ["--color-text", "--color-surface-elevated"],
+    ["--color-text-muted", "--color-surface-elevated"],
+    ["--color-text-subtle", "--color-bg"],
+    ["--color-text-subtle", "--color-surface-elevated"],
+    ["--color-accent-fg", "--color-accent"],
+    ["--color-accent-fg", "--color-accent-hover"],
+    ["--menu-texto", "--menu-fundo"],
+    ["--menu-suave", "--menu-fundo"],
+    ["--menu-ativo-texto", "--menu-ativo-fundo"],
+    ["--conversa-texto", "--conversa-entrada"],
+    ["--conversa-texto", "--conversa-saida"],
+    ["--conversa-meta", "--conversa-entrada"],
+    ["--conversa-meta", "--conversa-saida"],
+    ["--conversa-erro", "--conversa-saida"],
+  ];
+  it.each(texto)("%s sobre %s passa em 4,5", (frente, fundo) => {
+    expect(razaoDeContraste(cor(tema, frente), cor(tema, fundo))).toBeGreaterThanOrEqual(4.5);
+  });
+
+  it("o tique de lida (ícone) passa em 3", () => {
+    expect(razaoDeContraste(cor(tema, "--conversa-lido"), cor(tema, "--conversa-saida"))).toBeGreaterThanOrEqual(3);
+  });
+});
+
+describe("estado selecionado não vira tinta sobre tinta", () => {
+  // Com o destaque quase preto (ou quase branco), `bg-accent` sem o par de
+  // texto é ilegível nos dois temas.
+  it.each([
+    ["components/inbox/ConversationListItem.tsx", /isSelected && "bg-accent-50/],
+    ["app/admin/(protected)/inbox/_components/InboxList.tsx", /isSelected && "bg-accent\/60"/],
+    ["components/admin/audit/AuditFiltersAdmin.tsx", /"bg-accent font-medium"/],
+    ["components/inbox/InboxFilters.tsx", /border-accent bg-accent text-accent-foreground/],
+  ])("%s deixou o padrão antigo", (arquivo, padraoAntigo) => {
+    expect(leia(arquivo)).not.toMatch(padraoAntigo);
+  });
+});
+
+describe("desenho da conversa", () => {
+  it.each(["claro", "escuro"])("public/conversa/%s.svg existe e a folha o usa", (tema) => {
+    expect(existsSync(join(RAIZ, `public/conversa/${tema}.svg`))).toBe(true);
+    expect(css).toContain(`/conversa/${tema}.svg`);
+  });
+
+  it("a licença dos ícones vai junto", () => {
+    expect(leia("public/conversa/LICENCA.txt")).toMatch(/MIT License/);
+  });
+});
