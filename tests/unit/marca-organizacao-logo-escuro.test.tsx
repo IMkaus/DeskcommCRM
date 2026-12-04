@@ -87,8 +87,9 @@ describe("marca da organização: a prévia escura usa o logo escuro gravado", (
     pintar({ logo_path: CLARO, logo_dark_path: null });
     expect(imagem("escuro")!.getAttribute("src")).toBe(urlClara);
     expect(screen.queryByText("Remover logo escuro")).toBeNull();
-    // Logo único no tema escuro mantém a proteção de contraste do #659.
-    expect(imagem("escuro")!.parentElement?.className ?? "").toContain("bg-white");
+    // Logo único no tema escuro mantém a proteção de contraste do #659 — no
+    // fork Scalium, como silhueta branca (a mesma da barra), não moldura.
+    expect(imagem("escuro")!.className).toContain("[filter:brightness(0)_invert(1)]");
   });
 
   it("o botão de remover apaga de fato: some, e a prévia escura volta ao logo claro", async () => {

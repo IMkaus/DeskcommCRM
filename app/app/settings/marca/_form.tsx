@@ -533,7 +533,9 @@ export function FormularioDaMarcaDaOrganizacao({ gravada, contaResend, instalaca
           </p>
         </div>
 
-        {derivada ? (
+        {/* Sem cor própria o app é monocromático: mostrar a escala herdada
+            prometeria botões numa cor que eles não têm. */}
+        {derivada && resolvida.origens.cor === "organizacao" ? (
           <div className="space-y-2">
             <p className="text-sm text-text-muted">
               {t(
