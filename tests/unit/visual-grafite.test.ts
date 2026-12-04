@@ -162,6 +162,29 @@ describe("desenho da conversa", () => {
 
 const regra = (trecho: string) => regras.find((r) => r.seletor.includes(trecho))?.corpo ?? "";
 
+describe("custo: o navegador não reavalia a tela inteira a cada mudança", () => {
+  // Medido em 04/12/2026 na conversa: `body:has(…) .algo` custava 1.700 ms em
+  // 600 mudanças de tela, contra 40 ms sem. Com o <body> como ALVO, o :has() é barato.
+  it("`:has()` só aparece nos dois blocos de tema", () => {
+    expect(regras.filter((r) => r.seletor.includes(":has(")).map((r) => r.seletor)).toEqual([CLARO, ESCURO]);
+  });
+
+  it("o menu do celular, que abre solto no body ao lado do marcador, é alcançado", () => {
+    expect(regra('[data-visual="grafite"] ~ [data-casca="menu"]')).toContain("background-color: var(--menu-fundo)");
+  });
+
+  // `UsoDasCapacidades` usa `data-sinal="<valor>"` com outro sentido: o seletor
+  // sem valor pintava a lista inteira de vermelho.
+  it("a cor de sinal só pega o atributo vazio", () => {
+    const doSinal = regras.filter((r) => r.seletor.includes("[data-sinal"));
+    expect(doSinal.map((r) => r.seletor.endsWith('[data-sinal=""]'))).toEqual([true]);
+  });
+
+  it("caixas de marcar e botões de opção saem na tinta do tema", () => {
+    expect(regras.find((r) => r.seletor === CLARO)?.corpo).toContain("accent-color: var(--color-accent);");
+  });
+});
+
 describe.each([
   ["claro", claro],
   ["escuro", escuro],
