@@ -21,6 +21,7 @@ body:where(:has([data-visual="grafite"])) {
   --color-text-subtle: #676b73;
   --color-border: #e6e6e8;
   --color-border-strong: #d5d6d9;
+  --color-overlay: rgb(14 16 19 / 0.42);
 
   --color-accent-50: #f8f8f9;
   --color-accent-100: #ececef;
@@ -117,6 +118,8 @@ body:where(:has([data-visual="grafite"])) {
   --color-text-subtle: #868c95;
   --color-border: #24272c;
   --color-border-strong: #353940;
+
+  --color-overlay: rgb(0 0 0 / 0.55);
 
   --color-accent: #eef0f2;
   --color-accent-fg: #121418;

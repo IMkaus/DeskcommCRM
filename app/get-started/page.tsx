@@ -10,6 +10,7 @@ import { traduzir } from "@/lib/i18n/dicionario";
 import { IdiomaProvider } from "@/lib/i18n/IdiomaProvider";
 import { lerCadastroNaTela, planoInicialDoSeletor } from "@/lib/cobranca/cadastro";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { CascaDaCasa } from "@/components/branding/CascaDaCasa";
 
 /**
  * A saída do beco: quem confirmou o e-mail e ficou sem organização termina o
@@ -68,48 +69,50 @@ export default async function GetStartedPage() {
     : planoInicialDoSeletor(planos, cadastro?.padraoId ?? null);
 
   return (
-    <IdiomaProvider locale={user.idioma}>
-      <main className="bg-muted/40 flex min-h-screen items-center justify-center px-4 py-10">
-        <div className="w-full max-w-md space-y-6 rounded-lg border bg-background p-6 shadow-sm">
-          <div className="space-y-2">
-            <p className="text-xs uppercase tracking-wider text-muted-foreground">
-              {marca.nome}
-            </p>
-            <h1 className="text-2xl font-semibold tracking-tight">
-              {pedido === "pending"
-                ? t("Pedido enviado")
-                : pedido === "rejected"
-                  ? t("Pedido não aprovado")
-                  : t("Configure sua organização")}
-            </h1>
-            <p className="text-sm leading-relaxed text-muted-foreground">
-              {pedido === "pending"
-                ? t(
-                    "Seu pedido para abrir a empresa está com quem administra esta instalação. Quando ele for aprovado, é só entrar de novo.",
-                  )
-                : pedido === "rejected"
+    <CascaDaCasa>
+      <IdiomaProvider locale={user.idioma}>
+        <main className="bg-muted/40 flex min-h-screen items-center justify-center px-4 py-10">
+          <div className="w-full max-w-md space-y-6 rounded-lg border bg-background p-6 shadow-sm">
+            <div className="space-y-2">
+              <p className="text-xs uppercase tracking-wider text-muted-foreground">
+                {marca.nome}
+              </p>
+              <h1 className="text-2xl font-semibold tracking-tight">
+                {pedido === "pending"
+                  ? t("Pedido enviado")
+                  : pedido === "rejected"
+                    ? t("Pedido não aprovado")
+                    : t("Configure sua organização")}
+              </h1>
+              <p className="text-sm leading-relaxed text-muted-foreground">
+                {pedido === "pending"
                   ? t(
-                      "Quem administra esta instalação não aprovou o pedido. Se você recebeu um convite, use o link que chegou no seu e-mail.",
+                      "Seu pedido para abrir a empresa está com quem administra esta instalação. Quando ele for aprovado, é só entrar de novo.",
                     )
-                  : comAprovacao
+                  : pedido === "rejected"
                     ? t(
-                        "Sua conta foi confirmada. Nesta instalação, a empresa só é criada depois da aprovação de quem administra. Confira o nome da empresa e envie o pedido.",
+                        "Quem administra esta instalação não aprovou o pedido. Se você recebeu um convite, use o link que chegou no seu e-mail.",
                       )
-                    : t(
-                        "Sua conta foi confirmada, mas a organização inicial ainda não foi criada. Informe o nome da sua empresa para concluir o primeiro acesso e abrir o onboarding do CRM.",
-                      )}
+                    : comAprovacao
+                      ? t(
+                          "Sua conta foi confirmada. Nesta instalação, a empresa só é criada depois da aprovação de quem administra. Confira o nome da empresa e envie o pedido.",
+                        )
+                      : t(
+                          "Sua conta foi confirmada, mas a organização inicial ainda não foi criada. Informe o nome da sua empresa para concluir o primeiro acesso e abrir o onboarding do CRM.",
+                        )}
+              </p>
+            </div>
+            {!aguardando && (
+              <RecoverOrganizationForm nomeSugerido={nomeSugerido} comAprovacao={comAprovacao} planos={planos} planoInicial={planoInicial} />
+            )}
+            <p className="text-xs leading-relaxed text-muted-foreground">
+              {t(
+                "Se você recebeu um convite, não crie uma organização nova. Use o link do convite ou peça ao administrador para reenviá-lo.",
+              )}
             </p>
           </div>
-          {!aguardando && (
-            <RecoverOrganizationForm nomeSugerido={nomeSugerido} comAprovacao={comAprovacao} planos={planos} planoInicial={planoInicial} />
-          )}
-          <p className="text-xs leading-relaxed text-muted-foreground">
-            {t(
-              "Se você recebeu um convite, não crie uma organização nova. Use o link do convite ou peça ao administrador para reenviá-lo.",
-            )}
-          </p>
-        </div>
-      </main>
-    </IdiomaProvider>
+        </main>
+      </IdiomaProvider>
+    </CascaDaCasa>
   );
 }

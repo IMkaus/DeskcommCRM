@@ -5,6 +5,7 @@ import { createClient } from "@/lib/supabase/server";
 import { IdiomaProvider } from "@/lib/i18n/IdiomaProvider";
 import { normalizarIdioma } from "@/lib/i18n/idiomas";
 import { traduzir } from "@/lib/i18n/dicionario";
+import { CascaDaCasa } from "@/components/branding/CascaDaCasa";
 
 export const metadata = { title: "Acesso negado — Admin Plataforma" };
 
@@ -27,26 +28,28 @@ export default async function AdminForbiddenPage() {
   // errada, e o navegador oferecendo traduzir "do português". As telas que
   // resolvem o idioma "como `admin/forbidden`" fazem o mesmo.
   return (
-    <IdiomaProvider locale={idioma}>
-      <main className="flex min-h-screen items-center justify-center p-8">
-        <Card className="w-full max-w-lg p-8 text-center">
-          <h1 className="text-2xl font-semibold">{traduzir("Acesso negado", idioma)}</h1>
-          <p className="mt-3 text-sm text-muted-foreground">
-            {traduzir(
-              "Esta área é restrita a administradores da plataforma com MFA ativo. Se você acredita que isso é um erro, contate o time de operações.",
-              idioma,
-            )}
-          </p>
-          <div className="mt-6 flex justify-center gap-2">
-            <Button asChild variant="outline">
-              <Link href="/">{traduzir("Início", idioma)}</Link>
-            </Button>
-            <Button asChild>
-              <Link href="/app">{traduzir("Voltar para /app", idioma)}</Link>
-            </Button>
-          </div>
-        </Card>
-      </main>
-    </IdiomaProvider>
+    <CascaDaCasa>
+      <IdiomaProvider locale={idioma}>
+        <main className="flex min-h-screen items-center justify-center p-8">
+          <Card className="w-full max-w-lg p-8 text-center">
+            <h1 className="text-2xl font-semibold">{traduzir("Acesso negado", idioma)}</h1>
+            <p className="mt-3 text-sm text-muted-foreground">
+              {traduzir(
+                "Esta área é restrita a administradores da plataforma com MFA ativo. Se você acredita que isso é um erro, contate o time de operações.",
+                idioma,
+              )}
+            </p>
+            <div className="mt-6 flex justify-center gap-2">
+              <Button asChild variant="outline">
+                <Link href="/">{traduzir("Início", idioma)}</Link>
+              </Button>
+              <Button asChild>
+                <Link href="/app">{traduzir("Voltar para /app", idioma)}</Link>
+              </Button>
+            </div>
+          </Card>
+        </main>
+      </IdiomaProvider>
+    </CascaDaCasa>
   );
 }

@@ -127,6 +127,15 @@ describe.each([
   });
 });
 
+describe("fundo dos diálogos", () => {
+  it.each([
+    ["claro", claro],
+    ["escuro", escuro],
+  ])("no tema %s não é o marrom do visual antigo", (_nome, tema) => {
+    expect(tema["--color-overlay"]).toMatch(/^rgb\((14 16 19|0 0 0) \//);
+  });
+});
+
 describe("estado selecionado não vira tinta sobre tinta", () => {
   // Com o destaque quase preto (ou quase branco), `bg-accent` sem o par de
   // texto é ilegível nos dois temas.

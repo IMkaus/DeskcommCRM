@@ -20,6 +20,7 @@ import { moduloLigado } from "@/lib/instalacao/modulos";
 import { logger } from "@/lib/logger";
 import { ehOperante, tipoDaSuspensao } from "@/lib/organizacao/operante";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { CascaDaCasa } from "@/components/branding/CascaDaCasa";
 
 export const dynamic = "force-dynamic";
 
@@ -121,104 +122,106 @@ export default async function AccountSuspendedPage({
   const pedidoAberto = administra ? pedidoValido : undefined;
 
   return (
-    <IdiomaProvider locale={idioma}>
-      <main className="flex min-h-screen flex-col items-center gap-8 p-4 sm:p-8">
-        <Card className="w-full max-w-md space-y-4 p-8 text-center">
-          <h1 className="text-2xl font-semibold">{t(primeiroPagamento ? "Aguardando primeiro pagamento" : "Conta suspensa")}</h1>
-          {/* Quem participa de várias empresas precisa saber QUAL parou. Dado, não interface: sem t(). */}
-          <p className="text-base font-medium">{ativa.name}</p>
-          {primeiroPagamento ? (
-            <p className="text-sm text-muted-foreground">{t("A contratação ainda não foi concluída. Quem administra esta empresa pode continuar para o pagamento.")}</p>
-          ) : mostra === "pagamento" ? (
-            <p className="text-sm text-muted-foreground">
-              {t("A conta foi suspensa por falta de pagamento. O acesso é reavaliado após a confirmação do pagamento.")}
-            </p>
-          ) : !administra ? (
-            <p className="text-sm text-muted-foreground">
-              {t("Sua conta está suspensa. Avise o administrador da sua empresa.")}
-            </p>
-          ) : suporte ? (
-            <p className="text-sm text-muted-foreground">
-              {t("Sua conta está suspensa. Entre em contato com")}{" "}
-              <a
-                href={`mailto:${suporte}`}
-                className="underline underline-offset-4 hover:text-foreground transition-colors"
-              >
-                {suporte}
-              </a>{" "}
-              {t("para mais informações.")}
-            </p>
-          ) : (
-            <p className="text-sm text-muted-foreground">
-              {t(
-                "Sua conta está suspensa. Fale com quem administra este sistema para saber o motivo e como reativá-la.",
-              )}
-            </p>
-          )}
-          {pedeAjuda && suporte && (primeiroPagamento || mostra === "pagamento") && (
-            <p className="text-sm text-muted-foreground">
-              {t("Precisa de ajuda?")} {t("Fale com o suporte:")}{" "}
-              <a href={`mailto:${suporte}`} className="underline underline-offset-4 hover:text-foreground transition-colors">
-                {suporte}
-              </a>
-            </p>
-          )}
-          <div className="flex flex-wrap items-center justify-center gap-2 pt-2">
-            <OutrasOrganizacoes outras={outras} />
-            {/* Encerra a sessão, como a irmã /acesso-revogado: um link para /login
-                deixava a pessoa logada, e o próximo /app a trazia de volta aqui. */}
-            <form action={signOut}>
-              <Button type="submit" variant="outline">
-                {t("Sair")}
-              </Button>
-            </form>
-          </div>
-        </Card>
-        {primeiroPagamento && podeContratar && (
-          <Button asChild><a href={CAMINHO_DA_CONTRATACAO}>{t("Continuar para pagamento")}</a></Button>
-        )}
-        {!primeiroPagamento && mostra === "pagamento" && painel?.assinatura && (
-          <section aria-label={t("Pagamento")} className="w-full max-w-xl space-y-4">
-            <PainelDaAssinatura dados={painel} idioma={idioma} />
-            <AcoesDaAssinatura
-              estado={painel.assinatura.estado}
-              temProvedor={painel.assinatura.provedor !== null}
-              assinaturasVivas={painel.assinatura.assinaturas_vivas}
-              linkDePagamento={painel.assinatura.link_de_pagamento}
-              cancelaNoFim={painel.assinatura.cancela_no_fim}
-              planosParaTroca={[]}
-              planoAtual={painel.plano ? { id: painel.plano.id, nome: painel.plano.nome, preco_cents: painel.plano.preco_cents, moeda: painel.plano.moeda, intervalo: painel.plano.intervalo, max_assentos: painel.plano.max_assentos, max_canais: painel.plano.max_canais, teto_ia_usd_cents: painel.plano.teto_ia_usd_cents } : null}
-              periodoPagoDesde={painel.assinatura.periodo_pago_desde}
-              proximoVencimento={painel.assinatura.proximo_vencimento}
-              trocaPagamentoUrl={painel.assinatura.troca_pagamento_url}
-              trocaStatus={painel.assinatura.troca_status}
-              instanteCalculo={new Date().toISOString()}
-              provedor={painel.checkout.provedor}
-              documentoDoCadastro={painel.checkout.documentoDoCadastro}
-              fuso={painel.fuso}
-              voltouDoCheckout={voltou === "1"}
-              noHub
-            />
-          </section>
-        )}
-        {administra && (
-          <section aria-labelledby="lgpd-no-hub" className="w-full max-w-5xl space-y-4">
-            <header className="space-y-1">
-              <h2 id="lgpd-no-hub" className="text-lg font-semibold">
-                {t("Solicitações LGPD")}
-              </h2>
+    <CascaDaCasa>
+      <IdiomaProvider locale={idioma}>
+        <main className="flex min-h-screen flex-col items-center gap-8 p-4 sm:p-8">
+          <Card className="w-full max-w-md space-y-4 p-8 text-center">
+            <h1 className="text-2xl font-semibold">{t(primeiroPagamento ? "Aguardando primeiro pagamento" : "Conta suspensa")}</h1>
+            {/* Quem participa de várias empresas precisa saber QUAL parou. Dado, não interface: sem t(). */}
+            <p className="text-base font-medium">{ativa.name}</p>
+            {primeiroPagamento ? (
+              <p className="text-sm text-muted-foreground">{t("A contratação ainda não foi concluída. Quem administra esta empresa pode continuar para o pagamento.")}</p>
+            ) : mostra === "pagamento" ? (
               <p className="text-sm text-muted-foreground">
-                {t("Os pedidos de LGPD dos seus clientes continuam com prazo durante a suspensão.")}
+                {t("A conta foi suspensa por falta de pagamento. O acesso é reavaliado após a confirmação do pagamento.")}
               </p>
-            </header>
-            {pedidoAberto ? (
-              <LgpdRequestDetail id={pedidoAberto} hrefDaLista="/account-suspended" />
+            ) : !administra ? (
+              <p className="text-sm text-muted-foreground">
+                {t("Sua conta está suspensa. Avise o administrador da sua empresa.")}
+              </p>
+            ) : suporte ? (
+              <p className="text-sm text-muted-foreground">
+                {t("Sua conta está suspensa. Entre em contato com")}{" "}
+                <a
+                  href={`mailto:${suporte}`}
+                  className="underline underline-offset-4 hover:text-foreground transition-colors"
+                >
+                  {suporte}
+                </a>{" "}
+                {t("para mais informações.")}
+              </p>
             ) : (
-              <RequestsTable baseDoPedido="/account-suspended?pedido=" />
+              <p className="text-sm text-muted-foreground">
+                {t(
+                  "Sua conta está suspensa. Fale com quem administra este sistema para saber o motivo e como reativá-la.",
+                )}
+              </p>
             )}
-          </section>
-        )}
-      </main>
-    </IdiomaProvider>
+            {pedeAjuda && suporte && (primeiroPagamento || mostra === "pagamento") && (
+              <p className="text-sm text-muted-foreground">
+                {t("Precisa de ajuda?")} {t("Fale com o suporte:")}{" "}
+                <a href={`mailto:${suporte}`} className="underline underline-offset-4 hover:text-foreground transition-colors">
+                  {suporte}
+                </a>
+              </p>
+            )}
+            <div className="flex flex-wrap items-center justify-center gap-2 pt-2">
+              <OutrasOrganizacoes outras={outras} />
+              {/* Encerra a sessão, como a irmã /acesso-revogado: um link para /login
+                  deixava a pessoa logada, e o próximo /app a trazia de volta aqui. */}
+              <form action={signOut}>
+                <Button type="submit" variant="outline">
+                  {t("Sair")}
+                </Button>
+              </form>
+            </div>
+          </Card>
+          {primeiroPagamento && podeContratar && (
+            <Button asChild><a href={CAMINHO_DA_CONTRATACAO}>{t("Continuar para pagamento")}</a></Button>
+          )}
+          {!primeiroPagamento && mostra === "pagamento" && painel?.assinatura && (
+            <section aria-label={t("Pagamento")} className="w-full max-w-xl space-y-4">
+              <PainelDaAssinatura dados={painel} idioma={idioma} />
+              <AcoesDaAssinatura
+                estado={painel.assinatura.estado}
+                temProvedor={painel.assinatura.provedor !== null}
+                assinaturasVivas={painel.assinatura.assinaturas_vivas}
+                linkDePagamento={painel.assinatura.link_de_pagamento}
+                cancelaNoFim={painel.assinatura.cancela_no_fim}
+                planosParaTroca={[]}
+                planoAtual={painel.plano ? { id: painel.plano.id, nome: painel.plano.nome, preco_cents: painel.plano.preco_cents, moeda: painel.plano.moeda, intervalo: painel.plano.intervalo, max_assentos: painel.plano.max_assentos, max_canais: painel.plano.max_canais, teto_ia_usd_cents: painel.plano.teto_ia_usd_cents } : null}
+                periodoPagoDesde={painel.assinatura.periodo_pago_desde}
+                proximoVencimento={painel.assinatura.proximo_vencimento}
+                trocaPagamentoUrl={painel.assinatura.troca_pagamento_url}
+                trocaStatus={painel.assinatura.troca_status}
+                instanteCalculo={new Date().toISOString()}
+                provedor={painel.checkout.provedor}
+                documentoDoCadastro={painel.checkout.documentoDoCadastro}
+                fuso={painel.fuso}
+                voltouDoCheckout={voltou === "1"}
+                noHub
+              />
+            </section>
+          )}
+          {administra && (
+            <section aria-labelledby="lgpd-no-hub" className="w-full max-w-5xl space-y-4">
+              <header className="space-y-1">
+                <h2 id="lgpd-no-hub" className="text-lg font-semibold">
+                  {t("Solicitações LGPD")}
+                </h2>
+                <p className="text-sm text-muted-foreground">
+                  {t("Os pedidos de LGPD dos seus clientes continuam com prazo durante a suspensão.")}
+                </p>
+              </header>
+              {pedidoAberto ? (
+                <LgpdRequestDetail id={pedidoAberto} hrefDaLista="/account-suspended" />
+              ) : (
+                <RequestsTable baseDoPedido="/account-suspended?pedido=" />
+              )}
+            </section>
+          )}
+        </main>
+      </IdiomaProvider>
+    </CascaDaCasa>
   );
 }

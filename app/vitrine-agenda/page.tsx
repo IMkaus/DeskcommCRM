@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 
 import { VitrineDaAgenda } from "./_client";
+import { CascaDaCasa } from "@/components/branding/CascaDaCasa";
 
 /**
  * Vitrine do kit visual da Agenda — componentes com dados de mentira.
@@ -25,5 +26,9 @@ export const metadata: Metadata = {
 };
 
 export default function VitrineDaAgendaPage() {
-  return <VitrineDaAgenda />;
+  return (
+    <CascaDaCasa>
+      <VitrineDaAgenda />
+    </CascaDaCasa>
+  );
 }
