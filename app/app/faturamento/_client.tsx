@@ -421,7 +421,7 @@ function Tabela({
 }) {
   const temLinha = Array.isArray(children) ? children.length > 0 : Boolean(children);
   return (
-    <section className="rounded-md border border-border p-3">
+    <section className="overflow-x-auto rounded-md border border-border p-3">
       <h2 className="mb-2 text-sm font-semibold">{titulo}</h2>
       {temLinha ? (
         <table className="w-full text-sm">

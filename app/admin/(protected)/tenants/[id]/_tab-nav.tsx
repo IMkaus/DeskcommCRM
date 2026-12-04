@@ -34,7 +34,7 @@ export function TabNav({ basePath, tabs }: TabNavProps) {
             href={tab.disabled ? "#" : href}
             aria-disabled={tab.disabled}
             className={[
-              "px-4 py-2 text-sm font-medium border-b-2 -mb-px transition-colors",
+              "px-3 py-2 text-sm font-medium border-b-2 -mb-px transition-colors sm:px-4",
               tab.disabled
                 ? "cursor-not-allowed text-muted-foreground border-transparent"
                 : isActive
