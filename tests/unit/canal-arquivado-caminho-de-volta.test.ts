@@ -313,6 +313,22 @@ function transporteOk() {
 
 const patchDe = (r: Registro, i = 0): Linha => r.escritas[i]?.patch ?? {};
 
+/** A porta do Embedded Signup: grava pela mesma função, sem passar pela rota do token. */
+async function gravarPelaJanelaDaMeta() {
+  const { gravarCanalOficial } = await import("@/lib/channels/meta/gravar-canal-oficial");
+  return gravarCanalOficial({
+    req: reqOficial(),
+    requestId: "req-janela",
+    orgId: ORG,
+    userId: USER,
+    idioma: "pt-BR",
+    phoneNumberId: corpoOficial.phone_number_id,
+    wabaId: corpoOficial.waba_id,
+    token: corpoOficial.token,
+    via: "embedded_signup",
+  });
+}
+
 beforeEach(() => {
   vi.clearAllMocks();
   vi.mocked(encryptWebhookSecret).mockResolvedValue("cifra-nova" as never);
@@ -457,6 +473,54 @@ describe("gravarCanalOficial — o metadataExtra também vale na reconexão (#40
     await gravar();
     expect(patchDe(db, 0)).not.toHaveProperty("metadata");
     expect(db.linhas[0]?.metadata).toEqual({ ai_gate: "pre_go_live" });
+  });
+});
+
+describe("gravarCanalOficial — as duas portas deixam trilha", () => {
+  const conexoes = () =>
+    vi.mocked(audit).mock.calls.map(([e]) => e).filter((e) => e.action === "channel.connected");
+
+  it.each([
+    ["canal novo", [] as Linha[], "canal-novo"],
+    ["canal que já estava ativo", [canalOficial({ status: "WORKING" })], CANAL],
+  ])("%s audita channel.connected com ator, canal e a porta", async (_nome, sessions, id) => {
+    authOk();
+    makeDb({ sessions });
+    await gravarPelaJanelaDaMeta();
+
+    expect(conexoes()).toEqual([
+      expect.objectContaining({
+        organizationId: ORG,
+        actorUserId: USER,
+        resourceType: "channel_session",
+        resourceId: id,
+        requestId: "req-janela",
+        metadata: expect.objectContaining({ origem: "embedded_signup" }),
+      }),
+    ]);
+    expect(JSON.stringify(conexoes())).not.toContain(corpoOficial.token);
+  });
+
+  it("ressurreição não duplica a trilha: sai só channel.reactivated", async () => {
+    authOk();
+    makeDb({ sessions: [canalOficial({ archived_at: ARQUIVADO_EM })] });
+    await gravarPelaJanelaDaMeta();
+    expect(conexoes()).toEqual([]);
+  });
+
+  it("gravação recusada pelo banco não audita", async () => {
+    authOk();
+    makeDb({ sessions: [], writeError: () => ({ code: "42501", message: "permission denied" }) });
+    expect((await gravarPelaJanelaDaMeta()).status).toBe(500);
+    expect(conexoes()).toEqual([]);
+  });
+
+  it("a rota do token colado marca a porta dela", async () => {
+    authOk();
+    makeDb({ sessions: [] });
+    const { POST } = await import("@/app/api/v1/channels/official/route");
+    await POST(reqOficial());
+    expect(conexoes()[0]?.metadata).toMatchObject({ origem: "token_manual" });
   });
 });
 
@@ -920,6 +984,12 @@ describe("toda ressurreição é auditada — nenhuma nasce muda", () => {
         const { POST } = await import("@/app/api/v1/channels/official/route");
         return POST(reqOficial());
       },
+    },
+    {
+      nome: "conectar pela janela da Meta",
+      arquivado: () => canalOficial({ archived_at: ARQUIVADO_EM }),
+      vivo: () => canalOficial({ status: "WORKING" }),
+      chamar: gravarPelaJanelaDaMeta,
     },
     {
       nome: "retomar o pareamento pelo onboarding",

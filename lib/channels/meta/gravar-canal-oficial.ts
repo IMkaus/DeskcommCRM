@@ -8,7 +8,7 @@
  *
  * Uma função só para as duas portas porque o que vem depois do token é idêntico:
  * validar com a Graph API ANTES de gravar, cifrar, criar ou ressuscitar a linha,
- * registrar a origem e apontar o webhook do número para esta instalação. Duas
+ * auditar, registrar a origem e apontar o webhook do número para esta instalação. Duas
  * cópias são como as duas portas divergem.
  *
  * O texto dos comentários abaixo é o da rota original, que esta função recebeu.
@@ -17,6 +17,7 @@ import type { NextRequest, NextResponse } from "next/server";
 
 import { fail, ok } from "@/lib/api/wrappers";
 import { metadataInicialDoCanal } from "@/lib/ai/elegibilidade/pre-go-live";
+import { audit } from "@/lib/audit";
 import { ARCHIVED_AT, queryTolerantToMissingArchived } from "@/lib/channels/archived";
 import { CHANNEL_PROVIDER_META } from "@/lib/channels/capabilities";
 import {
@@ -118,9 +119,10 @@ export async function gravarCanalOficial(input: {
   let idDaSessao: string | null = existente?.id ?? null;
   let webhookPathToken: string | null = existente?.webhook_path_token ?? null;
   let error: { message?: string | null } | null = null;
+  let ressuscitou = false;
 
   if (existente) {
-    ({ error } = await reactivateChannelSession(
+    ({ error, reactivated: ressuscitou } = await reactivateChannelSession(
       admin,
       {
         organizationId: orgId,
@@ -136,7 +138,7 @@ export async function gravarCanalOficial(input: {
       {
         userId,
         requestId,
-        metadata: { provider: CHANNEL_PROVIDER_META, phone_number: linha.phone_number },
+        metadata: { provider: CHANNEL_PROVIDER_META, phone_number: linha.phone_number, origem },
       },
     ));
   } else {
@@ -160,6 +162,19 @@ export async function gravarCanalOficial(input: {
     if (limite) return fail(limite.code, limite.message, 409, { requestId, details: limite.details });
     return fail("internal_error", error.message ?? "channel_session_write_failed", 500, {
       requestId,
+    });
+  }
+
+  if (!ressuscitou) {
+    // Fire-and-forget, como toda auditoria do repo.
+    void audit({
+      action: "channel.connected",
+      actorUserId: userId,
+      organizationId: orgId,
+      resourceType: "channel_session",
+      resourceId: idDaSessao,
+      requestId,
+      metadata: { provider: CHANNEL_PROVIDER_META, phone_number: linha.phone_number, origem },
     });
   }
 
