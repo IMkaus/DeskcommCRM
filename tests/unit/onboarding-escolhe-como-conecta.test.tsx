@@ -80,12 +80,13 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function montar(props?: { oficialPodeReceber?: boolean }) {
+function montar(props?: { oficialPodeReceber?: boolean; peloFacebook?: boolean }) {
   return render(
     <ConnectWhatsappClient
       wahaConfigured
       sessionName="org_teste"
       oficialPodeReceber={props?.oficialPodeReceber ?? true}
+      peloFacebook={props?.peloFacebook}
     />,
   );
 }
@@ -96,6 +97,18 @@ function chamadasDeSessao(): string[] {
 }
 
 describe("o passo do telefone pergunta como a pessoa já usa o número", () => {
+  it("com a conexão pelo Facebook, a opção oficial não exige credenciais em mãos", () => {
+    montar({ peloFacebook: true });
+    const oficial = screen.getByTestId("forma-oficial").textContent;
+    expect(oficial).toContain("entrando com o Facebook da empresa");
+    expect(oficial).not.toContain("tem as credenciais em mãos");
+  });
+
+  it("sem ela, a opção oficial continua dizendo que pede credenciais", () => {
+    montar();
+    expect(screen.getByTestId("forma-oficial").textContent).toContain("tem as credenciais em mãos");
+  });
+
   it("abre com a pergunta e as três formas, não com o código", () => {
     montar();
 

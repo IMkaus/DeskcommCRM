@@ -305,7 +305,13 @@ export function CanalOficialClient() {
               {t("Guardado cifrado. Não é exibido de volta em nenhum momento.")}
             </span>
           </div>
-          <Button type="submit" disabled={conectar.isPending} data-testid="btn-conectar">
+          {/* Com o botão da Meta acima, este é o caminho secundário. */}
+          <Button
+            type="submit"
+            variant={estado?.embeddedSignup ? "outline" : "default"}
+            disabled={conectar.isPending}
+            data-testid="btn-conectar"
+          >
             {conectar.isPending ? t("Validando com a Meta…") : t("Validar e conectar")}
           </Button>
         </form>

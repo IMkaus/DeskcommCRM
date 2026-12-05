@@ -26,6 +26,8 @@ interface Props {
    * `AuthProvider`, então o país vem da página, não do contexto (ausente = o leitor tolerante, o Brasil).
    */
   telefoneExemplo?: string;
+  /** A instalação tem o botão «Conectar com o Facebook»: a opção oficial não pede credencial. */
+  peloFacebook?: boolean;
 }
 
 /**
@@ -226,6 +228,7 @@ export function ConnectWhatsappClient({
   sessionName,
   oficialPodeReceber,
   telefoneExemplo,
+  peloFacebook,
 }: Props) {
   const t = useT();
   const [pending, startTransition] = useTransition();
@@ -376,8 +379,12 @@ export function ConnectWhatsappClient({
             <Escolha
               valor="oficial"
               atual={forma}
-              titulo={t("Tenho conta oficial na Meta")}
-              corpo={t("Você cadastrou o número na Meta e tem as credenciais em mãos. Não usa o celular para conectar.")}
+              titulo={peloFacebook ? t("Número oficial da Meta") : t("Tenho conta oficial na Meta")}
+              corpo={
+                peloFacebook
+                  ? t("Conecte entrando com o Facebook da empresa, ou com as credenciais se já as tiver. Não usa o celular.")
+                  : t("Você cadastrou o número na Meta e tem as credenciais em mãos. Não usa o celular para conectar.")
+              }
               onEscolher={setForma}
             />
             <Escolha

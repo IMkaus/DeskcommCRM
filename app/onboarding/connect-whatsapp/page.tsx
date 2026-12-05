@@ -1,6 +1,6 @@
 import { requireAuth, resolveActiveOrg } from "@/lib/auth/server";
 import { redirect } from "next/navigation";
-import { fontesDoAppDaMeta } from "@/lib/channels/meta/app";
+import { embeddedSignupDaInstalacao, fontesDoAppDaMeta } from "@/lib/channels/meta/app";
 import { metaPodeReceber } from "@/lib/channels/meta/webhook";
 import { nomeCurtoDaSessao } from "@/lib/channels/nome-da-sessao";
 import { getWahaClient } from "@/lib/waha/client";
@@ -25,6 +25,7 @@ export default async function ConnectWhatsappPage() {
   // — App Secret de um lado com verify token do outro é um app que não existe, e
   // esta tela diria que está tudo pronto.
   const oficialPodeReceber = metaPodeReceber(await fontesDoAppDaMeta());
+  const peloFacebook = Boolean(await embeddedSignupDaInstalacao());
   // We don't try to start the session at SSR — client kicks off the call
   // (and shows graceful banner if WAHA is not reachable).
 
@@ -47,6 +48,7 @@ export default async function ConnectWhatsappPage() {
         sessionName={nomeCurtoDaSessao(activeOrg.orgId)}
         oficialPodeReceber={oficialPodeReceber}
         telefoneExemplo={perfilDoPais(activeOrg.country).telefoneExemplo}
+        peloFacebook={peloFacebook}
       />
     </div>
   );

@@ -25412,6 +25412,9 @@ export const DICIONARIO: Traducoes = {
   },
   // ─── Botão do Facebook que não fica preso (fork Scalium) ───
   "Desistir": { es: "Desistir" },
+  "Trocar pelo Facebook": { es: "Cambiar por Facebook" },
+  "Número oficial da Meta": { es: "Número oficial de Meta" },
+  "Conecte entrando com o Facebook da empresa, ou com as credenciais se já as tiver. Não usa o celular.": { es: "Conecte entrando con el Facebook de la empresa, o con las credenciales si ya las tiene. No usa el celular." },
 };
 
 /**

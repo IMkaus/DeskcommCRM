@@ -125,6 +125,13 @@ describe("ConectarPeloFacebook — o botão nunca fica preso", () => {
     expect(mutateAsync).not.toHaveBeenCalled();
   });
 
+  it("com um número já conectado, o botão diz que é uma troca", async () => {
+    vi.resetModules();
+    const { ConectarPeloFacebook } = await import("@/components/connections/ConectarPeloFacebook");
+    render(<ConectarPeloFacebook appId="123456" configId="654321" graphVersion="v22.0" conectado />);
+    expect(botao().textContent).toBe("Trocar pelo Facebook");
+  });
+
   it.each([
     ["o código primeiro", ["codigo", "mensagem"]],
     ["a mensagem primeiro", ["mensagem", "codigo"]],

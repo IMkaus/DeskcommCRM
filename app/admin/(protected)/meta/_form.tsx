@@ -312,7 +312,7 @@ export function FormularioDaMeta({
           </p>
         </div>
         {!temSegredoSalvo ? (
-          <p className="text-xs text-destructive">
+          <p className="text-xs text-muted-foreground">
             {t("Cadastre também a chave secreta do aplicativo acima — sem ela o botão não aparece.")}
           </p>
         ) : null}

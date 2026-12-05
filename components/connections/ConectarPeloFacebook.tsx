@@ -197,13 +197,21 @@ export function ConectarPeloFacebook({
           {t("Já usa o número no app WhatsApp Business? Escolha esse número na janela: o app continua funcionando e as conversas passam a chegar também aqui.")}
         </p>
       </div>
-      <div className="flex flex-wrap items-center gap-2">
-        <Button type="button" onClick={() => void abrir()} disabled={ocupado} data-testid="btn-conectar-facebook">
+      <div className="flex flex-wrap items-center gap-2" aria-live="polite">
+        <Button
+          type="button"
+          variant={conectado ? "outline" : "default"}
+          onClick={() => void abrir()}
+          disabled={ocupado}
+          data-testid="btn-conectar-facebook"
+        >
           {conectar.isPending
             ? t("Conectando com a Meta…")
             : abrindo
               ? t("Aguardando a janela do Facebook…")
-              : t("Conectar com o Facebook")}
+              : conectado
+                ? t("Trocar pelo Facebook")
+                : t("Conectar com o Facebook")}
         </Button>
         {/* A janela da Meta pode sumir sem responder nada; a saída é daqui (fork Scalium). */}
         {abrindo && !conectar.isPending && (
