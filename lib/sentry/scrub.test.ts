@@ -287,7 +287,7 @@ describe("sentryScrubHooks", () => {
   it("beforeBreadcrumb redige a query do fetch de saída (http.query)", () => {
     const crumb = sentryScrubHooks.beforeBreadcrumb({
       data: {
-        url: "https://graph.facebook.com/v22.0/oauth/access_token",
+        url: "https://api.exemplo.com/oauth/access_token",
         "http.query": "?client_id=123&client_secret=segredo-do-app&code=codigo-da-janela",
         "http.fragment": "#access_token=token-solto",
       },
