@@ -281,6 +281,23 @@ describe("sentryScrubHooks", () => {
     });
     expect(JSON.stringify(crumb)).not.toContain(TOKEN);
   });
+
+  // O SDK do Sentry grava a query de um fetch de SAÍDA em `http.query`, separada
+  // de `url`. A troca do código do Embedded Signup leva o App Secret na query.
+  it("beforeBreadcrumb redige a query do fetch de saída (http.query)", () => {
+    const crumb = sentryScrubHooks.beforeBreadcrumb({
+      data: {
+        url: "https://graph.facebook.com/v22.0/oauth/access_token",
+        "http.query": "?client_id=123&client_secret=segredo-do-app&code=codigo-da-janela",
+        "http.fragment": "#access_token=token-solto",
+      },
+    });
+    const tudo = JSON.stringify(crumb);
+    expect(tudo).not.toContain("segredo-do-app");
+    expect(tudo).not.toContain("codigo-da-janela");
+    expect(tudo).not.toContain("token-solto");
+    expect(crumb.data?.["http.query"]).toContain("client_secret=[REDACTED]");
+  });
 });
 
 describe("scrubMessage — chaves dos provedores de cobrança (spec cobrança §6)", () => {

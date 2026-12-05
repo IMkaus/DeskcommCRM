@@ -261,7 +261,7 @@ export function scrubUrl(input: string): string {
   // com a query CRUA, sem o `?` na frente (`sig=abc`, não `?sig=abc`). Sem ele a
   // assinatura sobrevivia nesse campo — medido, não suposto.
   const withoutQueryValues = withoutToken.replace(
-    /(^|[?&])([^=&#\s]+)=[^&#\s]*/g,
+    /(^|[?&#])([^=&#\s]+)=[^&#\s]*/g,
     "$1$2=[REDACTED]",
   );
   return scrubMessage(withoutQueryValues);
@@ -280,6 +280,10 @@ const URL_ATTRIBUTES = [
   "http.url",
   "http.target",
   "http.request.url",
+  // O fetch de SAÍDA separa a query e o fragmento da URL (a troca do código do
+  // Embedded Signup leva o App Secret na query).
+  "http.query",
+  "http.fragment",
 ];
 
 function scrubAttributes(data: Record<string, unknown> | undefined): void {
@@ -403,6 +407,7 @@ export const sentryScrubHooks = {
       const valor = data?.[campo];
       if (data && typeof valor === "string") data[campo] = scrubUrl(valor);
     }
+    scrubAttributes(breadcrumb.data);
     return breadcrumb;
   },
 };
