@@ -325,7 +325,7 @@ async function gravarPelaJanelaDaMeta() {
     phoneNumberId: corpoOficial.phone_number_id,
     wabaId: corpoOficial.waba_id,
     token: corpoOficial.token,
-    via: "embedded_signup",
+    origem: "embedded_signup",
   });
 }
 

@@ -116,7 +116,7 @@ export async function gravarCanalOficial(input: {
   // phone_number) é um índice único PARCIAL e não serve de árbitro de
   // `ON CONFLICT` pelo PostgREST. O update passa por `reactivateChannelSession`
   // porque reconectar é ressuscitar.
-  let idDaSessao: string | null = existente?.id ?? null;
+  let sessaoId: string | null = existente?.id ?? null;
   let webhookPathToken: string | null = existente?.webhook_path_token ?? null;
   let error: { message?: string | null } | null = null;
   let ressuscitou = false;
@@ -152,7 +152,7 @@ export async function gravarCanalOficial(input: {
       .select("id, webhook_path_token")
       .maybeSingle();
     error = inserida.error;
-    idDaSessao = inserida.data?.id ?? null;
+    sessaoId = inserida.data?.id ?? null;
     webhookPathToken = inserida.data?.webhook_path_token ?? null;
   }
 
@@ -172,7 +172,7 @@ export async function gravarCanalOficial(input: {
       actorUserId: userId,
       organizationId: orgId,
       resourceType: "channel_session",
-      resourceId: idDaSessao,
+      resourceId: sessaoId,
       requestId,
       metadata: { provider: CHANNEL_PROVIDER_META, phone_number: linha.phone_number, origem },
     });
@@ -182,10 +182,10 @@ export async function gravarCanalOficial(input: {
   // coluna chega na migration 9328, e num banco anterior a ela o canal continua
   // conectado.
   const origemRegistrada =
-    idDaSessao !== null
+    sessaoId !== null
       ? await registrarOrigemDaConexao(admin, {
           organizationId: orgId,
-          channelSessionId: idDaSessao,
+          channelSessionId: sessaoId,
           origem,
         })
       : null;
@@ -194,11 +194,11 @@ export async function gravarCanalOficial(input: {
   // o GET de verificação da Meta chega no instante do registro e procura a sessão
   // pelo `webhook_path_token`.
   const webhook =
-    idDaSessao && webhookPathToken
+    sessaoId && webhookPathToken
       ? await registrarWebhookDaSessao({
           admin,
           organizationId: orgId,
-          channelSessionId: idDaSessao,
+          channelSessionId: sessaoId,
           phoneNumberId,
           wabaId,
           tokenCifrado: cifrado,
