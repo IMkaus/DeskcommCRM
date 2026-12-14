@@ -38,11 +38,28 @@ declare global {
 
 const ID_DO_SCRIPT = "facebook-jssdk";
 
+/**
+ * Script que baixa e não entrega o `FB` (bloqueador que serve arquivo vazio) não
+ * dispara `onerror`: sem prazo, o botão ficaria preso (fork Scalium).
+ */
+const PRAZO_DO_SDK_MS = 15_000;
+
+let carga: Promise<FacebookSdk> | null = null;
+
 /** Carrega o SDK do Facebook uma vez e o inicia com o app da instalação. */
 function carregarSdk(appId: string, versao: string): Promise<FacebookSdk> {
-  return new Promise((resolve, reject) => {
+  carga ??= new Promise<FacebookSdk>((resolve, reject) => {
+    const prazo = setTimeout(() => (window.FB ? iniciar() : falhar("sdk_sem_resposta")), PRAZO_DO_SDK_MS);
+    const falhar = (motivo: string) => {
+      clearTimeout(prazo);
+      // Sem tirar o script, o clique seguinte acharia o elemento e esperaria para sempre.
+      document.getElementById(ID_DO_SCRIPT)?.remove();
+      carga = null;
+      reject(new Error(motivo));
+    };
     const iniciar = () => {
-      if (!window.FB) return reject(new Error("sdk_indisponivel"));
+      clearTimeout(prazo);
+      if (!window.FB) return falhar("sdk_indisponivel");
       window.FB.init({ appId, autoLogAppEvents: true, xfbml: false, version: versao });
       resolve(window.FB);
     };
@@ -55,9 +72,10 @@ function carregarSdk(appId: string, versao: string): Promise<FacebookSdk> {
     script.async = true;
     script.defer = true;
     script.crossOrigin = "anonymous";
-    script.onerror = () => reject(new Error("sdk_bloqueado"));
+    script.onerror = () => falhar("sdk_bloqueado");
     document.body.appendChild(script);
   });
+  return carga;
 }
 
 export function ConectarPeloFacebook({
@@ -77,6 +95,8 @@ export function ConectarPeloFacebook({
   const codigo = useRef<string | null>(null);
   const sessao = useRef<{ phone_number_id?: string; waba_id: string; modo: ModoDaConexao } | null>(null);
   const enviado = useRef(false);
+  // Cada clique abre uma tentativa; desistir a encerra, e resposta atrasada dela é ignorada.
+  const tentativa = useRef(0);
 
   const tentarEnviar = useCallback(async () => {
     if (enviado.current || !codigo.current || !sessao.current) return;
@@ -96,7 +116,7 @@ export function ConectarPeloFacebook({
   useEffect(() => {
     function aoReceber(evento: MessageEvent) {
       const leitura = lerMensagemDoEmbeddedSignup(evento.origin, evento.data);
-      if (leitura.tipo === "ignorar") return;
+      if (leitura.tipo === "ignorar" || tentativa.current === 0) return;
       if (leitura.tipo === "cancelado") {
         toast.info(t("A conexão pelo Facebook foi cancelada antes do fim."));
         setAbrindo(false);
@@ -115,7 +135,15 @@ export function ConectarPeloFacebook({
     return () => window.removeEventListener("message", aoReceber);
   }, [t, tentarEnviar]);
 
+  function desistir() {
+    tentativa.current = 0;
+    codigo.current = null;
+    sessao.current = null;
+    setAbrindo(false);
+  }
+
   async function abrir() {
+    const esta = ++tentativa.current;
     setAbrindo(true);
     enviado.current = false;
     codigo.current = null;
@@ -124,13 +152,18 @@ export function ConectarPeloFacebook({
     try {
       fb = await carregarSdk(appId, graphVersion);
     } catch {
+      if (tentativa.current !== esta) return;
+      tentativa.current = 0;
       toast.error(t("Não deu para abrir a janela do Facebook. Libere pop-ups e bloqueadores para este site e tente de novo."));
       setAbrindo(false);
       return;
     }
+    // Desistiu enquanto o SDK carregava: nenhuma janela.
+    if (tentativa.current !== esta) return;
     // O callback do FB.login não pode ser `async` (a Meta recusa a função).
     fb.login(
       (resposta) => {
+        if (tentativa.current !== esta) return;
         const code = resposta.authResponse?.code;
         if (!code) {
           // Janela fechada sem concluir. A mensagem CANCEL, quando vem, já avisou.
@@ -164,7 +197,7 @@ export function ConectarPeloFacebook({
           {t("Já usa o número no app WhatsApp Business? Escolha esse número na janela: o app continua funcionando e as conversas passam a chegar também aqui.")}
         </p>
       </div>
-      <div>
+      <div className="flex flex-wrap items-center gap-2">
         <Button type="button" onClick={() => void abrir()} disabled={ocupado} data-testid="btn-conectar-facebook">
           {conectar.isPending
             ? t("Conectando com a Meta…")
@@ -172,6 +205,12 @@ export function ConectarPeloFacebook({
               ? t("Aguardando a janela do Facebook…")
               : t("Conectar com o Facebook")}
         </Button>
+        {/* A janela da Meta pode sumir sem responder nada; a saída é daqui (fork Scalium). */}
+        {abrindo && !conectar.isPending && (
+          <Button type="button" variant="ghost" onClick={desistir} data-testid="btn-desistir-facebook">
+            {t("Desistir")}
+          </Button>
+        )}
       </div>
     </Card>
   );

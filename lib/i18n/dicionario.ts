@@ -25410,6 +25410,8 @@ export const DICIONARIO: Traducoes = {
   'Não deu para salvar. Confira se o "até" não é menor que o "de".': {
     es: 'No se pudo guardar. Verifique que el "hasta" no sea menor que el "de".',
   },
+  // ─── Botão do Facebook que não fica preso (fork Scalium) ───
+  "Desistir": { es: "Desistir" },
 };
 
 /**
