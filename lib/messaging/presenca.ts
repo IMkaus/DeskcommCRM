@@ -63,6 +63,8 @@ export interface SinalizarDigitandoInput {
    */
   organizationId: string;
   conversationId: string;
+  /** `'paused'` apaga o indicador; omitido, acende (`'typing'`). */
+  presence?: "typing" | "paused";
 }
 
 export async function sinalizarDigitando(
@@ -116,6 +118,7 @@ export async function sinalizarDigitando(
     sessionRef: resolveSessionRef(sessao),
     recipient,
     inboundExternalId: await ultimaMensagemDoCliente(supabase, input),
+    ...(input.presence !== undefined ? { presence: input.presence } : {}),
   });
 }
 

@@ -224,7 +224,8 @@ describe("manterDigitando — o indicador não apaga no meio de um turno longo",
   it("acende na hora e renova a cada intervalo enquanto o turno trabalha", () => {
     const relogio = relogioDeTeste();
     const sinalizar = vi.fn(() => Promise.resolve());
-    manterDigitando(sinalizar, logDeTeste(), relogio.opts);
+    // O teto (15s no fork) é medido em outro caso; aqui só a mecânica da renovação.
+    manterDigitando(sinalizar, logDeTeste(), { ...relogio.opts, tetoMs: 120_000 });
 
     // Na hora: o cliente vê o indicador sem esperar o primeiro intervalo.
     expect(sinalizar).toHaveBeenCalledTimes(1);
@@ -264,7 +265,78 @@ describe("manterDigitando — o indicador não apaga no meio de um turno longo",
 
     expect(relogio.cancelado).toBe(true);
     // 1 na hora + os ticks antes de alcançar o teto.
-    expect(sinalizar).toHaveBeenCalledTimes(DIGITANDO_TETO_MS / DIGITANDO_RENOVAR_MS);
+    expect(sinalizar).toHaveBeenCalledTimes(Math.ceil(DIGITANDO_TETO_MS / DIGITANDO_RENOVAR_MS));
+  });
+
+  it("o teto é de 15s (fork Scalium) e é um relógio próprio, não a renovação seguinte", async () => {
+    expect(DIGITANDO_TETO_MS).toBe(15_000);
+    const relogio = relogioDeTeste();
+    let noTeto: (() => void) | null = null;
+    let tetoAgendadoEm = 0;
+    const apagar = vi.fn(() => Promise.resolve());
+    const sinalizar = vi.fn(() => Promise.resolve());
+    manterDigitando(sinalizar, logDeTeste(), {
+      ...relogio.opts,
+      apagar,
+      setTimeout: (fn: () => void, ms: number) => {
+        noTeto = fn;
+        tetoAgendadoEm = ms;
+        return "teto";
+      },
+      clearTimeout: () => undefined,
+    });
+    expect(tetoAgendadoEm).toBe(DIGITANDO_TETO_MS);
+
+    relogio.avancar(DIGITANDO_RENOVAR_MS); // 10s: renova
+    (noTeto as unknown as () => void)(); // 15s: o relógio do teto dispara antes da renovação dos 20s
+    relogio.avancar(DIGITANDO_RENOVAR_MS);
+
+    expect(sinalizar).toHaveBeenCalledTimes(2);
+    expect(relogio.cancelado).toBe(true);
+    await new Promise((r) => setTimeout(r, 0)); // o apagar sai fora da pilha do timer
+    expect(apagar).toHaveBeenCalledTimes(1);
+  });
+
+  it("parar antes do teto NÃO apaga: a mensagem que saiu já limpou o indicador", () => {
+    const relogio = relogioDeTeste();
+    let noTeto: (() => void) | null = null;
+    let tetoCancelado = false;
+    const apagar = vi.fn(() => Promise.resolve());
+    const parar = manterDigitando(vi.fn(() => Promise.resolve()), logDeTeste(), {
+      ...relogio.opts,
+      apagar,
+      setTimeout: (fn: () => void) => {
+        noTeto = fn;
+        return "teto";
+      },
+      clearTimeout: () => {
+        tetoCancelado = true;
+      },
+    });
+    parar();
+    (noTeto as unknown as () => void)(); // mesmo que o relógio disparasse, o laço já parou
+    expect(tetoCancelado).toBe(true);
+    expect(apagar).not.toHaveBeenCalled();
+  });
+
+  it("falha ao apagar no teto vira warn com o nome do erro, nunca rejeição solta", async () => {
+    const relogio = relogioDeTeste();
+    const log = logDeTeste();
+    let noTeto: (() => void) | null = null;
+    manterDigitando(vi.fn(() => Promise.resolve()), log, {
+      ...relogio.opts,
+      apagar: () => Promise.reject(new TypeError("waha_500 com dado do cliente")),
+      setTimeout: (fn: () => void) => {
+        noTeto = fn;
+        return "teto";
+      },
+      clearTimeout: () => undefined,
+    });
+    (noTeto as unknown as () => void)();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(log.linhas).toEqual([
+      { nivel: "warn", msg: 'não consegui apagar o "digitando" no teto (segue o turno)' },
+    ]);
   });
 
   it("canal recusando a cada renovação vira UM warn, nunca rejeição solta", async () => {

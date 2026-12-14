@@ -6966,6 +6966,11 @@ async function executarTurnoDoAgente(
       pararDigitando = manterDigitando(
         () => channel.signalTyping!({ tenantId, conversationId: input.conversationId }),
         runLog,
+        {
+          // No teto (15s) o indicador é APAGADO no aparelho, e não só deixa de ser renovado.
+          apagar: () =>
+            channel.signalTyping!({ tenantId, conversationId: input.conversationId, presence: 'paused' }),
+        },
       );
     }
     if (agentConfig !== null && agentConfig.toolIds.length > 0) {

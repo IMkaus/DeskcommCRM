@@ -644,6 +644,8 @@ export interface ChannelAdapter {
     sessionRef: string;
     recipient: string;
     inboundExternalId: string | null;
+    /** `'paused'` apaga o indicador (teto do turno); omitido, acende (`'typing'`). */
+    presence?: "typing" | "paused";
   }): Promise<void>;
 
   /**

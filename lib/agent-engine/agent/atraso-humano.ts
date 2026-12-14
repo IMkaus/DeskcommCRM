@@ -188,17 +188,30 @@ export const DIGITANDO_RENOVAR_MS = 10_000;
 /**
  * Teto da renovação. Um turno que passou disto travou em algum lugar; manter o
  * "digitando…" aceso para sempre mentiria ao cliente que alguém está escrevendo.
- * Depois do teto o indicador apaga sozinho, como fazia antes desta renovação.
+ *
+ * Fork Scalium: 15s (o original usa 120s). Com o job repetido pela fila (modelo
+ * falhando), o indicador reaparecia a cada tentativa sem a resposta chegar. No
+ * teto o turno também APAGA o indicador no aparelho (`apagar`, presença
+ * `paused`): só parar de renovar deixaria o último sinal vivo ~25s.
  */
-export const DIGITANDO_TETO_MS = 120_000;
+export const DIGITANDO_TETO_MS = 15_000;
 
 export interface ManterDigitandoOpts {
   renovarMs?: number;
   tetoMs?: number;
+  /**
+   * Apaga o indicador no aparelho (`paused`). Chamado UMA vez, só quando o TETO
+   * encerra a renovação — nunca em `parar()`: a mensagem que saiu já limpou o
+   * indicador. Mesma falha macia do sinal.
+   */
+  apagar?: () => Promise<void>;
   /** Relógio e timers injetáveis — o que torna a função testável sem esperar de verdade. */
   agora?: () => number;
   setInterval?: (fn: () => void, ms: number) => unknown;
   clearInterval?: (handle: unknown) => void;
+  /** O teto é um relógio próprio, e não a contagem das renovações (que só cortaria no tick seguinte). */
+  setTimeout?: (fn: () => void, ms: number) => unknown;
+  clearTimeout?: (handle: unknown) => void;
 }
 
 /**
@@ -224,6 +237,8 @@ export function manterDigitando(
   const agora = opts.agora ?? ((): number => Date.now());
   const agendar = opts.setInterval ?? ((fn: () => void, ms: number): unknown => setInterval(fn, ms));
   const cancelar = opts.clearInterval ?? ((h: unknown): void => clearInterval(h as NodeJS.Timeout));
+  const agendarTeto = opts.setTimeout ?? ((fn: () => void, ms: number): unknown => setTimeout(fn, ms));
+  const cancelarTeto = opts.clearTimeout ?? ((h: unknown): void => clearTimeout(h as NodeJS.Timeout));
 
   let avisou = false;
   const sinalizar = (): void => {
@@ -238,11 +253,29 @@ export function manterDigitando(
 
   const inicio = agora();
   let parado = false;
+
+  function noTeto(): void {
+    if (parado) return;
+    parar();
+    const apagar = opts.apagar;
+    if (!apagar) return;
+    void Promise.resolve()
+      .then(() => apagar())
+      .catch((err: unknown) => {
+        log.warn('não consegui apagar o "digitando" no teto (segue o turno)', {
+          error: err instanceof Error ? err.name : 'unknown',
+        });
+      });
+  }
+
+  // O teto nasce ANTES da renovação: no mesmo instante, ele para o laço sem uma renovação a mais.
+  const relogioDoTeto = agendarTeto(noTeto, tetoMs);
+  (relogioDoTeto as { unref?: () => void } | null)?.unref?.();
   sinalizar();
   const handle = agendar(() => {
     if (parado) return;
     if (agora() - inicio >= tetoMs) {
-      parar();
+      noTeto();
       return;
     }
     sinalizar();
@@ -254,6 +287,7 @@ export function manterDigitando(
     if (parado) return;
     parado = true;
     cancelar(handle);
+    cancelarTeto(relogioDoTeto);
   }
   return parar;
 }

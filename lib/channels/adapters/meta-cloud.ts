@@ -319,8 +319,15 @@ export const metaCloudAdapter: ChannelAdapter = {
    * LANÇA, como manda o contrato: quem decide engolir é quem chama.
    */
   async signalTyping(
-    input: ChannelTenantScope & { sessionRef: string; recipient: string; inboundExternalId: string | null },
+    input: ChannelTenantScope & {
+      sessionRef: string;
+      recipient: string;
+      inboundExternalId: string | null;
+      presence?: "typing" | "paused";
+    },
   ): Promise<void> {
+    // A Graph não tem "parar de digitar": o indicador some sozinho (~25s) ou com a resposta.
+    if (input.presence === "paused") return;
     if (!input.inboundExternalId) return;
     const creds = await resolveMetaCreds(createAdminClient(), {
       organizationId: input.organizationId,

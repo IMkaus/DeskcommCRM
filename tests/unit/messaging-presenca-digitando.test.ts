@@ -141,6 +141,17 @@ describe("sinalizarDigitando", () => {
     expect(setPresence).toHaveBeenCalledWith("sessao-do-sitio", "5527999998888@c.us", "typing");
   });
 
+  it("teto do turno: `paused` chega ao WAHA no MESMO endereço do envio", async () => {
+    await sinalizarDigitando(supabaseDeTeste(), {
+      organizationId: "org-1",
+      conversationId: "conv-1",
+      presence: "paused",
+    });
+
+    expect(setPresence).toHaveBeenCalledTimes(1);
+    expect(setPresence).toHaveBeenCalledWith("sessao-do-sitio", "5527999998888@c.us", "paused");
+  });
+
   it("a leitura da conversa é escopada por organization_id", async () => {
     // Multi-tenancy (CLAUDE.md): quem usa service role filtra a organização à
     // mão, de fonte confiável. Sem esta linha, um id de conversa vazado
