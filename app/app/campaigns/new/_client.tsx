@@ -53,6 +53,7 @@ import {
   variaveisQueImpedemOBroadcast,
   type Velocidade,
 } from "../_components/VelocidadeDaCampanha";
+import { minutosParaSegundos } from "@/lib/campanhas/minutos";
 
 export function NovaCampanha({ emailLigado = false }: { emailLigado?: boolean }) {
   const t = useT();
@@ -82,7 +83,9 @@ export function NovaCampanha({ emailLigado = false }: { emailLigado?: boolean })
   const [texto, setTexto] = useState("");
   /** #5310: a mídia do número por QR — referência devolvida pela rota de upload. */
   const [midia, setMidia] = useState<MidiaDaAbordagem | undefined>(undefined);
-  const [intervalo, setIntervalo] = useState("");
+  // Padrão de campanha nova: espera sorteada entre 2 e 5 min (anti-ban).
+  const [intervalo, setIntervalo] = useState("2");
+  const [intervaloMax, setIntervaloMax] = useState("5");
   const [janelaInicio, setJanelaInicio] = useState("");
   const [janelaFim, setJanelaFim] = useState("");
   const [tetoDiario, setTetoDiario] = useState("");
@@ -219,7 +222,8 @@ export function NovaCampanha({ emailLigado = false }: { emailLigado?: boolean })
       // Na rápida o intervalo não vale (a rajada tem o próprio espaçamento); no
       // broadcast a tela não oferece os máximos da campanha: a lista sai inteira,
       // e quem freia é o teto diário do número (`tetoDaTransmissao`).
-      intervalo_segundos: intervalo && velocidadeEfetiva === "gradual" ? Number(intervalo) : null,
+      intervalo_segundos: velocidadeEfetiva === "gradual" ? minutosParaSegundos(intervalo) : null,
+      intervalo_max_segundos: velocidadeEfetiva === "gradual" ? minutosParaSegundos(intervaloMax) : null,
       velocidade: velocidadeEfetiva,
       janela_inicio_hora: janelaInicio ? Number(janelaInicio) : null,
       janela_fim_hora: janelaFim ? Number(janelaFim) : null,
@@ -709,16 +713,33 @@ export function NovaCampanha({ emailLigado = false }: { emailLigado?: boolean })
         </p>
         <div className="grid gap-4 sm:grid-cols-2">
           {velocidadeEfetiva === "gradual" && (
+            <>
             <div className="space-y-2">
-              <Label htmlFor="intervalo">{t("Intervalo mínimo entre mensagens (segundos)")}</Label>
+              <Label htmlFor="intervalo">{t("Intervalo entre mensagens: de (minutos)")}</Label>
               <Input
                 id="intervalo"
                 type="number"
-                min={1}
+                min={0.5}
+                step={0.5}
                 value={intervalo}
                 onChange={(e) => setIntervalo(e.target.value)}
               />
             </div>
+            <div className="space-y-2">
+              <Label htmlFor="intervalo-max">{t("até (minutos)")}</Label>
+              <Input
+                id="intervalo-max"
+                type="number"
+                min={0.5}
+                step={0.5}
+                value={intervaloMax}
+                onChange={(e) => setIntervaloMax(e.target.value)}
+              />
+              <p className="text-xs text-muted-foreground">
+                {t('Cada espera é sorteada entre os dois valores, para o envio não ter ritmo de robô. Sem o "até", o intervalo é fixo.')}
+              </p>
+            </div>
+            </>
           )}
           {!emBroadcast && (
             <div className="space-y-2">

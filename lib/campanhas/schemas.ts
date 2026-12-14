@@ -33,6 +33,8 @@ export type CanalDaCampanha = (typeof CANAIS_DA_CAMPANHA)[number];
  */
 export const ritmoSchema = z.object({
   intervalo_segundos: z.number().int().min(1).max(86_400).nullable().optional(),
+  /** Com ele, `intervalo_segundos` é o MÍNIMO e a espera é sorteada na faixa (migration 0663). */
+  intervalo_max_segundos: z.number().int().min(1).max(86_400).nullable().optional(),
   janela_inicio_hora: z.number().int().min(0).max(23).nullable().optional(),
   janela_fim_hora: z.number().int().min(1).max(24).nullable().optional(),
   teto_diario: z.number().int().min(1).max(10_000).nullable().optional(),

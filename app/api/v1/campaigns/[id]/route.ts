@@ -25,6 +25,7 @@ import {
 import { colunasDaMidia, lerMidiaDaCampanha } from "@/lib/campanhas/midia";
 import { variaveisDaCampanhaSchema } from "@/lib/campanhas/modelo";
 import { avisoDoModoDeTesteDoCanal } from "@/lib/campanhas/modo-de-teste-do-canal";
+import { faixaDeIntervaloInvalida } from "@/lib/campanhas/ritmo";
 import { editarCampanhaSchema } from "@/lib/campanhas/schemas";
 import { ehVelocidadeDaCampanha } from "@/lib/campanhas/tipos";
 import { IDIOMA_PADRAO } from "@/lib/i18n/idiomas";
@@ -38,7 +39,7 @@ const COLUNAS =
   "id, name, description, status, channel_session_id, message_body, email_subject, base_legal, lia_ref, " +
   "audience_filter, audience_version, content_version, snapshot_total, snapshot_eligible, " +
   "snapshot_excluded, scheduled_at, prepared_at, started_at, paused_at, completed_at, " +
-  "cancelled_at, failure_code, failure_detail, intervalo_segundos, janela_inicio_hora, janela_fim_hora, " +
+  "cancelled_at, failure_code, failure_detail, intervalo_segundos, intervalo_max_segundos, janela_inicio_hora, janela_fim_hora, " +
   "teto_diario, teto_horario, pipeline_id, stage_id, agent_id, created_at, created_by, " +
   "message_mode, provider_template_name, provider_template_language, provider_template_variables, velocidade, " +
   "provider_broadcast_id, split_messages, midia_storage_path, midia_media_mime, midia_media_size_bytes";
@@ -144,6 +145,7 @@ export async function PATCH(
   const CAMPOS_DE_RITMO = [
     "channel_session_ids",
     "intervalo_segundos",
+    "intervalo_max_segundos",
     "janela_inicio_hora",
     "janela_fim_hora",
     "teto_diario",
@@ -230,6 +232,20 @@ export async function PATCH(
     }
   }
 
+  // A faixa é conferida contra o valor que vai FICAR: um PATCH que muda só o
+  // mínimo (ou só o máximo) é comparado com o outro lado já salvo.
+  const minFinal = entrada.intervalo_segundos !== undefined ? entrada.intervalo_segundos : campanha.intervalo_segundos;
+  const maxFinal =
+    entrada.intervalo_max_segundos !== undefined ? entrada.intervalo_max_segundos : campanha.intervalo_max_segundos;
+  if (faixaDeIntervaloInvalida(minFinal, maxFinal)) {
+    return fail(
+      "validation_failed",
+      t("O intervalo máximo precisa de um mínimo e não pode ser menor que ele."),
+      422,
+      { requestId },
+    );
+  }
+
   const mudanca: Record<string, unknown> = { updated_by: autor };
   for (const campo of [
     "name",
@@ -237,6 +253,7 @@ export async function PATCH(
     "message_body",
     "audience_filter",
     "intervalo_segundos",
+    "intervalo_max_segundos",
     "janela_inicio_hora",
     "janela_fim_hora",
     "teto_diario",

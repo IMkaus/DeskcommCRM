@@ -64,6 +64,7 @@ import type { ConteudoDoEnvio } from "./modelo";
 import { renderizar } from "./renderizador";
 import { RAJADA, rodarEmRajada } from "./rajada";
 import { rodarCampanhaEmTransmissao } from "./transmissao";
+import { resgatarEnviosOrfaos } from "./resgate";
 import { escolherNumero, poolDaCampanha, type NumeroDisponivel } from "./rodizio";
 import { podeMandarAgora, proximaTentativa, type RitmoDaCampanha } from "./ritmo";
 import { nomeDoContato } from "@/lib/contacts/rotulo-do-contato";
@@ -78,6 +79,8 @@ export interface ResultadoDaRodada {
   concluidas: number;
   /** Campanhas agendadas que viraram `running` porque a hora chegou. */
   promovidas: number;
+  /** Destinatários órfãos (`sending` abandonado) devolvidos a um estado final ou à fila. */
+  resgatados: number;
   detalhe: string;
 }
 
@@ -86,6 +89,7 @@ const VAZIA: ResultadoDaRodada = {
   pulados: 0,
   concluidas: 0,
   promovidas: 0,
+  resgatados: 0,
   detalhe: "nada_a_fazer",
 };
 
@@ -158,6 +162,7 @@ interface CampanhaRow {
   message_body: string | null;
   content_version: number;
   intervalo_segundos: number | null;
+  intervalo_max_segundos: number | null;
   janela_inicio_hora: number | null;
   janela_fim_hora: number | null;
   teto_diario: number | null;
@@ -183,7 +188,7 @@ interface CampanhaRow {
 
 const COLUNAS_DA_CAMPANHA =
   "id, organization_id, channel_session_id, name, message_body, content_version, " +
-  "intervalo_segundos, janela_inicio_hora, janela_fim_hora, teto_diario, teto_horario, " +
+  "intervalo_segundos, intervalo_max_segundos, janela_inicio_hora, janela_fim_hora, teto_diario, teto_horario, " +
   "message_mode, provider_template_name, provider_template_language, velocidade, started_at, paused_at, " +
   "provider_template_variables, provider_broadcast_id, split_messages, " +
   "midia_storage_path, midia_media_mime, midia_media_size_bytes";
@@ -253,6 +258,9 @@ export async function rodarUmaRodadaDeCampanha(
   // `lib/agent-engine/queue/queue.ts` não olha `organizations`), e quem fecha a
   // fila é `fn_suspender_organizacao`, que falha os jobs pendentes.
   const promovidas = await promoverAgendadas(admin, agora);
+  // Antes de escolher campanhas: um órfão segura a conclusão da campanha dele,
+  // e campanha que não conclui ocupa o número (ver `lib/campanhas/resgate.ts`).
+  const resgatados = await resgatarEnviosOrfaos(admin, agora);
 
   // ─── A varredura: PÁGINAS, e não uma janela única (#4495) ───
   //
@@ -275,7 +283,7 @@ export async function rodarUmaRodadaDeCampanha(
   // campanha mais antiga.
   const principaisOcupados = new Set<string>();
   const numerosQueFalaram = new Set<string>();
-  const total: ResultadoDaRodada = { ...VAZIA, promovidas, detalhe: "" };
+  const total: ResultadoDaRodada = { ...VAZIA, promovidas, resgatados, detalhe: "" };
   const detalhes: string[] = [];
 
   const cursorLido = await lerCursorDaVarredura(admin);
@@ -301,7 +309,7 @@ export async function rodarUmaRodadaDeCampanha(
     if (falhaDaBusca) {
       // Sem isto a falha virava "nada_a_fazer": indistinguível de rodada vazia.
       logger.warn("[campanha] busca das campanhas em andamento falhou", { motivo: falhaDaBusca.message });
-      return { ...VAZIA, promovidas, detalhe: "busca_falhou" };
+      return { ...VAZIA, promovidas, resgatados, detalhe: "busca_falhou" };
     }
     // `as unknown as`: a lista de colunas é montada por concatenação, e o tipo
     // gerado do PostgREST só sabe inferir literal — o mesmo caminho que
@@ -435,6 +443,7 @@ interface DestinatarioRow {
   rendered_body: string | null;
   /** `{ nome, modelo? }` — com modelo, os valores congelados na preparação. */
   variables: unknown;
+  attempt_count: number | null;
   contacts: {
     id: string;
     name: string | null;
@@ -483,7 +492,7 @@ async function pendentesDaCampanha(
   const { data } = await admin
     .from("campaign_recipients")
     .select(
-      "id, contact_id, recipient_address, rendered_body, variables, " +
+      "id, contact_id, recipient_address, rendered_body, variables, attempt_count, " +
         "contacts(id, name, display_name, phone_number, is_blocked, is_personal, is_anonymized, consent)",
     )
     .eq("campaign_id", campanhaId)
@@ -646,6 +655,7 @@ async function rodarUmaCampanha(
     // Na rápida o intervalo não vale: a rajada tem o próprio espaçamento, e um
     // intervalo de campanha a reduziria a uma mensagem por rodada.
     intervaloSegundos: emRajada(campanha) ? null : campanha.intervalo_segundos,
+    intervaloMaxSegundos: emRajada(campanha) ? null : campanha.intervalo_max_segundos,
     janelaInicioHora: campanha.janela_inicio_hora,
     janelaFimHora: campanha.janela_fim_hora,
     tetoDiario: campanha.teto_diario,
@@ -768,7 +778,7 @@ async function rodarUmaCampanha(
   // encontra a linha. É também a chave de idempotência do `sendMessageHandler` —
   // uma repetição depois de queda relê a linha em vez de mandar de novo.
   const messageId = randomUUID();
-  const reserva = await reservarDestinatario(admin, alvo.id, agora);
+  const reserva = await reservarDestinatario(admin, alvo.id, agora, alvo.attempt_count ?? 0);
   if (!reserva.reservado) {
     return {
       enviadas: 0,
@@ -837,10 +847,26 @@ async function rodarUmaCampanha(
       alvo.contact_id,
       sessionEscolhida,
     );
-    await admin
+    // Gravar a conversa é também a ficha da reserva: só segue quem AINDA é dono
+    // dela (mesmo `sending_at`). Se a rodada demorou tanto que o resgate de
+    // órfãos devolveu a linha à fila, outra rodada pode tê-la reservado — e
+    // enviar aqui seria mandar duas vezes.
+    const { data: ficha, error: erroDaFicha } = await admin
       .from("campaign_recipients")
       .update({ conversation_id: boundary.conversation_id, channel_session_id: sessionEscolhida })
-      .eq("id", alvo.id);
+      .eq("id", alvo.id)
+      .eq("status", "sending")
+      .eq("sending_at", agora.toISOString())
+      .select("id");
+    if (erroDaFicha) {
+      // Erro do banco não é concorrência (ver `reservarDestinatario`): a linha
+      // fica em `sending` e o resgate de órfãos a devolve à fila em 10 min.
+      logger.warn("[campanha] ficha da reserva falhou", { destinatario: alvo.id, motivo: erroDaFicha.message });
+      return { enviadas: 0, pulados: 0, concluidas: 0, detalhe: `erro_na_ficha:${erroDaFicha.message.slice(0, 40)}` };
+    }
+    if ((ficha ?? []).length === 0) {
+      return { enviadas: 0, pulados: 0, concluidas: 0, detalhe: "reserva_perdida" };
+    }
 
     // O 1º balão leva as chaves de sempre (id da mensagem, requestId,
     // idempotência): com a divisão desligada o envio é byte a byte o de antes.
@@ -1026,6 +1052,7 @@ export async function reservarDestinatario(
   admin: SupabaseClient,
   destinatarioId: string,
   agora: Date,
+  tentativasAnteriores = 0,
 ): Promise<{ reservado: boolean; erro?: string }> {
   const { data, error } = await admin
     .from("campaign_recipients")
@@ -1033,7 +1060,9 @@ export async function reservarDestinatario(
       status: "sending",
       sending_at: agora.toISOString(),
       last_attempt_at: agora.toISOString(),
-      attempt_count: 1,
+      // Conta reservas, não envios: é o que o resgate de órfãos usa para
+      // desistir de quem trava sempre no mesmo ponto.
+      attempt_count: tentativasAnteriores + 1,
     })
     .eq("id", destinatarioId)
     .eq("status", "pending")

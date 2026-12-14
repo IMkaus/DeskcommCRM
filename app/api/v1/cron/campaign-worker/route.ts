@@ -26,6 +26,9 @@ import { recursoOcioso } from "@/lib/cron/piso-ocioso";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 export const dynamic = "force-dynamic";
+// Bem abaixo dos 10 min do resgate de órfãos (`lib/campanhas/resgate.ts`): uma
+// rodada viva nunca é confundida com uma abandonada.
+export const maxDuration = 120;
 
 /**
  * O QUE RODA DEPOIS DO PORTÃO DO PISO OCIOSO (#3773), na ordem do arquivo.
@@ -64,7 +67,7 @@ async function handle(req: NextRequest): Promise<Response> {
 
   const r = await rodarUmaRodadaDeCampanha(createAdminClient());
 
-  if (r.enviadas > 0 || r.pulados > 0 || r.concluidas > 0 || r.promovidas > 0) {
+  if (r.enviadas > 0 || r.pulados > 0 || r.concluidas > 0 || r.promovidas > 0 || r.resgatados > 0) {
     void audit({
       action: "cron.campaign_worker",
       requestId,
@@ -74,6 +77,7 @@ async function handle(req: NextRequest): Promise<Response> {
         pulados: r.pulados,
         concluidas: r.concluidas,
         promovidas: r.promovidas,
+        resgatados: r.resgatados,
         detalhe: r.detalhe,
       },
     });

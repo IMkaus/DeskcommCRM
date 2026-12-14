@@ -25397,6 +25397,19 @@ export const DICIONARIO: Traducoes = {
   "A IA escreve aqui um resumo do que o cliente pediu. Se ela não escrever, vale o padrão do sistema.": {
     es: "La IA escribe aquí un resumen de lo que pidió el cliente. Si no lo escribe, vale el texto predeterminado del sistema.",
   },
+
+  // ─── Intervalo sorteado da campanha, de/até em minutos (fork Scalium) ───
+  "O intervalo máximo precisa de um mínimo e não pode ser menor que ele.": {
+    es: "El intervalo máximo necesita un mínimo y no puede ser menor que él.",
+  },
+  "Intervalo entre mensagens: de (minutos)": { es: "Intervalo entre mensajes: de (minutos)" },
+  "até (minutos)": { es: "hasta (minutos)" },
+  'Cada espera é sorteada entre os dois valores, para o envio não ter ritmo de robô. Sem o "até", o intervalo é fixo.': {
+    es: 'Cada espera se sortea entre los dos valores, para que el envío no tenga ritmo de robot. Sin el "hasta", el intervalo es fijo.',
+  },
+  'Não deu para salvar. Confira se o "até" não é menor que o "de".': {
+    es: 'No se pudo guardar. Verifique que el "hasta" no sea menor que el "de".',
+  },
 };
 
 /**

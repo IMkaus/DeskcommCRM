@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { horaLocal, podeMandarAgora, proximaTentativa, type RitmoDaCampanha } from "./ritmo";
+import { horaLocal, intervaloDaVez, podeMandarAgora, proximaTentativa, type RitmoDaCampanha } from "./ritmo";
 
 const FUSO = "America/Sao_Paulo";
 /** 10h em São Paulo (UTC-3). */
@@ -105,5 +105,36 @@ describe("ritmo próprio da campanha", () => {
     expect(intervalo.getTime()).toBeGreaterThan(agora.getTime());
     // Quem espera a janela não precisa ser reconsultado de minuto em minuto.
     expect(janela.getTime()).toBeGreaterThan(intervalo.getTime());
+  });
+});
+
+describe("intervalo aleatório (mínimo–máximo)", () => {
+  const ALEATORIO = { ...SEM_RITMO, intervaloSegundos: 120, intervaloMaxSegundos: 300 };
+  const instantes = Array.from({ length: 400 }, (_, i) => new Date(DEZ_DA_MANHA.getTime() + i * 61_337));
+
+  it("cada espera cai entre o mínimo e o máximo, e as esperas variam de verdade", () => {
+    const esperas = instantes.map((u) => intervaloDaVez(120, 300, u));
+    expect(Math.min(...esperas)).toBeGreaterThanOrEqual(120);
+    expect(Math.max(...esperas)).toBeLessThanOrEqual(300);
+    // Espalhadas pela faixa, não grudadas numa ponta.
+    expect(Math.min(...esperas)).toBeLessThan(150);
+    expect(Math.max(...esperas)).toBeGreaterThan(270);
+    expect(new Set(esperas).size).toBeGreaterThan(100);
+  });
+
+  it("o sorteio é o MESMO a cada tique do cron: sortear de novo a cada minuto enviesaria para o mínimo", () => {
+    const ultimo = instantes[7]!;
+    const espera = intervaloDaVez(120, 300, ultimo);
+    expect(intervaloDaVez(120, 300, new Date(ultimo.getTime()))).toBe(espera);
+    const estado = { ...PARADO, ultimoEnvio: ultimo };
+    const antes = new Date(ultimo.getTime() + (espera - 1) * 1000);
+    const na = new Date(ultimo.getTime() + espera * 1000);
+    expect(podeMandarAgora(ALEATORIO, estado, antes, FUSO).pode).toBe(false);
+    expect(podeMandarAgora(ALEATORIO, estado, na, FUSO).pode).toBe(true);
+  });
+
+  it("sem máximo, o intervalo é fixo como sempre foi", () => {
+    expect(intervaloDaVez(120, null, instantes[3]!)).toBe(120);
+    expect(intervaloDaVez(120, 120, instantes[3]!)).toBe(120);
   });
 });

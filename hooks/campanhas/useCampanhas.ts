@@ -57,6 +57,7 @@ export interface CampanhaDetalhada extends CampanhaDaLista {
   provider_template_language?: string | null;
   provider_template_variables?: Record<string, FonteDaCampanha>;
   intervalo_segundos: number | null;
+  intervalo_max_segundos: number | null;
   janela_inicio_hora: number | null;
   janela_fim_hora: number | null;
   teto_diario: number | null;

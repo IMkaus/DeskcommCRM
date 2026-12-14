@@ -53,6 +53,7 @@ import {
   variaveisQueImpedemOBroadcast,
   type Velocidade,
 } from "../_components/VelocidadeDaCampanha";
+import { minutosParaSegundos, segundosParaMinutos } from "@/lib/campanhas/minutos";
 
 export function DetalheDaCampanha({ id }: { id: string }) {
   const t = useT();
@@ -594,7 +595,8 @@ function OQueSeguraOEnvio({
 function RitmoDaCampanha({ campanha }: { campanha: CampanhaDetalhada }) {
   const t = useT();
   const editar = useEditarCampanha(campanha.id);
-  const [intervalo, setIntervalo] = useState(texto(campanha.intervalo_segundos));
+  const [intervalo, setIntervalo] = useState(segundosParaMinutos(campanha.intervalo_segundos));
+  const [intervaloMax, setIntervaloMax] = useState(segundosParaMinutos(campanha.intervalo_max_segundos));
   const [tetoDia, setTetoDia] = useState(texto(campanha.teto_diario));
   const [tetoHora, setTetoHora] = useState(texto(campanha.teto_horario));
   const [inicio, setInicio] = useState(texto(campanha.janela_inicio_hora));
@@ -649,12 +651,20 @@ function RitmoDaCampanha({ campanha }: { campanha: CampanhaDetalhada }) {
       )}
       <div className="grid gap-4 sm:grid-cols-2">
         {velocidadeEfetiva === "gradual" && (
-          <CampoDeRitmo
-            id="r-intervalo"
-            rotulo={t("Intervalo mínimo entre mensagens (segundos)")}
-            valor={intervalo}
-            onChange={setIntervalo}
-          />
+          <>
+            <CampoDeRitmo
+              id="r-intervalo"
+              rotulo={t("Intervalo entre mensagens: de (minutos)")}
+              valor={intervalo}
+              onChange={setIntervalo}
+            />
+            <CampoDeRitmo
+              id="r-intervalo-max"
+              rotulo={t("até (minutos)")}
+              valor={intervaloMax}
+              onChange={setIntervaloMax}
+            />
+          </>
         )}
         {!emBroadcast && (
           <CampoDeRitmo
@@ -672,8 +682,8 @@ function RitmoDaCampanha({ campanha }: { campanha: CampanhaDetalhada }) {
             onChange={setTetoHora}
           />
         )}
-        {/* Na rápida, sem o intervalo, os tetos já ocupam a linha inteira. */}
-        {velocidadeEfetiva === "gradual" && <div />}
+        {/* Na gradual, "de" e "até" ocupam a primeira linha e os tetos a segunda;
+            na rápida, sem intervalo, os tetos ocupam a primeira. Nenhuma sobra. */}
         <CampoDeRitmo
           id="r-inicio"
           rotulo={t("Enviar só a partir das (hora)")}
@@ -710,7 +720,8 @@ function RitmoDaCampanha({ campanha }: { campanha: CampanhaDetalhada }) {
               // Na rápida o intervalo não vale: a rajada tem o próprio espaçamento.
               // No broadcast a tela não oferece os máximos da campanha: a lista sai inteira,
               // e quem freia é o teto diário do número (`tetoDaTransmissao`).
-              intervalo_segundos: velocidadeEfetiva === "gradual" ? numero(intervalo) : null,
+              intervalo_segundos: velocidadeEfetiva === "gradual" ? minutosParaSegundos(intervalo) : null,
+              intervalo_max_segundos: velocidadeEfetiva === "gradual" ? minutosParaSegundos(intervaloMax) : null,
               ...(ehOficial && !listaEntregue ? { velocidade: velocidadeEfetiva } : {}),
               teto_diario: emBroadcast ? null : numero(tetoDia),
               teto_horario: emBroadcast ? null : numero(tetoHora),
@@ -722,6 +733,9 @@ function RitmoDaCampanha({ campanha }: { campanha: CampanhaDetalhada }) {
         >
           {editar.isPending ? t("Salvando…") : t("Salvar ritmo")}
         </Button>
+        {editar.isError && !editar.isPending && (
+          <span className="text-sm text-destructive">{t('Não deu para salvar. Confira se o "até" não é menor que o "de".')}</span>
+        )}
         {editar.isSuccess && !editar.isPending && (
           <span className="text-sm text-success-fg">{t("Ritmo salvo.")}</span>
         )}

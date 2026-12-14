@@ -24,7 +24,10 @@
 import { horaNoFuso } from "./relogio";
 
 export interface RitmoDaCampanha {
+  /** O intervalo entre envios; com `intervaloMaxSegundos`, o MÍNIMO da faixa. */
   intervaloSegundos: number | null;
+  /** Teto da faixa aleatória. `null`/ausente = intervalo fixo em `intervaloSegundos`. */
+  intervaloMaxSegundos?: number | null;
   janelaInicioHora: number | null;
   janelaFimHora: number | null;
   tetoDiario: number | null;
@@ -94,14 +97,45 @@ export function podeMandarAgora(
   }
 
   if (ritmo.intervaloSegundos !== null && estado.ultimoEnvio) {
+    const espera = intervaloDaVez(ritmo.intervaloSegundos, ritmo.intervaloMaxSegundos ?? null, estado.ultimoEnvio);
     const decorrido = (agora.getTime() - estado.ultimoEnvio.getTime()) / 1000;
-    if (decorrido < ritmo.intervaloSegundos) {
-      const faltam = Math.ceil(ritmo.intervaloSegundos - decorrido);
+    if (decorrido < espera) {
+      const faltam = Math.ceil(espera - decorrido);
       return { pode: false, motivo: "intervalo", detalhe: `Faltam ${faltam}s para o próximo envio.` };
     }
   }
 
   return { pode: true };
+}
+
+/**
+ * A faixa é inválida quando há máximo sem mínimo, ou máximo abaixo do mínimo —
+ * o mesmo que o CHECK `campaigns_intervalo_max_check` recusa. Conferida na
+ * borda para devolver 422 legível em vez do erro cru do banco.
+ */
+export function faixaDeIntervaloInvalida(min: number | null | undefined, max: number | null | undefined): boolean {
+  if (max === null || max === undefined) return false;
+  return min === null || min === undefined || max < min;
+}
+
+/**
+ * Quanto esperar depois do envio que saiu em `ultimoEnvio`: fixo em `min`, ou
+ * sorteado em `[min, max]` quando há faixa — o ritmo irregular é o que o
+ * WhatsApp menos associa a disparo automático.
+ *
+ * O sorteio é DETERMINÍSTICO, semeado pelo instante do último envio: o cron
+ * pergunta "pode mandar?" a cada minuto, e sortear de novo a cada pergunta faria
+ * a espera real tender ao mínimo (bastaria um sorteio baixo em qualquer tique).
+ * Com a semente, cada lacuna tem um valor só, decidido quando a anterior saiu.
+ */
+export function intervaloDaVez(min: number, max: number | null, ultimoEnvio: Date): number {
+  if (max === null || max <= min) return min;
+  // Mistura de 32 bits (estilo murmur3 fmix) sobre os milissegundos.
+  let h = (ultimoEnvio.getTime() % 0x7fffffff) | 0;
+  h = Math.imul(h ^ (h >>> 16), 0x85ebca6b);
+  h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35);
+  h = (h ^ (h >>> 16)) >>> 0;
+  return min + (h % (max - min + 1));
 }
 
 /**
