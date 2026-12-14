@@ -101596,6 +101596,281 @@ create policy tenant_isolation_contacts_read on public.contacts
     )
   );
 
+-- ==================================================================================
+-- ---- Scalium (fork) ----
+-- Blocos só do fork Scalium, idempotentes e auto-curativos. Ficam ANTES da convergência de
+-- posse (9651) para que as tabelas daqui também sejam normalizadas. Renumerados a cada
+-- atualização do fork com o original; o MANIFEST registra número antigo -> novo.
+-- ==================================================================================
+
+-- ---- trava anti-sobreposição v2 (migration 9718, era 0659/9594) ----
+-- supabase/migrations/20261214160000_9718_agenda_sem_sobreposicao_v2.sql
+--
+-- 9718 (fork Scalium) — era a 9594 da branch integra/upstream-1.129; renumerada na
+-- atualização do fork para o original de 14/12/2026 (o original já passou de 9717).
+--
+-- A agenda não aceita dois compromissos INDIVIDUAIS ao mesmo tempo para o mesmo
+-- atendente, e deixa de fora a turma e o bloqueio da agenda por serviço.
+--
+-- Origem: a 0659 do fork Scalium (13/10/2026) criou `calendar_appointments_sem_sobreposicao`
+-- cobrindo TODO compromisso com dono. A agenda por serviço do principal trouxe depois duas
+-- linhas que, por desenho, dividem o horário do mesmo profissional:
+--   - a turma (`service_booking_mode` = `collective_limited`/`collective_unlimited`): cada
+--     participante é uma linha, todas no mesmo horário e com o mesmo dono;
+--   - o bloqueio (`service_block = true`): a projeção do bloqueio na agenda.
+-- Com a regra antiga, o segundo participante de uma turma recebia 23P01.
+--
+-- O que muda: a regra passa a valer só para a linha individual que não é bloqueio. Individual
+-- contra turma do mesmo profissional continua recusado, mas por quem já cuida disso no
+-- principal: `fn_calendar_service_appointment_guard` (erro `professional_unavailable`).
+--
+-- Por que a regra continua existindo: a guarda do principal só recusa sobreposição quando uma
+-- das duas linhas é de serviço. Dois compromissos comuns do mesmo atendente no mesmo intervalo
+-- entram — e o fork decidiu em 13/10/2026 que nenhum atendente tem dois compromissos ao mesmo
+-- tempo.
+--
+-- Recria a regra só quando a definição em vigor é diferente da esperada (não cita
+-- `service_booking_mode`). A troca (drop + add) acontece dentro do mesmo bloco, atômica.
+--
+-- AUTO-CURATIVA, como a 0659: com sobreposição já gravada, ou sem `btree_gist`, sai um aviso e
+-- a regra não é criada; o `update.sh` de um clone não quebra. Sem as colunas da agenda por
+-- serviço (banco anterior a ela), também só avisa.
+--
+-- Idempotente e portável em psql puro: sem BEGIN/COMMIT, sem tabela temporária.
+
+do $$
+declare
+  def_atual text;
+begin
+  if not exists (select 1 from information_schema.columns
+                  where table_schema = 'public' and table_name = 'calendar_appointments'
+                    and column_name = 'service_block')
+     or not exists (select 1 from information_schema.columns
+                     where table_schema = 'public' and table_name = 'calendar_appointments'
+                       and column_name = 'service_booking_mode') then
+    raise warning 'calendar_appointments_sem_sobreposicao (v2) NAO foi aplicada: faltam as colunas service_block/service_booking_mode da agenda por servico.';
+    return;
+  end if;
+
+  select pg_get_constraintdef(c.oid) into def_atual
+    from pg_constraint c
+   where c.conname = 'calendar_appointments_sem_sobreposicao'
+     and c.conrelid = 'public.calendar_appointments'::regclass;
+
+  if def_atual is not null and def_atual like '%service_booking_mode%' then
+    return;
+  end if;
+
+  if exists (
+    select 1
+      from public.calendar_appointments a
+      join public.calendar_appointments b
+        on a.organization_id = b.organization_id
+       and a.owner_user_id   = b.owner_user_id
+       and a.id < b.id
+     where a.owner_user_id is not null
+       and a.status not in ('cancelled', 'no_show')
+       and b.status not in ('cancelled', 'no_show')
+       and not a.service_block and not b.service_block
+       and coalesce(a.service_booking_mode, 'individual') = 'individual'
+       and coalesce(b.service_booking_mode, 'individual') = 'individual'
+       and tstzrange(a.starts_at, a.ends_at, '[)') && tstzrange(b.starts_at, b.ends_at, '[)')
+  ) then
+    raise warning 'calendar_appointments_sem_sobreposicao NAO foi criada: ja existem compromissos individuais sobrepostos do mesmo atendente. Cancele ou remarque um de cada par e rode a atualizacao de novo.';
+    return;
+  end if;
+
+  begin
+    create schema if not exists extensions;
+    create extension if not exists btree_gist with schema extensions;
+  exception when others then
+    raise warning 'calendar_appointments_sem_sobreposicao NAO foi criada: a extensao btree_gist nao pode ser criada (%). A agenda segue protegida pela conferencia da aplicacao, pelo indice de mesmo inicio (calendar_appointments_sem_duplicata_idx) e pela guarda da agenda por servico.', sqlerrm;
+    return;
+  end;
+
+  if def_atual is not null then
+    alter table public.calendar_appointments drop constraint calendar_appointments_sem_sobreposicao;
+  end if;
+
+  -- Duas aplicações simultâneas: quem chega segundo ao `add constraint` já criado segue. A
+  -- restrição de exclusão é sustentada por um índice, então repetir dá 42P07 (duplicate_table),
+  -- não 42710 (duplicate_object); pegamos os dois (medido na 0659).
+  begin
+    alter table public.calendar_appointments
+      add constraint calendar_appointments_sem_sobreposicao
+      exclude using gist (
+        organization_id with =,
+        owner_user_id with =,
+        tstzrange(starts_at, ends_at, '[)') with &&
+      )
+      where (owner_user_id is not null
+             and status not in ('cancelled', 'no_show')
+             and not service_block
+             and coalesce(service_booking_mode, 'individual') = 'individual');
+  exception when duplicate_object or duplicate_table then
+    null;
+  end;
+end
+$$;
+
+-- ---- título e descrição do evento por tipo (migration 9719, era 0660+0661) ----
+-- supabase/migrations/20261214160100_9719_titulo_e_descricao_do_evento_por_tipo.sql
+--
+-- 9719 (fork Scalium) — junta a 0660 e a 0661 do fork (título e descrição do evento por tipo,
+-- e o modo do título), renumeradas na atualização para o original de 14/12/2026: os números
+-- 0660/0661 colidem com migrations do original. Idempotente; o backfill do modo continua
+-- guardado pelo 'if not exists' da coluna.
+
+
+alter table public.calendar_event_types
+  add column if not exists event_title_template text
+  check (event_title_template is null or char_length(event_title_template) <= 200);
+
+alter table public.calendar_event_types
+  add column if not exists event_description_mode text not null default 'padrao'
+  check (event_description_mode in ('padrao', 'modelo', 'ia'));
+
+alter table public.calendar_event_types
+  add column if not exists event_description_template text
+  check (event_description_template is null or char_length(event_description_template) <= 2000);
+
+comment on column public.calendar_event_types.event_title_template is
+  'Modelo do título do evento, com {{tipo}}, {{nome}}, {{primeiro_nome}}, {{telefone}}. Nulo = título do sistema (Serviço - Cliente). Gravado no evento na hora de marcar; mudar o modelo não reescreve eventos existentes.';
+comment on column public.calendar_event_types.event_description_mode is
+  'Como a descrição do evento nasce: padrao (bloco do sistema), modelo (event_description_template) ou ia (a IA resume o pedido do cliente; sem resumo, vale o padrao).';
+comment on column public.calendar_event_types.event_description_template is
+  'Modelo da descrição do evento, usado quando event_description_mode = modelo. Mesmas variáveis do título; aceita várias linhas.';
+
+
+do $$
+begin
+  if not exists (
+    select 1
+      from information_schema.columns
+     where table_schema = 'public'
+       and table_name = 'calendar_event_types'
+       and column_name = 'event_title_mode'
+  ) then
+    alter table public.calendar_event_types
+      add column event_title_mode text not null default 'padrao'
+      check (event_title_mode in ('padrao', 'modelo', 'ia'));
+
+    update public.calendar_event_types
+       set event_title_mode = 'modelo'
+     where event_title_template is not null;
+  end if;
+end
+$$;
+
+comment on column public.calendar_event_types.event_title_mode is
+  'Como o título do evento nasce: padrao (Serviço - Cliente), modelo (event_title_template: texto fixo ou com variáveis) ou ia (a IA escreve o título ao marcar; sem título dela, vale o padrao).';
+
+-- ---- prestadores por serviço (migration 9720, era 0662) ----
+-- supabase/migrations/20261214160200_9720_agenda_prestadores_por_servico.sql
+--
+-- 9720 (fork Scalium) — era a 0662 do fork, renumerada na atualização para o original de
+-- 14/12/2026. Decisão do dono (14/12): a tabela nossa FICA. O original tem
+-- calendar_service_professionals, mas só a lê para tipo de SERVIÇO; o agendamento da IA em tipo
+-- comum (André/Scalium, barbearia) depende desta. Idempotente.
+-- Um serviço (tipo de agendamento) pode ser feito por VÁRIOS prestadores, e cada prestador faz um
+-- subconjunto configurável de serviços. Antes: um único `default_owner_user_id` por tipo.
+-- Aditiva: o código antigo ignora a tabela; `default_owner_user_id` segue sendo o padrão da marcação.
+
+-- Alvo da chave composta: o tipo só pode ser vinculado dentro da PRÓPRIA organização.
+do $$
+begin
+  if not exists (
+    select 1 from pg_constraint
+     where conname = 'calendar_event_types_id_organization_id_key'
+       and conrelid = 'public.calendar_event_types'::regclass
+  ) then
+    alter table public.calendar_event_types
+      add constraint calendar_event_types_id_organization_id_key unique (id, organization_id);
+  end if;
+end
+$$;
+
+create table if not exists public.calendar_event_type_owners (
+  organization_id uuid not null,
+  event_type_id uuid not null,
+  user_id uuid not null,
+  created_at timestamptz not null default now(),
+  primary key (event_type_id, user_id),
+  constraint calendar_event_type_owners_tipo_fk
+    foreign key (event_type_id, organization_id)
+    references public.calendar_event_types (id, organization_id) on delete cascade,
+  constraint calendar_event_type_owners_membro_fk
+    foreign key (user_id, organization_id)
+    references public.user_organizations (user_id, organization_id) on delete cascade
+);
+
+create index if not exists calendar_event_type_owners_org_user_idx
+  on public.calendar_event_type_owners (organization_id, user_id);
+
+alter table public.calendar_event_type_owners enable row level security;
+drop policy if exists calendar_event_type_owners_select on public.calendar_event_type_owners;
+create policy calendar_event_type_owners_select on public.calendar_event_type_owners
+  for select using (
+    (organization_id in (select public.fn_user_org_ids())) or public.fn_is_platform_admin()
+  );
+drop policy if exists calendar_event_type_owners_write on public.calendar_event_type_owners;
+create policy calendar_event_type_owners_write on public.calendar_event_type_owners
+  using (
+    public.fn_is_platform_admin()
+    or ((organization_id in (select public.fn_user_org_ids()))
+        and public.fn_role_at_least(organization_id, 'manager'))
+  )
+  with check (
+    public.fn_is_platform_admin()
+    or ((organization_id in (select public.fn_user_org_ids()))
+        and public.fn_role_at_least(organization_id, 'manager'))
+  );
+revoke all on public.calendar_event_type_owners from anon;
+
+-- Backfill UMA vez por tipo: o responsável que já existia vira o primeiro prestador. Só roda para
+-- tipo SEM nenhum vínculo — assim um `update.sh` não ressuscita quem alguém tirou depois.
+insert into public.calendar_event_type_owners (organization_id, event_type_id, user_id)
+select t.organization_id, t.id, t.default_owner_user_id
+  from public.calendar_event_types t
+ where t.default_owner_user_id is not null
+   and not exists (select 1 from public.calendar_event_type_owners o where o.event_type_id = t.id)
+   and exists (select 1 from public.user_organizations m
+                where m.user_id = t.default_owner_user_id and m.organization_id = t.organization_id)
+on conflict do nothing;
+
+comment on table public.calendar_event_type_owners is
+  'Quem faz cada serviço (tipo de agendamento). Elegíveis = esta tabela; default_owner_user_id é o padrão da marcação sem escolha e pertence sempre ao conjunto.';
+
+-- ---- intervalo aleatório da campanha (migration 9721, era 0663) ----
+-- supabase/migrations/20261214160300_9721_intervalo_aleatorio_da_campanha.sql
+--
+-- 9721 (fork Scalium) — era a 0663 do fork, renumerada na atualização para o original de
+-- 14/12/2026 (0663 colide no original). Idempotente.
+-- 0663 — intervalo ALEATÓRIO entre envios da campanha.
+--
+-- `intervalo_segundos` passa a ser o MÍNIMO quando `intervalo_max_segundos`
+-- está preenchido: a espera de cada lacuna é sorteada em [mínimo, máximo]
+-- (`lib/campanhas/ritmo.ts`, `intervaloDaVez`). Ritmo irregular é o que o
+-- WhatsApp menos associa a disparo automático. Nulo = intervalo fixo, como antes.
+--
+-- Aditiva: o código antigo ignora a coluna. Idempotente: add column if not
+-- exists + drop/add da constraint (add constraint não é idempotente).
+
+alter table public.campaigns
+  add column if not exists intervalo_max_segundos integer;
+
+alter table public.campaigns
+  drop constraint if exists campaigns_intervalo_max_check;
+alter table public.campaigns
+  add constraint campaigns_intervalo_max_check check (
+    intervalo_max_segundos is null
+    or (intervalo_segundos is not null
+        and intervalo_max_segundos between intervalo_segundos and 86400)
+  );
+
+comment on column public.campaigns.intervalo_max_segundos is
+  'Teto da faixa aleatória do intervalo entre envios; com ele, intervalo_segundos é o mínimo. Nulo = intervalo fixo.';
+
 -- ---- posse dos objetos de public converge de novo, no fim do arquivo (migration 9651) ----
 --
 -- A chamada de cima alinhou o que o apêndice já tinha criado até os módulos serem reaplicados.
