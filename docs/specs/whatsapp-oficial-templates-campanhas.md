@@ -1,6 +1,9 @@
 # Spec técnica: WhatsApp oficial — templates, campanha oficial, contexto do agente e qualidade
 
-> **Versão 3**, 14/12/2026. A v2 respondeu à rodada 1 do `plan-critic` (9 bloqueantes, 25
+> **Versão 5**, 14/12/2026 (tarde). A v5 acrescenta D10–D14 (mídia no modelo, bolha de modelo e
+> janela, coexistência, quem vê os modelos, tela do modelo), os §3.5 e §4.3 e os itens F0.3, F1.5,
+> F1.6, F2.0, F2.4–F2.6; aguarda o `plan-critic` nessas partes e a aprovação do dono. A v4
+> (aprovada) trouxe D7–D9. A v2 respondeu à rodada 1 do `plan-critic` (9 bloqueantes, 25
 > melhorias); a v3 responde à rodada 2 (2 bloqueantes novos, N1 e N2, e 14 melhorias, N3 a N16).
 > Mapa objeção → seção no §13. As duas rodadas do contrato se esgotaram: **estado = para a
 > aprovação do dono**, sem terceira rodada do crítico.
@@ -23,7 +26,17 @@
 | D8 | **Tempo estimado (14/12):** toda campanha mostra quanto falta para acabar, antes de disparar e enquanto envia. | §5.3 e §5.5; vale para WAHA e oficial. |
 | D9 | **Conexão do número (14/12):** o número oficial entra **pelo botão "Conectar com o Facebook"** (Embedded Signup), puxando a WABA e o número; o dono não quer colar token. | §10. |
 
+| D10 | **Mídia no modelo (14/12, v5):** o modelo criado no CRM leva imagem, vídeo ou documento no cabeçalho, junto do texto. O sync traz texto, botões **e a mídia de exemplo** dos modelos que já existem na conta. | §3.5. Áudio não aparece como formato de cabeçalho na doc da Meta: a tela não oferece e explica por quê. |
+| D11 | **Modelo e janela na conversa (14/12, v5):** a bolha de mensagem enviada como modelo é diferente da comum; conversa de número oficial mostra se a janela de 24h está aberta; fechada, a escrita livre fica bloqueada e só o envio de modelo fica liberado. | §4.2. |
+| D12 | **Coexistência desde o começo (14/12, v5):** o mesmo número no app WhatsApp Business e na API oficial tem de funcionar bem. | §4.3 (itens F2.4–F2.6). |
+| D13 | **Quem vê os modelos (Q1, 14/12):** gerente e atendente veem e usam os modelos (conversa e campanha), sem alterar nada. Só `admin` cria, edita e exclui. | §3.4: lista somente leitura fora da área de Conexões. |
+| D14 | **Tela do modelo (14/12):** passo a passo para leigo é a entrada padrão, com link "editar tudo numa página" para a versão da equipe. Cinco modelos prontos fixos no código. [Data] e [Horário] só no envio individual (Q2). A Central avisa também a aprovação (Q3). A categoria aparece com os nomes da Meta, Marketing e Utilidade, cada um com uma linha de explicação (Q4). | §3.4. Protótipo: https://claude.ai/artifact/3BnPUtgAykHLktXS2KJc9K |
+
 **Decididas em 14/12 (§9):** P1 = só `admin` escreve modelo; P2 = PTAX só para conta não BRL; P3 = substituída pela D7.
+
+**Precedência:** esta spec e as decisões acima vencem o plano onde divergirem (custo na tela,
+papel `manager`, porta do editor no `NAV_CATALOG`, número de modelos prontos). Fontes da Meta para
+a v5: [`docs/research/meta-midia-e-coexistencia-2026-12.md`](../research/meta-midia-e-coexistencia-2026-12.md).
 
 ## 1. Base de código e o que o código mostra
 
@@ -150,8 +163,9 @@ os campos do §3.4.
   **AUTHENTICATION é recusada** neste editor ("modelo de código de acesso ainda não é criado pelo
   CRM").
 - `parameter_format` sempre `NAMED` em modelo novo.
-- `header`: `null` ou `{ tipo: "TEXT", texto ≤ 60, ≤ 1 variável }`. **Cabeçalho de mídia é
-  recusado** até existir o upload pela Resumable Upload API (fora do escopo).
+- `header`: `null`, `{ tipo: "TEXT", texto ≤ 60, ≤ 1 variável }` ou, **desde a v5 (F1.5)**,
+  `{ tipo: "IMAGE" | "VIDEO" | "DOCUMENT", midia_id }`, onde `midia_id` aponta para o arquivo já
+  guardado pelo CRM (§3.5). No F1.2a a mídia era recusada; o F1.5 troca essa recusa.
 - `body` ≤ 1.024 (obrigatório); `footer` ≤ 60, sem variável.
 - `buttons` ≤ 10; resposta rápida ≤ 10 e agrupadas; URL ≤ 2 (texto ≤ 25, URL ≤ 2.000, variável só
   no fim); telefone ≤ 1.
@@ -228,20 +242,108 @@ abre `meta_template_categoria`). Um evento nunca resolve aviso de outro motivo.
   evento nunca chega. O dono confere no painel do app (lista do F1.3), e o sync (§3.1) é a
   rede de segurança para a categoria.
 
-### 3.4 Tela (item F1.4)
-- A lista continua em `/app/connections?aba=oficial&sub=templates`, que já tem porta no catálogo.
-  O editor é `/app/connections/templates/[id]` (`id = novo` para criar). A porta dele é a lista; ele
-  **não** entra no `NAV_CATALOG`, que aceita só rotas estáticas
-  (`tests/unit/navegacao-completude.test.ts:57-59,96-98`).
-- O GET devolve por linha: `id`, `category`, `category_requested`, `previous_category`,
-  `category_changed_at`, `rejected_reason`, `quality_score`, `uso_30d` (mensagens com aquele
-  `template_id` em 30 dias), `edicoes_restantes` (estimativa) e `em_campanha_ativa`.
-- **Sem dinheiro na tela (D4).** A categoria aparece em linguagem simples ("Marketing: a Meta cobra
-  cada envio"; "Utilidade: a Meta cobra o envio fora da conversa aberta pelo cliente"), com o link
-  da tabela de preços da Meta.
-- A prévia de bolha do WhatsApp é o componente puro `components/connections/meta/PreviaDoModelo.tsx`,
-  reusado nas Fases 2 e 3.
-- O resto do conteúdo segue o plano §4 Fase 1 e a §5 (UX) à risca.
+### 3.4 Tela (itens F1.4 e F1.6)
+**Onde fica (D13).** A área de Conexões é só do `admin` (`app/app/connections/page.tsx:16-18`).
+Para gerente e atendente verem os modelos, a lista ganha rota própria **`/app/modelos`**
+("Modelos de mensagem"), com entrada no `NAV_CATALOG` e `minRole: "agent"`. O GET da lista passa a
+aceitar `agent` ou acima; POST, PUT, DELETE e sync seguem só `admin`. Para quem não é admin, a tela
+diz uma vez "Só quem administra a conta cria e altera modelos" e não mostra ações de escrita. A
+sub-aba `?aba=oficial&sub=templates` de Conexões vira um atalho para `/app/modelos`. O editor é
+`/app/modelos/[id]` (`id = novo`), porta pela lista, fora do `NAV_CATALOG`.
+
+**Lista.**
+- Estados em português, cada um com o próximo passo: Em análise da Meta, Aprovado, Aprovado como
+  Marketing (você pediu Utilidade), Recusado (motivo e o que fazer), Pausado, Desativado, Excluído.
+  Motivo de recusa conhecido (INVALID_FORMAT, INCORRECT_CATEGORY…) vira frase por tabela; o
+  desconhecido mostra o texto da Meta num "detalhes" recolhido.
+- "Conferido com a Meta há X min" e o botão **Conferir agora** (sync). Sem prazo inventado para a
+  análise.
+- Filtro por estado e categoria. Sem linha do tempo de status nesta fase.
+- `uso_30d` e `em_campanha_ativa` **ficam escondidos** até existirem dados (F2.1 e F3.2).
+- Erro do GET mostra frase e "Tentar de novo"; carregando mostra esqueleto da lista
+  (`TemplatesClient.tsx:75` hoje fica em "Carregando…" para sempre).
+- Nome: a lista mostra o nome legível derivado do slug (`confirmar_consulta` → "Confirmar
+  consulta").
+
+**Regras por estado** (a tela desabilita com o motivo visível, nunca esconde):
+
+| Estado | Editar | Excluir |
+|---|---|---|
+| Aprovado | sim; avisa "volta para análise" e "cerca de N edições restantes" | sim; avisa que o nome fica bloqueado 30 dias |
+| Recusado / Pausado | sim, sem limite ("Corrigir e reenviar" = PUT no mesmo modelo) | sim |
+| Em análise | não | sim |
+| Desativado | não | não |
+| Com partes que o CRM não edita (carrossel, localização, catálogo, botão de copiar código, GIF, AUTHENTICATION) | não: "Edite no Gerenciador do WhatsApp" | sim |
+
+**Editor (D14).** Entrada padrão = passo a passo:
+1. **Ponto de partida:** confirmar consulta ou horário (Utilidade), lembrete do dia (Utilidade),
+   pós-atendimento (Utilidade), retomar contato de orçamento (Marketing), reativar cliente sumido
+   (Marketing) e "começar do zero" (a pessoa escolhe a categoria pela explicação de uma linha).
+   Os textos ficam em `lib/channels/meta/modelos-prontos.ts`.
+2. **Mensagem:** texto com botões de campo. Tabela fixa de campos em código, independente do
+   idioma da tela: Nome do cliente → `primeiro_nome`, Nome completo → `nome_completo`, Data →
+   `data`, Horário → `horario`. [Data] e [Horário] marcam o modelo como "só envio individual"
+   (a campanha mostra o modelo desabilitado com o motivo). Ao avançar, todo `[...]` precisa ser um
+   campo da tabela, senão erro no campo. O contador mede o texto que vai para a Meta. Regras de
+   começo/fim com variável e de campo repetido só viram aviso depois de conferidas na doc (F1.5).
+3. **Mídia (v5):** imagem, vídeo ou documento opcional (§3.5). Áudio não aparece, com a frase "A
+   Meta não aceita áudio em modelo".
+4. **Botões:** até 3 respostas rápidas.
+5. **Revisar:** "Como você vai chamar este modelo" (o slug sai daqui e evita nome em uso ou
+   bloqueado), categoria com explicação e link da tabela de preços da Meta, idioma Português (BR)
+   fixo no passo a passo; "Enviar para análise da Meta".
+
+O link **"editar tudo numa página"** abre a versão da equipe: nome, categoria, idioma, cabeçalho
+(texto ou mídia), corpo com `{{variáveis}}` e exemplo por variável, rodapé, botões de resposta,
+link e telefone, mesma prévia. Um modelo criado pelo passo a passo reabre no passo a passo; os
+outros, na versão da equipe.
+- **Exemplos automáticos:** no passo a passo, os exemplos que a Meta exige saem da mesma tabela da
+  prévia (Maria, 18/12, 14h30).
+- **Rascunho:** guardado no `localStorage` por organização; sair no meio avisa.
+- **Sem dinheiro na tela (D4).** Marketing: "para atrair ou reaproximar clientes; a Meta cobra cada
+  envio". Utilidade: "aviso de algo que o cliente já combinou com você; a Meta cobra o envio fora
+  da conversa aberta pelo cliente". Link da tabela de preços da Meta.
+- **Aviso de aprovação (Q3):** APPROVED abre um aviso informativo na Central ("Modelo X aprovado,
+  já pode usar"), que se resolve quando lido.
+- **Prévia:** componente puro `components/connections/meta/PreviaDoModelo.tsx`, com os tokens
+  `--conversa-*` de `app/visual-grafite.css` e a mesma aparência de `components/inbox/MessageBubble.tsx`,
+  nunca `--color-accent`. Reusada nas Fases 2 e 3. No celular, a prévia fica abaixo do campo,
+  recolhível.
+- **Estados de envio:** sucesso volta para a lista com o modelo em "Em análise da Meta"; erro da Meta
+  fica na etapa, texto preservado; rede caiu sem resposta: "o próximo Conferir mostra se a Meta
+  recebeu" (sem botão de reenviar, que duplicaria).
+- Teclado: foco no título ao trocar de etapa, volta ao campo depois de inserir um campo, erros por
+  `aria-describedby`, desabilitado com motivo em texto visível.
+- Vocabulário único em todas as telas: "modelo de mensagem", Marketing, Utilidade.
+
+### 3.5 Mídia no modelo (itens F0.3 e F1.5, v5)
+**Schema (0666, idempotente, apêndice e MANIFEST):** em `meta_templates`,
+`header_media_path text` (caminho no bucket privado `whatsapp-media`, prefixo
+`modelos/<organization_id>/<id>/`), `header_media_mime text`, `header_media_status text check in
+('ok','indisponivel')`, `header_media_meta_id text` e `header_media_meta_id_em timestamptz` (cache
+do media id para envio, que a Meta guarda 30 dias).
+
+**Criar ou editar com mídia:**
+1. A tela sobe o arquivo para o CRM (`POST /api/v1/channels/templates/midia`, `admin`): valida tipo
+   por conteúdo (JPEG/PNG até 5 MB, MP4 até 16 MB, PDF até 100 MB; limites do envio comum até a
+   medição do F0.3), grava no bucket e devolve `midia_id`.
+2. No POST/PUT do modelo, o servidor faz a Resumable Upload (`POST /<APP_ID>/uploads` +
+   `POST /upload:<sessão>`) e põe o `h` em `example.header_handle`. A credencial e o `APP_ID` vêm
+   da sessão dona da WABA, nunca do corpo.
+3. **Risco aberto:** a doc fala em User access token; o CRM tem o token de integração do Embedded
+   Signup. O F0.3 prova na conta real se esse token serve. Se não servir, a mídia em modelo fica
+   desligada com a frase "criação com mídia ainda não liberada para esta conta" e o resto do editor
+   segue; a decisão volta ao dono.
+
+**Sync com mídia:** para cada HEADER de mídia, o sync baixa a URL de `example.header_handle` (allowlist
+de host `*.whatsapp.net` e `*.fbcdn.net`, fail-closed como `fetchInboundMedia` em
+`lib/channels/adapters/meta-cloud.ts`, timeout e teto de tamanho) e grava no bucket. Falhou:
+`header_media_status = 'indisponivel'`, e a tela pede "envie a imagem deste modelo para poder usá-lo".
+Baixa só quando o `contract_hash` mudou, não a cada sync.
+
+**Envio:** o parâmetro de cabeçalho vai sempre, por `id`. O servidor reusa `header_media_meta_id` se
+tiver menos de 25 dias; senão sobe o arquivo guardado em `/PHONE_ID/media` e grava o novo id. Na
+Fase 2 e na Fase 3 a pessoa pode trocar a mídia daquele envio por outra (mesmo tipo).
 
 ## 4. Fase 2 — abrir conversa com template
 
@@ -287,6 +389,55 @@ O envio manual, o da IA e o da campanha passam pelo mesmo handler. Há um teste 
 - **Nova conversa sem histórico:** a partir da ficha do contato ou do negócio, usando o
   `ensureConversation` que já existe (`lib/automation/start-conversation.ts`, usado em
   `app/api/v1/contacts/_handler.ts:23`), e então o mesmo seletor.
+- **Janela fechada bloqueia a escrita livre (D11), só em número oficial:** o campo de texto e o
+  anexo livre ficam desabilitados com o motivo em texto ("A conversa está fora da janela de 24h. O
+  WhatsApp só deixa enviar um modelo aprovado até o cliente responder") e o botão "Enviar modelo"
+  fica em destaque. O servidor também recusa (422 `janela_fechada`) texto livre fora da janela,
+  para o envio da IA e da API não passarem por baixo. No WAHA nada muda.
+- **Bolha de modelo (D11):** mensagem com `template_id` mostra uma faixa discreta "Modelo · Confirmar
+  consulta" no topo da bolha, a mídia do cabeçalho, o texto renderizado e os botões como no
+  WhatsApp. Mensagem que o cliente mandou tocando num botão aparece como resposta àquele modelo.
+- **Resposta de botão (F2.0):** o parser do webhook passa a ler `type: "button"` (`button.text`) e
+  `interactive.button_reply`, que hoje viram "[button]" (`webhook.ts:227-230`, `ingest.ts:139`).
+
+### 4.3 Coexistência (itens F2.4, F2.5 e F2.6, v5)
+Base: `docs/research/meta-midia-e-coexistencia-2026-12.md` §B.
+- **Entrada (F2.4):** o Embedded Signup mantém `whatsapp_business_app_onboarding` ligado. A sessão
+  ganha `meta_modo text check in ('cloud','coexistencia')` (migration própria, idempotente),
+  gravado pelo callback; o nome do evento que distingue os dois é conferido no primeiro onboarding
+  real. A tela de Conexões diz qual é o modo e o que muda no celular (listas de transmissão viram
+  só leitura; mensagens temporárias desligam).
+- **Ecos do celular (F2.4):** `smb_message_echoes` vira mensagem de saída na conversa, com
+  `source = 'celular'`, deduplicada por `(organization_id, external_id)` com captura de 23505.
+  Eco **não abre nem prorroga a janela**, não dispara automação nem o agente. Na bolha, um rótulo
+  discreto "enviada pelo celular".
+- **Histórico e contatos (F2.5):** até 24h depois do onboarding, um job chama
+  `POST /<PHONE_NUMBER_ID>/smb_app_data` uma vez para `history` e uma para `smb_app_state_sync`,
+  com repetição se falhar e aviso na Central se o prazo de 24h acabar sem sucesso. Mensagens do
+  `history` entram marcadas como históricas: não abrem janela, não disparam automação, agente nem
+  follow-up. Mídia só dos últimos 14 dias (o resto aparece como "mídia anterior não disponível").
+  `smb_app_state_sync` preenche contato novo e só completa campo vazio de contato existente.
+  Recusa do negócio (erro 2593109) vira aviso informativo, não erro.
+- **Janela:** `estadoDaJanela` conta só mensagens recebidas pelo webhook `messages` depois do
+  onboarding; histórico e ecos não contam.
+- **Vazão:** em coexistência, o teto por número é 20 mensagens/s (o laço do F3.2e respeita
+  `min(ritmo, 20/s)`).
+- **Saída (F2.6):** `account_update` com `PARTNER_REMOVED` arquiva a sessão;
+  `ACCOUNT_OFFBOARDED` suspende o envio (sessão em estado "desconectada do celular", aviso na
+  Central com o que fazer) e `ACCOUNT_RECONNECTED` religa. Todos idempotentes.
+- **Inscrição do app:** `smb_message_echoes`, `history`, `smb_app_state_sync` e `account_update`
+  entram na lista de campos que o dono assina no painel do app.
+- **C1 (dono, 14/12):** resposta enviada pelo celular **pausa o agente de IA daquela conversa**,
+  como quando um atendente responde pelo CRM. O texto digitado no celular aparece na conversa do
+  CRM em tempo real (Realtime, igual à mensagem do atendente) e **entra no contexto do agente**
+  quando ele voltar a atender, para não repetir nem contradizer o que a pessoa disse.
+- **C2 (dono, 14/12):** importar os até 180 dias de histórico, como histórico somente leitura.
+
+**Decisão de 14/12 (noite):** o fork é atualizado com o `upstream/main` **antes** desta spec seguir.
+O upstream já tem `graph-base.ts`, `midia-do-modelo.ts`, a recusa `janela_fechada`, a
+`PreviaDoModelo`, ecos do celular e `smb_app_state_sync`, e o motor de campanha com velocidade.
+Depois da atualização, os itens desta spec são reconciliados com o que veio de lá (o que existe é
+reaproveitado; o F1.1 e o F1.2a desta branch são reavaliados contra o upstream).
 
 ## 5. Fase 3 — campanha com template
 
@@ -610,7 +761,9 @@ Medido em 14/12: **o banco não tem nenhuma sessão `meta_cloud`** (4 sessões, 
   Os vídeos do App Review são a prova com a Meta de verdade.
 
 ## 12. Fora do escopo
-Modelo de autenticação (OTP); cabeçalho de mídia; Instagram; disfarçar promoção (D6).
+Modelo de autenticação (OTP); carrossel, localização, catálogo e GIF em modelo (a tela manda
+editar no Gerenciador do WhatsApp); áudio em modelo (a Meta não lista como formato); biblioteca de
+modelos compartilhada entre organizações (o dono quer depois); Instagram; disfarçar promoção (D6).
 
 ## 13. Mapa da rodada 1 do plan-critic
 B1 → features.json reescrito · B2 → §3.1, §3.2 (exclusão lógica e 409 antes da Meta) ·
