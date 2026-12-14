@@ -13912,6 +13912,7 @@ export const DICIONARIO: Traducoes = {
   "nenhuma mensagem entra nem sai.": { es: "ningún mensaje entra ni sale." },
   "Escanear o QR": { es: "Escanear el QR" },
   "Ver conexões": { es: "Ver conexiones" },
+  "Dispensar aviso": { es: "Descartar aviso" },
   "Tente novamente em instantes. Se persistir, contate o suporte com o ID abaixo.": { es: "Inténtalo de nuevo en unos momentos. Si el problema continúa, contacta a soporte con el ID de abajo." },
   "Nada encontrado para": { es: "No se encontró nada para" },
   "Seguir o idioma da empresa": { es: "Seguir el idioma de la empresa" },

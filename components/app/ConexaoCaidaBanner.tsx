@@ -28,6 +28,7 @@
 // idioma por prop — mudando a assinatura e todo chamador — ou passa a ser
 // client e o lê de onde já está. Ele não faz nada de servidor: é Link e prosa.
 import Link from "next/link";
+import { useEffect, useState } from "react";
 
 import { useAuth } from "@/hooks/auth/AuthProvider";
 import { useT } from "@/hooks/i18n/useT";
@@ -40,10 +41,54 @@ import type { ConexaoCaida } from "@/lib/channels/health";
  * aconteceu antes de agir. Mandar "Escanear" para quem precisa investigar faria
  * a pessoa perder tempo numa tela que não resolve o problema dela.
  */
-export function ConexaoCaidaBanner({ caidas }: { caidas: ConexaoCaida[] }) {
+/** De quanto em quanto tempo a faixa pergunta de novo (só com a aba visível). */
+const INTERVALO_MS = 30_000;
+const CHAVE_DISPENSADA = "faixa-conexao-caida:dispensada";
+
+/** "O mesmo problema" = as mesmas conexões nos mesmos estados. Mudou, é outro. */
+function assinatura(caidas: ConexaoCaida[]): string {
+  return caidas.map((c) => `${c.id}:${c.status}`).sort().join("|");
+}
+
+/**
+ * A lista que vem do layout vale só para o primeiro desenho. O Next reaproveita
+ * o layout na navegação, então sem perguntar de novo a faixa seguia dizendo
+ * "desconectado" depois da reconexão até alguém dar F5 (14/12/2026). Erro de
+ * rede mantém o que já se sabia: esconder a faixa por falta de resposta seria
+ * dizer "está tudo bem" sem saber.
+ */
+export function ConexaoCaidaBanner({ caidas: doServidor }: { caidas: ConexaoCaida[] }) {
   const t = useT();
   const { user, activeOrg } = useAuth();
-  if (caidas.length === 0) return null;
+  const [caidas, setCaidas] = useState(doServidor);
+  const [dispensada, setDispensada] = useState<string | null>(null);
+
+  useEffect(() => setCaidas(doServidor), [doServidor]);
+
+  useEffect(() => {
+    setDispensada(localStorage.getItem(CHAVE_DISPENSADA));
+    const perguntar = async () => {
+      if (document.visibilityState === "hidden") return;
+      try {
+        const res = await fetch("/api/v1/channel-sessions/caidas", { cache: "no-store" });
+        if (!res.ok) return;
+        const body = (await res.json()) as { data?: ConexaoCaida[] };
+        if (Array.isArray(body.data)) setCaidas(body.data);
+      } catch {
+        // rede caiu: fica o que já se sabia
+      }
+    };
+    const id = setInterval(perguntar, INTERVALO_MS);
+    return () => clearInterval(id);
+  }, []);
+
+  if (caidas.length === 0 || dispensada === assinatura(caidas)) return null;
+
+  const dispensar = () => {
+    const a = assinatura(caidas);
+    localStorage.setItem(CHAVE_DISPENSADA, a);
+    setDispensada(a);
+  };
 
   const podeAbrirConexoes = (user.is_platform_admin && !user.support)
     || (activeOrg !== null && ROLE_RANK[activeOrg.role] >= ROLE_RANK.admin);
@@ -82,12 +127,27 @@ export function ConexaoCaidaBanner({ caidas }: { caidas: ConexaoCaida[] }) {
           {` — ${t("nenhuma mensagem entra nem sai.")}`}
         </span>
       </div>
-      {podeAbrirConexoes ? <Link
-        href={precisaEscanear && escanearAgora ? `/app/connections?qr=${escanearAgora.id}` : "/app/connections"}
-        className="rounded-md border border-red-400 bg-white/70 px-3 py-1 font-medium max-md:inline-flex max-md:min-h-11 max-md:items-center text-red-950 hover:bg-white dark:border-red-700 dark:bg-red-900/40 dark:text-red-50 dark:hover:bg-red-900/70"
-      >
-        {precisaEscanear ? t("Escanear o QR") : t("Ver conexões")}
-      </Link> : <span>{t("Peça a quem administra para revisar a conexão do WhatsApp.")}</span>}
+      <div className="flex items-center gap-2">
+        {podeAbrirConexoes ? (
+          <Link
+            href={precisaEscanear && escanearAgora ? `/app/connections?qr=${escanearAgora.id}` : "/app/connections"}
+            className="rounded-md border border-red-400 bg-white/70 px-3 py-1 font-medium max-md:inline-flex max-md:min-h-11 max-md:items-center text-red-950 hover:bg-white dark:border-red-700 dark:bg-red-900/40 dark:text-red-50 dark:hover:bg-red-900/70"
+          >
+            {precisaEscanear ? t("Escanear o QR") : t("Ver conexões")}
+          </Link>
+        ) : (
+          <span>{t("Peça a quem administra para revisar a conexão do WhatsApp.")}</span>
+        )}
+        <button
+          type="button"
+          onClick={dispensar}
+          aria-label={t("Dispensar aviso")}
+          title={t("Dispensar aviso")}
+          className="rounded-md px-2 py-1 leading-none text-red-950 hover:bg-white/60 dark:text-red-50 dark:hover:bg-red-900/60"
+        >
+          <span aria-hidden>×</span>
+        </button>
+      </div>
     </div>
   );
 }
