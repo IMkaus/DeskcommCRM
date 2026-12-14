@@ -11,8 +11,8 @@
  *   2. RETOMA: sessão STOPPED que ainda é nossa (não arquivada) volta a subir.
  *      Restart de container, OOM e sono do Docker deixam a credencial no disco
  *      e a sessão parada — o envio exige WORKING, então inbound e auto-resposta
- *      morrem até alguém clicar Reconectar. FAILED não entra: pode ser banimento,
- *      e religar sozinho piora; SCAN_QR_CODE também não — tem gente no celular.
+ *      morrem até alguém clicar Reconectar. FAILED também volta, com espera
+ *      crescente (ver `deveRetomarSessao`); SCAN_QR_CODE não — tem gente no celular.
  *   3. REDRIVE: mensagens `sent_via in ('ai','automation','system')` presas em `queued` cuja sessão está
  *      WORKING são reenviadas pelo WAHA (com espaçamento anti-rajada) e marcadas
  *      `sent`. Só linhas ainda `queued` entram, então nada é reenviado duas vezes
@@ -65,13 +65,35 @@ interface WahaSession {
   status: string;
 }
 
+/** Espera antes de cada nova tentativa de religar uma sessão FAILED (minutos). */
+const ESPERAS_FAILED_MIN = [2, 5, 15, 30, 60, 120];
+const esperaMs = (tentativas: number) => (ESPERAS_FAILED_MIN[tentativas] ?? 120) * 60_000;
+const esperaDoFailed = new Map<string, { tentativas: number; proximaEm: number }>();
+
 /**
- * Só STOPPED: a credencial no disco ainda vale e o start a reaproveita.
- * FAILED pode ser banimento — religar sozinho é o que o vigia de saúde recusa.
+ * STOPPED: a credencial no disco ainda vale e o start a reaproveita — na hora.
+ *
+ * FAILED: com espera crescente (2, 5, 15, 30, 60 e depois a cada 120 min). Em
+ * 14/12/2026 o servidor do WhatsApp respondeu 500 ("biz vname fetch error")
+ * por 17 min, o WAHA desistiu e marcou FAILED, e o número ficou 10,5 h fora do
+ * ar com a credencial intacta — bastava um start. Conta deslogada ou banida
+ * (401) não volta por aqui: o start cai em SCAN_QR_CODE, que é estado de
+ * humano e nunca é religado. A espera só zera quando a sessão chega a WORKING.
+ *
  * SCAN_QR_CODE tem alguém no celular; STARTING já está subindo.
  */
-export function deveRetomarSessao(status: string): boolean {
-  return status.toUpperCase() === 'STOPPED';
+export function deveRetomarSessao(status: string, nome = '', agora = Date.now()): boolean {
+  const s = status.toUpperCase();
+  if (s === 'WORKING') esperaDoFailed.delete(nome);
+  if (s === 'STOPPED') return true;
+  if (s !== 'FAILED') return false;
+
+  const espera = esperaDoFailed.get(nome) ?? { tentativas: 0, proximaEm: agora + esperaMs(0) };
+  esperaDoFailed.set(nome, espera);
+  if (agora < espera.proximaEm) return false;
+  espera.tentativas += 1;
+  espera.proximaEm = agora + esperaMs(espera.tentativas);
+  return true;
 }
 
 async function startWahaSession(cfg: WatchdogConfig, name: string): Promise<boolean> {
@@ -308,7 +330,7 @@ export async function reconcileSessions(
     }
 
     let nextStatus = wahaStatus;
-    if (deveRetomarSessao(wahaStatus)) {
+    if (deveRetomarSessao(wahaStatus, s.name)) {
       const started = await startWahaSession(cfg, s.name);
       if (started) {
         nextStatus = 'STARTING';

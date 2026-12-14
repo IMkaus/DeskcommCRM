@@ -159,22 +159,62 @@ describe("sessão presa em STARTING (#4870)", () => {
 });
 
 /**
- * A regra que decide se o watchdog RELIGA a sessão. Religar FAILED é o que o
- * vigia de saúde recusa (pode ser banimento); SCAN_QR_CODE e STARTING já têm
- * dono. Só STOPPED: credencial no disco, sessão parada depois de restart.
+ * A regra que decide se o watchdog RELIGA a sessão. STOPPED volta na hora
+ * (credencial no disco). FAILED volta com espera crescente: em 14/12/2026 o
+ * servidor do WhatsApp respondeu 500 por 17 min, o WAHA marcou FAILED e o
+ * número ficou 10,5 h fora do ar com a credencial intacta. Conta deslogada ou
+ * banida não volta por aqui: o start cai em SCAN_QR_CODE, que tem dono.
  */
 describe("deveRetomarSessao", () => {
-  it("retoma só STOPPED", () => {
-    expect(deveRetomarSessao("STOPPED")).toBe(true);
-    expect(deveRetomarSessao("stopped")).toBe(true);
+  const MIN = 60_000;
+
+  it("retoma STOPPED na hora", () => {
+    expect(deveRetomarSessao("STOPPED", "s-stop", 0)).toBe(true);
+    expect(deveRetomarSessao("stopped", "s-stop", 0)).toBe(true);
   });
 
-  it.each(["WORKING", "STARTING", "SCAN_QR_CODE", "FAILED", ""])(
+  it.each(["WORKING", "STARTING", "SCAN_QR_CODE", ""])(
     "não religa %s — ou já está no ar, ou precisa de humano",
     (status) => {
-      expect(deveRetomarSessao(status)).toBe(false);
+      expect(deveRetomarSessao(status, "s-outro", 0)).toBe(false);
     },
   );
+
+  it("FAILED: espera 2 min, depois espaça 5, 15, 30, 60 e 120 min", () => {
+    const t0 = 1_000_000;
+    expect(deveRetomarSessao("FAILED", "s-f", t0)).toBe(false);
+    expect(deveRetomarSessao("FAILED", "s-f", t0 + 1 * MIN)).toBe(false);
+    expect(deveRetomarSessao("FAILED", "s-f", t0 + 2 * MIN)).toBe(true);
+    // a tentativa falhou e a sessão voltou a FAILED (passando por STARTING)
+    expect(deveRetomarSessao("STARTING", "s-f", t0 + 3 * MIN)).toBe(false);
+    expect(deveRetomarSessao("FAILED", "s-f", t0 + 4 * MIN)).toBe(false);
+    expect(deveRetomarSessao("FAILED", "s-f", t0 + 7 * MIN)).toBe(true);
+    expect(deveRetomarSessao("FAILED", "s-f", t0 + 21 * MIN)).toBe(false);
+    expect(deveRetomarSessao("FAILED", "s-f", t0 + 22 * MIN)).toBe(true);
+    expect(deveRetomarSessao("FAILED", "s-f", t0 + 52 * MIN)).toBe(true);
+    expect(deveRetomarSessao("FAILED", "s-f", t0 + 112 * MIN)).toBe(true);
+    expect(deveRetomarSessao("FAILED", "s-f", t0 + 231 * MIN)).toBe(false);
+    expect(deveRetomarSessao("FAILED", "s-f", t0 + 232 * MIN)).toBe(true);
+    expect(deveRetomarSessao("FAILED", "s-f", t0 + 352 * MIN)).toBe(true);
+  });
+
+  it("WORKING zera a espera: a próxima queda recomeça em 2 min", () => {
+    const t0 = 5_000_000;
+    deveRetomarSessao("FAILED", "s-z", t0);
+    expect(deveRetomarSessao("FAILED", "s-z", t0 + 2 * MIN)).toBe(true);
+    expect(deveRetomarSessao("WORKING", "s-z", t0 + 3 * MIN)).toBe(false);
+    expect(deveRetomarSessao("FAILED", "s-z", t0 + 10 * MIN)).toBe(false);
+    expect(deveRetomarSessao("FAILED", "s-z", t0 + 12 * MIN)).toBe(true);
+  });
+
+  it("a espera é por sessão: uma não atrasa a outra", () => {
+    const t0 = 9_000_000;
+    deveRetomarSessao("FAILED", "s-a", t0);
+    deveRetomarSessao("FAILED", "s-b", t0 + 1 * MIN);
+    expect(deveRetomarSessao("FAILED", "s-a", t0 + 2 * MIN)).toBe(true);
+    expect(deveRetomarSessao("FAILED", "s-b", t0 + 2 * MIN)).toBe(false);
+    expect(deveRetomarSessao("FAILED", "s-b", t0 + 3 * MIN)).toBe(true);
+  });
 });
 
 describe("redrive pré-go-live", () => {

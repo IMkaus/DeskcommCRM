@@ -25,14 +25,12 @@
  * ─── E o watchdog do worker, que RELIGA? ───────────────────────────────────
  *
  * `lib/agent-engine/edge/crm/session-reconciler.ts` religa — e as duas regras
- * não se contradizem porque falam de estados diferentes. Ele retoma APENAS
- * `STOPPED`, que é a sessão que o transporte não iniciou (contêiner reiniciado,
- * com a credencial intacta no volume), e NUNCA `FAILED` nem `SCAN_QR_CODE`, que
- * são justamente os estados de sessão derrubada pela plataforma ou deslogada. É
- * sobre esses dois que o parágrafo acima fala, e sobre eles nada religa sozinho.
- *
- * Se alguém for afrouxar aquele filtro, é este parágrafo que precisa cair
- * primeiro — e a razão dele continua de pé.
+ * não se contradizem porque falam de estados diferentes. Ele retoma `STOPPED`
+ * na hora e `FAILED` com espera crescente (2 min até 2 h), e NUNCA
+ * `SCAN_QR_CODE`. FAILED entrou em 14/12/2026: o servidor do WhatsApp respondeu
+ * 500 por 17 min, o WAHA desistiu, e o número ficou 10,5 h fora do ar com a
+ * credencial intacta. Conta deslogada ou banida não é religada por isso: sem
+ * credencial válida o start cai em `SCAN_QR_CODE`, que é o estado de humano.
  *
  * Auth: Bearer INTERNAL_CRON_SECRET|INTERNAL_SECRET (fail-closed), como os demais.
  *
