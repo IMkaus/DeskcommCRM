@@ -48,7 +48,12 @@ describe("endereço e observação existem na marcação e chegam ao compromisso
     expect(rota).toContain("description: z.string().max(2000).optional()");
     expect(rota).toContain("location_details: z.string().max(300).optional()");
     expect(handler).toContain("input.location_details !== undefined");
-    expect(handler).toContain("description: input.description !== undefined");
+    // A observação passa por `textosDoEvento` (lib/agenda/modelo-do-evento.ts): entra como
+    // `descricaoDoPedido` e sai como `textos.descricao` — se uma das pontas some, a observação se perde.
+    // As regex são ancoradas no começo da linha de CÓDIGO: um comentário que cite a mesma expressão
+    // não pode satisfazer a cerca no lugar dela.
+    expect(handler).toMatch(/^ *descricaoDoPedido: input\.description,/m);
+    expect(handler).toMatch(/^ *description: textos\.descricao,/m);
   });
 
   it("o detalhe lê e mostra o que foi gravado", () => {

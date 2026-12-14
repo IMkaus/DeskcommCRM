@@ -3794,6 +3794,10 @@ export type Database = {
       };
       calendar_event_types: {
         Row: {
+          event_description_mode: string
+          event_description_template: string | null
+          event_title_mode: string
+          event_title_template: string | null
           booking_mode: string;
           booking_window_days: number;
           buffer_after_minutes: number;
@@ -3840,6 +3844,10 @@ export type Database = {
         };
         ComputedFields: never;
         Insert: {
+          event_description_mode?: string
+          event_description_template?: string | null
+          event_title_mode?: string
+          event_title_template?: string | null
           booking_mode?: string;
           booking_window_days?: number;
           buffer_after_minutes?: number;
@@ -3885,6 +3893,10 @@ export type Database = {
           updated_at?: string;
         };
         Update: {
+          event_description_mode?: string
+          event_description_template?: string | null
+          event_title_mode?: string
+          event_title_template?: string | null
           booking_mode?: string;
           booking_window_days?: number;
           buffer_after_minutes?: number;

@@ -75,6 +75,14 @@ import {
   NOME_GENERICO_DO_TIPO,
   VINCULO_DE_AGENDAMENTO,
 } from "@/lib/agenda/tipos";
+import {
+  dadosDoClienteParaOEvento,
+  lerModoDoTitulo,
+  textosDoEvento,
+  type ClienteDoEvento,
+  type ModoDaDescricaoDoEvento,
+} from "@/lib/agenda/modelo-do-evento";
+import type { QuemMarcou } from "@/lib/agenda/titulo-do-compromisso";
 import { ApiError } from "@/lib/api/types";
 import { comIdempotencia, hashDoCorpo } from "@/lib/api/idempotency";
 import type { Actor, HandlerCtx } from "@/lib/api/handlers/types";
@@ -494,7 +502,15 @@ function empurrarAoGoogleDepois(ctx: HandlerCtx, appointmentId: string): void {
   try {
     google.depois(async () => {
       try {
-        await google.empurrar(ctx.organization_id, appointmentId);
+        const desfecho = await google.empurrar(ctx.organization_id, appointmentId);
+        // `reconcileAppointment` NÃO lança quando falha: devolve "failed" (e grava o motivo no
+        // compromisso). Sem olhar o que ele devolveu, uma falha de verdade não deixava rastro no log.
+        if (typeof desfecho === "string" && desfecho !== "processed" && desfecho !== "unchanged") {
+          const contexto = { organization_id: ctx.organization_id, appointment_id: appointmentId, desfecho };
+          if (desfecho === "failed")
+            logger.warn("[agenda] envio instantâneo ao Google terminou em falha; o agendador reenvia", contexto);
+          else logger.info("[agenda] envio instantâneo ao Google não rodou; o agendador cuida", contexto);
+        }
       } catch (erro) {
         avisaQueFalhou(erro);
       }
@@ -602,7 +618,7 @@ async function executarCriacaoDeAgendamento(
   const { data: tipo, error: erroTipo } = await supabase
     .from("calendar_event_types")
     .select(
-      "id, name, is_active, duration_minutes, default_owner_user_id, requires_confirmation, location_kind, location_details, service_enabled, external_provider",
+      "id, name, is_active, duration_minutes, default_owner_user_id, requires_confirmation, location_kind, location_details, service_enabled, external_provider, event_title_mode, event_title_template, event_description_mode, event_description_template",
     )
     .eq("organization_id", ctx.organization_id)
     .eq("id", input.event_type_id)
@@ -747,10 +763,16 @@ async function executarCriacaoDeAgendamento(
   //
   // O molde é o de `app/api/v1/messages/_handler.ts:333` — resolver contra a org
   // e recusar com 404, sem dizer se o id existe noutro lugar.
+  //
+  // A MESMA leitura traz nome e telefone para o título e a descrição do evento
+  // (`textosDoEvento`). `dadosDoClienteParaOEvento` devolve `null` quando o contato
+  // não tem nome utilizável ou foi ANONIMIZADO (LGPD): o título sai só com o serviço,
+  // nunca "Sem nome", telefone nem "Cliente Anonimizado #N" numa agenda externa.
+  let cliente: ClienteDoEvento = { nome: null, primeiroNome: null, telefone: null };
   if (input.contact_id) {
     const { data: contato, error: erroContato } = await supabase
       .from("contacts")
-      .select("id")
+      .select("id, name, display_name, phone_number, is_anonymized")
       .eq("id", input.contact_id)
       .eq("organization_id", ctx.organization_id)
       .maybeSingle();
@@ -760,6 +782,37 @@ async function executarCriacaoDeAgendamento(
     if (!contato) {
       throw new ApiError(404, "not_found", undefined, ctx.requestId, "Contato não encontrado.");
     }
+    cliente = dadosDoClienteParaOEvento(
+      contato as {
+        name?: string | null;
+        display_name?: string | null;
+        phone_number?: string | null;
+        is_anonymized?: boolean | null;
+      },
+    );
+  }
+
+  const textos = textosDoEvento({
+    ehPessoa: ctx.actor.type === "user",
+    tituloDoPedido: input.title,
+    descricaoDoPedido: input.description,
+    tipo: {
+      nome: tipo.name,
+      tituloModo: lerModoDoTitulo(tipo.event_title_mode),
+      tituloModelo: (tipo.event_title_template as string | null) ?? null,
+      descricaoModo: ((tipo.event_description_mode as string | null) ?? "padrao") as ModoDaDescricaoDoEvento,
+      descricaoModelo: (tipo.event_description_template as string | null) ?? null,
+    },
+    cliente,
+    marcadoPor: quemMarcou(ctx.actor),
+  });
+  for (const aviso of textos.avisos) {
+    // Só ONDE (organização e tipo) e O QUÊ (`aviso`): nada de nome, telefone nem texto do modelo.
+    logger.warn("[agenda] o modelo do tipo não gerou texto; vale o que o sistema usaria sem modelo", {
+      organization_id: ctx.organization_id,
+      event_type_id: tipo.id,
+      aviso,
+    });
   }
 
   // O FIM nasce da duração ESCOLHIDA quando ela veio, e do molde quando não.
@@ -796,7 +849,9 @@ async function executarCriacaoDeAgendamento(
   const responsaveis = await responsaveisConferidos(supabase, ctx, input.responsible_user_ids, donoId);
   const registro = {
     event_type_id: tipo.id,
-    title: input.title ?? tipo.name,
+    // O título e a descrição saem de `textosDoEvento` (lib/agenda/modelo-do-evento.ts): a pessoa que
+    // digitou vence; senão o MODO do tipo; senão o padrão do sistema.
+    title: textos.titulo,
     starts_at: inicio.toISOString(),
     ends_at: fim.toISOString(),
     // O fuso do compromisso é campo de primeira classe: é o da JORNADA, onde
@@ -812,7 +867,9 @@ async function executarCriacaoDeAgendamento(
       input.location_details !== undefined
         ? input.location_details.trim() || null
         : tipo.location_details,
-    description: input.description !== undefined ? input.description.trim() || null : null,
+    // (`agenda-local-e-observacao-na-marcacao.test.ts` cerca a observação por leitura do arquivo:
+    // a que entra no pedido e a que sai para a linha.)
+    description: textos.descricao,
     notes: input.notes ?? null,
     // `|| null` e não `?? null`: a rota deixa passar `""` (o campo limpo na
     // tela), e string vazia gravada seria um convidado sem e-mail — que faz o
@@ -1669,6 +1726,13 @@ async function exigeHorarioLivre(
       conferencia = { resultado: "nao_conferido", motivo: "erro" };
     }
     if (conferencia.resultado === "ocupado") {
+      // O rastro de por que a marcação foi recusada. Só identificadores e a janela.
+      logger.info("[agenda] conferência no Google: horário ocupado; a marcação foi recusada", {
+        organization_id: ctx.organization_id,
+        owner_user_id: args.donoId,
+        inicio: args.inicio.toISOString(),
+        fim: args.fim.toISOString(),
+      });
       throw new ApiError(422, "agenda_horario_indisponivel", undefined, ctx.requestId, MENSAGEM_DE_HORARIO_OCUPADO);
     }
     if (conferencia.resultado === "nao_conferido") {
@@ -1753,6 +1817,16 @@ async function exigeSemSobreposicao(
  * marcou/falou" passam a excluir automação). Fica para issue própria, com o
  * mesmo argumento escrito no mapeamento de `messages.sent_via`.
  */
+/**
+ * `Actor` → o "Marcado por:" da descrição montada pelo sistema. Parte de `autorParaCriacao` de
+ * propósito: a coluna `created_by_kind` e esta frase descrevem o MESMO fato (issue #866).
+ */
+function quemMarcou(actor: Actor): QuemMarcou {
+  const autor = autorParaCriacao(actor);
+  if (autor === "user") return "equipe";
+  return autor === "system" ? "sistema" : "ia";
+}
+
 function autorParaCriacao(actor: Actor): string {
   if (actor.type === "user") return "user";
   if (actor.type === "api_token" || actor.type === "module") return "system";

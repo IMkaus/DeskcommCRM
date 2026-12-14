@@ -25344,6 +25344,53 @@ export const DICIONARIO: Traducoes = {
   "O WhatsApp restringiu este número para contatos novos: pedir um novo código de pareamento não desfaz a restrição e pode desconectar o aparelho. Aguarde o prazo terminar.": {
     es: "WhatsApp restringió este número para contactos nuevos: pedir un nuevo código de emparejamiento no elimina la restricción y puede desconectar el dispositivo. Espera a que termine el plazo.",
   },
+
+  // ─── Fork Scalium: título e descrição do evento por tipo ───
+  "O título do evento cabe em 200 caracteres.": { es: "El título del evento puede tener hasta 200 caracteres." },
+  "A descrição do evento cabe em 2000 caracteres.": { es: "La descripción del evento puede tener hasta 2000 caracteres." },
+  "Escreva o modelo da descrição ou escolha outro modo.": { es: "Escribe el modelo de la descripción o elige otro modo." },
+  "Escreva o texto do título ou escolha outro modo.": { es: "Escribe el texto del título o elige otro modo." },
+  "O título do evento cabe em uma linha só.": { es: "El título del evento debe caber en una sola línea." },
+  "O modelo tem um caractere que não pode ser usado.": { es: "El modelo tiene un carácter que no se puede usar." },
+  "Variável desconhecida no modelo:": { es: "Variable desconocida en el modelo:" },
+  "As disponíveis são": { es: "Las disponibles son" },
+  "O modelo tem chaves soltas. Use as variáveis": { es: "El modelo tiene llaves sueltas. Usa las variables" },
+  ", cada uma entre {{ e }}.": { es: ", cada una entre {{ y }}." },
+  "Essa variável não cabe: o título do evento aceita até 200 caracteres.": {
+    es: "Esa variable no cabe: el título del evento acepta hasta 200 caracteres.",
+  },
+  "Essa variável não cabe: o modelo da descrição aceita até 2000 caracteres.": {
+    es: "Esa variable no cabe: el modelo de la descripción acepta hasta 2000 caracteres.",
+  },
+
+  // ─── Título e descrição do evento, por tipo de compromisso (Configurações › Agenda) ───
+  // `{{telefone}}` fica DENTRO da frase: `traduzir` é uma busca literal e não interpola chaves.
+  "Título e descrição do evento": { es: "Título y descripción del evento" },
+  "Título do evento": { es: "Título del evento" },
+  "O telefone só aparece se você colocar {{telefone}} no modelo. O título vai para o Google Agenda.": {
+    es: "El teléfono solo aparece si pones {{telefone}} en la plantilla. El título va a Google Calendar.",
+  },
+  "Inserir:": { es: "Insertar:" },
+  "Descrição do evento": { es: "Descripción del evento" },
+  "Meu modelo": { es: "Mi plantilla" },
+  "A IA resume o pedido": { es: "La IA resume el pedido" },
+  "O que a IA escrever vai para o Google Agenda.": { es: "Lo que escriba la IA va a Google Calendar." },
+  "Modelo da descrição": { es: "Plantilla de la descripción" },
+  "Exemplo, com um cliente fictício:": { es: "Ejemplo, con un cliente ficticio:" },
+  // ─── Modo do título do evento (migration 0661) ───
+  "Meu texto (fixo ou com variáveis)": { es: "Mi texto (fijo o con variables)" },
+  "A IA escolhe": { es: "La IA elige" },
+  "O título de sempre: Serviço - Cliente.": { es: "El título de siempre: Servicio - Cliente." },
+  "Texto do título": { es: "Texto del título" },
+  "Sem variáveis, o título é o mesmo em todos os compromissos.": {
+    es: "Sin variables, el título es el mismo en todos los compromisos.",
+  },
+  "A IA escreve o título ao marcar: o serviço e quem vai ser atendido. Se ela não escrever, vale o padrão do sistema.": {
+    es: "La IA escribe el título al agendar: el servicio y quién será atendido. Si no lo escribe, vale el predeterminado del sistema.",
+  },
+  "A IA escreve aqui um resumo do que o cliente pediu. Se ela não escrever, vale o padrão do sistema.": {
+    es: "La IA escribe aquí un resumen de lo que pidió el cliente. Si no lo escribe, vale el texto predeterminado del sistema.",
+  },
 };
 
 /**

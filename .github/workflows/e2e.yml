@@ -1413,6 +1413,7 @@ jobs:
         agencias-organizacoes.spec.ts
         extensoes-da-instalacao.spec.ts
         admin-credencial-google.spec.ts
+        agenda-modelo-do-evento.spec.ts
         atalhos-externos-no-menu.spec.ts
         admin-gestao-de-tenants.spec.ts
         agenda-primeira-pintura-no-fuso.spec.ts

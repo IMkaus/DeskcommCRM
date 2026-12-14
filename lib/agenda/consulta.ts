@@ -1,6 +1,12 @@
 import { googleRpc } from "./google/sync-store";
 import { consultarServico, lerServico, type DisponibilidadeDoServico } from "./servicos/consulta";
 import { lerCorposDoLembrete, lerDegrausSemLink } from "./lembretes";
+import {
+  MODOS_DA_DESCRICAO_DO_EVENTO,
+  lerModoDoTitulo,
+  type ModoDaDescricaoDoEvento,
+  type ModoDoTituloDoEvento,
+} from "@/lib/agenda/modelo-do-evento";
 import { RECUSA_DE_TIPO_EXTERNO } from "./autoridade";
 import { agendaAuthority, AMIGO_CONTEXT_REQUIRED, providerContext } from "@/lib/amigo/agenda";
 /**
@@ -1286,6 +1292,14 @@ export async function idDoTipoPorSlug(
  * `tipo_desativado`. Por isso o default é SÓ ATIVOS — quem quer o outro pede.
  */
 export interface TipoDeAtendimento {
+  /** Como o título do evento nasce neste tipo (migration 9719 do fork). */
+  tituloModo: ModoDoTituloDoEvento;
+  /** Texto do modelo do título, usado quando `tituloModo === "modelo"`. */
+  tituloModelo: string | null;
+  /** Como a descrição do evento nasce neste tipo. */
+  descricaoModo: ModoDaDescricaoDoEvento;
+  /** Modelo da descrição, usado quando `descricaoModo === "modelo"`. */
+  descricaoModelo: string | null;
   /** Tipo que veio de um sistema externo (9392): marca-se lá, não aqui. */
   external_provider?: string | null;
   external_id?: string | null;
@@ -1378,7 +1392,7 @@ export type ResultadoDosTipos =
  * formulário reabrir sem o valor gravado e, ao salvar, apagá-lo.
  */
 export const COLUNAS_DO_TIPO_DE_AGENDAMENTO =
-  "id, name, slug, description, category, duration_minutes, location_kind, location_details, requires_confirmation, is_active, default_owner_user_id, buffer_before_minutes, buffer_after_minutes, minimum_notice_minutes, booking_window_days, reminder_channel_session_id, reminder_meta_template_id, reminder_enabled, levar_dados_do_negocio, reminder_minutes_before, reminder_extra_offsets_minutes, reminder_body, reminder_bodies, meeting_delivery_body, meeting_rescheduled_body, reminder_sem_link_offsets_minutes, default_price_cents, service_enabled, booking_mode, service_capacity, service_revision, service_publication_mode, external_provider, external_id, external_connection_id";
+  "id, name, slug, description, category, duration_minutes, location_kind, location_details, requires_confirmation, is_active, default_owner_user_id, buffer_before_minutes, buffer_after_minutes, minimum_notice_minutes, booking_window_days, reminder_channel_session_id, reminder_meta_template_id, reminder_enabled, levar_dados_do_negocio, reminder_minutes_before, reminder_extra_offsets_minutes, reminder_body, reminder_bodies, meeting_delivery_body, meeting_rescheduled_body, reminder_sem_link_offsets_minutes, default_price_cents, service_enabled, booking_mode, service_capacity, service_revision, service_publication_mode, external_provider, external_id, external_connection_id, event_title_mode, event_title_template, event_description_mode, event_description_template";
 
 /**
  * Os tipos de atendimento da organização.
@@ -1509,6 +1523,10 @@ export async function listaTiposDeAtendimento(
         t.default_price_cents === null || t.default_price_cents === undefined
           ? null
           : Number(t.default_price_cents),
+      tituloModo: lerModoDoTitulo(t.event_title_mode),
+      tituloModelo: t.event_title_template == null ? null : String(t.event_title_template),
+      descricaoModo: lerModoDaDescricao(t.event_description_mode),
+      descricaoModelo: t.event_description_template == null ? null : String(t.event_description_template),
       // #5291: quem atende este tipo, para a rota e o MCP. A visão Quadro NÃO lê
       // daqui: recebe a mesma lista pelo page.tsx, que lê a tabela direto.
       professionals: (profissionaisPorTipo.get(String(t.id)) ?? []).map((p) => p.id),
@@ -1516,4 +1534,12 @@ export async function listaTiposDeAtendimento(
         revision: Number(t.service_revision), publication_mode: String(t.service_publication_mode) } } : {}),
     })),
   };
+}
+
+/**
+ * Valor fora do vocabulário (impossível pelo CHECK da migration) cai em `padrao`, e nunca lança. O
+ * vocabulário é o de `MODOS_DA_DESCRICAO_DO_EVENTO`, o mesmo que o banco e a rota usam.
+ */
+function lerModoDaDescricao(v: unknown): ModoDaDescricaoDoEvento {
+  return (MODOS_DA_DESCRICAO_DO_EVENTO as readonly unknown[]).includes(v) ? (v as ModoDaDescricaoDoEvento) : "padrao";
 }

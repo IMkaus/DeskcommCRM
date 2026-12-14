@@ -135,7 +135,9 @@ export const crmListEventTypes: McpToolDefinition<typeof tiposShape> = {
     "Lista vazia significa que ninguém cadastrou o que a organização atende: não invente atendimento, " +
     "avise que alguém da equipe confirma. " +
     "`precisa_confirmacao: true` muda o que você diz depois de marcar — o horário fica reservado " +
-    "AGUARDANDO a pessoa confirmar, não confirmado.",
+    "AGUARDANDO a pessoa confirmar, não confirmado. " +
+    "`a_ia_resume_o_pedido: true` — ao marcar esse tipo, escreva no campo `description` um resumo curto do que o cliente pediu. " +
+    "`a_ia_escolhe_o_titulo: true` — ao marcar esse tipo, escreva no campo `title` o título do evento no calendário.",
   inputSchema: tiposShape,
   category: "read",
   requiresRole: "agent",
@@ -166,6 +168,10 @@ export const crmListEventTypes: McpToolDefinition<typeof tiposShape> = {
         // preço — grátis — que ninguém cadastrou.
         preco_padrao_cents: t.precoPadraoCents ?? null,
         precisa_confirmacao: t.precisaConfirmacao,
+        // Só nos tipos que o dono configurou: o `description`/`title` da IA vira o do evento.
+        // Nos outros o handler os ignora.
+        a_ia_resume_o_pedido: t.descricaoModo === "ia",
+        a_ia_escolhe_o_titulo: t.tituloModo === "ia",
         ...(t.external_provider
           ? { external_provider: t.external_provider, external_id: t.external_id, external_connection_id: t.external_connection_id }
           : {}),
@@ -853,6 +859,24 @@ function compromissoComHorarioLocal(r: Record<string, unknown>): Record<string, 
   };
 }
 
+/**
+ * O texto dos campos `description` e `title` das DUAS ferramentas que marcam. Um texto só: duas
+ * cópias divergiriam. "SEMPRE" de propósito: a IA marca pela ferramenta conjunta sem listar os tipos
+ * antes, e o handler ignora o texto nos tipos que não estão configurados para isso.
+ */
+const DESCRICAO_DO_CAMPO_DESCRICAO =
+  "observação visível no calendário (descrição do compromisso). Escreva SEMPRE um RESUMO curto do que o cliente pediu, " +
+  "sem nome nem telefone do cliente, ex.: 'degradê, primeira vez'. O sistema só usa o seu texto quando o tipo " +
+  "está configurado para a IA resumir (`a_ia_resume_o_pedido` em `crm_list_event_types`); nos outros tipos é " +
+  "ignorado, e escrever não custa nada.";
+
+const DESCRICAO_DO_CAMPO_TITULO =
+  "título do evento no calendário da equipe. Escreva SEMPRE um título curto: o serviço e QUEM vai ser atendido, " +
+  "ex.: 'Corte - Rian (filho do Kayque)'. Se o atendimento é para outra pessoa que não quem está falando " +
+  "(filho, esposa, amigo), use o nome dela. Sem telefone. O sistema só usa o seu título quando o tipo está " +
+  "configurado como 'a IA escolhe o título' (`a_ia_escolhe_o_titulo` em `crm_list_event_types`); nos outros " +
+  "tipos é ignorado.";
+
 const marcarShape = {
   event_type_slug: z.string().min(1).describe("o identificador legível do tipo de atendimento"),
   starts_at: z.string().datetime({ offset: true }).describe("o instante exato do início, vindo de `crm_find_free_slots`"),
@@ -861,17 +885,13 @@ const marcarShape = {
   participant_name: z.string().trim().min(1).max(120).optional().describe("Nome da pessoa atendida, quando é diferente do contato responsável. Não invente."),
   participants: z.array(z.string().trim().min(1).max(120)).min(1).max(20).optional().describe("Pessoas expressamente solicitadas para o mesmo serviço e horário. Reserva o grupo inteiro ou recusa sem criar parte dele."),
   expected_service_revision: z.number().int().positive().optional().describe("Revisão que voltou da consulta de serviço."),
-  title: z.string().min(1).max(200).optional(),
+  title: z.string().min(1).max(200).optional().describe(DESCRICAO_DO_CAMPO_TITULO),
   notes: z
     .string()
     .max(2000)
     .optional()
     .describe("anotação INTERNA da equipe. Não aparece no calendário do cliente."),
-  description: z
-    .string()
-    .max(2000)
-    .optional()
-    .describe("observação visível no calendário (descrição do compromisso)"),
+  description: z.string().max(2000).optional().describe(DESCRICAO_DO_CAMPO_DESCRICAO),
   location_details: z
     .string()
     .max(300)
@@ -1069,6 +1089,7 @@ async function marcarHorario(
     contactId: string;
     ownerUserId?: string;
     title?: string;
+    description?: string;
     notes?: string;
     guestEmail?: string;
     participants?: string[];
@@ -1084,6 +1105,7 @@ async function marcarHorario(
       contact_id: args.contactId,
       ...(args.ownerUserId !== undefined ? { owner_user_id: args.ownerUserId } : {}),
       ...(args.title !== undefined ? { title: args.title } : {}),
+      ...(args.description !== undefined ? { description: args.description } : {}),
       ...(args.notes !== undefined ? { notes: args.notes } : {}),
       ...(args.guestEmail !== undefined ? { guest_email: args.guestEmail } : {}),
       ...(args.participants !== undefined ? { participants: args.participants } : {}),
@@ -1115,7 +1137,10 @@ const consultarEMarcarShape = {
     ),
   contact_id: z.string().uuid().describe("quem vai ser atendido"),
   owner_user_id: z.string().uuid().optional(),
-  title: z.string().min(1).max(200).optional(),
+  title: z.string().min(1).max(200).optional().describe(DESCRICAO_DO_CAMPO_TITULO),
+  // Sem `description` aqui o modo "A IA resume o pedido" não funcionaria no caminho preferido da IA:
+  // o zod descarta chave desconhecida.
+  description: z.string().max(2000).optional().describe(DESCRICAO_DO_CAMPO_DESCRICAO),
   notes: z.string().max(2000).optional(),
   guest_email: z
     .string()
@@ -1244,6 +1269,7 @@ export const crmFindAndBookAppointment: McpToolDefinition<typeof consultarEMarca
       ...(input.participant_name !== undefined ? { participantName: input.participant_name } : {}),
       ...(consulta.servico ? { serviceRevision: consulta.servico.revision } : {}),
       ...(input.title !== undefined ? { title: input.title } : {}),
+      ...(input.description !== undefined ? { description: input.description } : {}),
       ...(input.notes !== undefined ? { notes: input.notes } : {}),
       ...(input.guest_email !== undefined ? { guestEmail: input.guest_email } : {}),
       ...(input.space_id !== undefined ? { spaceId: input.space_id } : {}),

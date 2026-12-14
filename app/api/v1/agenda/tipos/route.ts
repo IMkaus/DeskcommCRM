@@ -65,6 +65,7 @@ import {
   alterarSchema,
   alterarTipoDeAgendamento,
   camposDoTipo,
+  recusaDosModosDoEvento,
   desativarSchema,
   desativarTipoDeAgendamento,
   recusaDoCanalDoLembrete,
@@ -154,6 +155,10 @@ export async function GET(req: NextRequest): Promise<Response> {
       meeting_rescheduled_body: t.remarcacaoDoMeetMensagem ?? null,
       reminder_sem_link_offsets_minutes: t.lembreteDegrausSemLink,
       default_price_cents: t.precoPadraoCents,
+      event_title_mode: t.tituloModo,
+      event_title_template: t.tituloModelo,
+      event_description_mode: t.descricaoModo,
+      event_description_template: t.descricaoModelo,
       // #5291: quem está habilitado no tipo, para clientes da API. A visão Quadro
       // NÃO lê daqui: recebe a mesma lista pelo page.tsx, que lê a tabela direto.
       professionals: t.professionals,
@@ -191,6 +196,9 @@ export async function POST(req: NextRequest): Promise<Response> {
       requestId,
     });
   }
+
+  const recusaDoModo = recusaDosModosDoEvento(lido.data);
+  if (recusaDoModo) return fail("validation_failed", t(recusaDoModo), 422, { requestId });
 
   const admin = createAdminClient();
   const recusaDoCanal = await recusaDoCanalDoLembrete(admin, authz.organizationId, lido.data, t);

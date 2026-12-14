@@ -143,6 +143,8 @@ import { tagDeIdioma } from "@/lib/i18n/datas";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { IDIOMA_PADRAO, normalizarIdioma, type Idioma } from "@/lib/i18n/idiomas";
 import { nomeDoContato } from "@/lib/contacts/rotulo-do-contato";
+import { tituloEhDoDono } from "@/lib/agenda/modelo-do-evento";
+import { nomeDoClienteParaOTitulo, tituloSemOCliente } from "@/lib/agenda/titulo-do-compromisso";
 import { logger } from "@/lib/logger";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { AUTORIDADE_LOCAL } from "@/lib/agenda/autoridade";
@@ -198,6 +200,9 @@ interface TipoDoCompromisso {
   /** #5154: degraus (minutos) cujo lembrete sai SEM a linha do link. Vazio = todos levam. */
   reminder_sem_link_offsets_minutes: number[] | null;
   location_details: string | null;
+  /** Modelo do título do evento (migration 9719 do fork). null = o título é o do sistema (`Serviço - Cliente`). */
+  event_title_mode?: string | null;
+  event_title_template?: string | null;
 }
 
 interface CompromissoAVencer {
@@ -644,7 +649,7 @@ async function handle(req: NextRequest): Promise<Response> {
     .from("calendar_appointments")
     .select(
       "id, organization_id, contact_id, conversation_id, title, starts_at, created_at, starts_at_marked_at, location_details, location_kind, service_space_id, meeting_state, meeting_url, reminder_sent_offsets_minutes, reminder_sent_at, authority, external_connection_id, " +
-        "calendar_event_types!inner(name, reminder_channel_session_id, reminder_meta_template_id, reminder_enabled, reminder_minutes_before, reminder_extra_offsets_minutes, reminder_template_name, reminder_body, reminder_bodies, reminder_sem_link_offsets_minutes, location_details), calendar_resources!calendar_appointments_service_space_fk(name), organizations:organization_id!inner(status)",
+        "calendar_event_types!inner(name, reminder_channel_session_id, reminder_meta_template_id, reminder_enabled, reminder_minutes_before, reminder_extra_offsets_minutes, reminder_template_name, reminder_body, reminder_bodies, reminder_sem_link_offsets_minutes, location_details, event_title_mode, event_title_template), calendar_resources!calendar_appointments_service_space_fk(name), organizations:organization_id!inner(status)",
     )
     .eq("status", "confirmed"),
     // Compromisso de um sistema externo (9392) só recebe lembrete quando o
@@ -789,7 +794,7 @@ async function handle(req: NextRequest): Promise<Response> {
 
     const { data: contato } = await admin
       .from("contacts")
-      .select("id, name, display_name, phone_number, is_blocked")
+      .select("id, name, display_name, phone_number, is_blocked, is_anonymized")
       .eq("id", linha.contact_id)
       .eq("organization_id", org)
       .maybeSingle();
@@ -828,7 +833,12 @@ async function handle(req: NextRequest): Promise<Response> {
     const organizacao = await organizacaoDe(org);
     const dadosDoLembrete = {
       nomeDoContato: nomeDoContato(contato),
-      titulo: linha.title,
+      // O título do compromisso é `Serviço - Cliente`, e esta mensagem JÁ cumprimenta o cliente pelo
+      // nome. No modo padrão, o sufixo ` - Cliente` do sistema sai. Tipo com título PRÓPRIO (modelo do
+      // dono ou texto da IA) não tem sufixo conhecido: o lembrete fala do SERVIÇO, o nome do tipo.
+      titulo: tituloEhDoDono(tipo.event_title_mode ?? null, tipo.event_title_template ?? null)
+        ? tipo.name
+        : tituloSemOCliente(linha.title, nomeDoClienteParaOTitulo(contato)),
       quando: new Date(linha.starts_at),
       timezone: organizacao?.timezone ?? "America/Sao_Paulo",
       local: linha.location_details ?? tipo.location_details ?? null,

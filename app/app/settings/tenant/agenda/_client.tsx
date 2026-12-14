@@ -3,6 +3,8 @@ import { TituloDaAgenda } from "@/components/agenda/TituloDaAgenda";
 import { AgendasConectadas } from "@/components/agenda/AgendasConectadas";
 import { AgendasDoOutlook } from "@/components/agenda/AgendasDoOutlook";
 import { PrazosDePresenca } from "@/components/agenda/PrazosDePresenca";
+import { ModeloDoEvento } from "@/components/agenda/ModeloDoEvento";
+import type { ModoDaDescricaoDoEvento, ModoDoTituloDoEvento } from "@/lib/agenda/modelo-do-evento";
 import { AgendaDosColegas } from "@/components/agenda/AgendaDosColegas";
 import type { RegraDosColegasNaAgenda } from "@/lib/agenda/colegas-na-agenda";
 import { MeetComAcessoAberto } from "@/components/agenda/MeetComAcessoAberto";
@@ -65,6 +67,11 @@ export interface TipoRow {
   /** #5154: degraus (minutos) cujo aviso sai sem a linha do link. Vazio = todos levam. */
   reminder_sem_link_offsets_minutes?: number[] | null;
   default_price_cents: number | null;
+  /** Título e descrição do evento por tipo (fork, migration 9719). */
+  event_title_mode?: string;
+  event_title_template?: string | null;
+  event_description_mode?: string;
+  event_description_template?: string | null;
 }
 
 /**
@@ -918,6 +925,18 @@ export function TiposDeAgendamentoClient({
                         meeting_rescheduled_body:
                           String(dados.get("meeting_rescheduled_body") ?? "").trim() || null,
                         levar_dados_do_negocio: dados.get("levar_dados_do_negocio") === "on",
+                        // Vazio é uma ESCOLHA (voltar ao padrão): vira `null`. O texto só vale no modo
+                        // `modelo`; nos outros o campo nem está na tela.
+                        event_title_mode: String(dados.get("event_title_mode") ?? "padrao"),
+                        event_title_template:
+                          String(dados.get("event_title_mode") ?? "padrao") === "modelo"
+                            ? String(dados.get("event_title_template") ?? "").trim() || null
+                            : null,
+                        event_description_mode: String(dados.get("event_description_mode") ?? "padrao"),
+                        event_description_template:
+                          String(dados.get("event_description_mode") ?? "padrao") === "modelo"
+                            ? String(dados.get("event_description_template") ?? "").trim() || null
+                            : null,
                         // O campo desabilitado também não aparece, e omitir é o
                         // certo: desligar o aviso não pode apagar a lista que
                         // alguém escolheu (ver `LembreteDoCompromisso`).
@@ -1013,6 +1032,14 @@ export function TiposDeAgendamentoClient({
                     </span>
                   </label>
                 </div>
+                <ModeloDoEvento
+                  tipoId={tipo.id}
+                  nomeDoTipo={tipo.name}
+                  tituloModo={(tipo.event_title_mode ?? "padrao") as ModoDoTituloDoEvento}
+                  tituloModelo={tipo.event_title_template ?? null}
+                  descricaoModo={(tipo.event_description_mode ?? "padrao") as ModoDaDescricaoDoEvento}
+                  descricaoModelo={tipo.event_description_template ?? null}
+                />
                 {/* Doc 272 = B: desligado de fábrica. No Google todo convidado lê
                     a descrição — inclusive o cliente com e-mail na ficha. */}
                 <label className="flex items-start gap-2 border-t border-border pt-3 text-xs text-text-muted">

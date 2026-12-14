@@ -56,6 +56,13 @@ import { z } from "zod";
 import type { Actor } from "@/lib/api/handlers/types";
 import { audit } from "@/lib/audit";
 import { TETO_DE_LEMBRETES_EXTRAS } from "@/lib/agenda/lembretes";
+import {
+  LIMITE_DO_MODELO_DA_DESCRICAO,
+  LIMITE_DO_MODELO_DO_TITULO,
+  MODOS_DA_DESCRICAO_DO_EVENTO,
+  MODOS_DO_TITULO_DO_EVENTO,
+  validaModelo,
+} from "@/lib/agenda/modelo-do-evento";
 import { variaveisQueOLembretePreenche } from "@/lib/agenda/lembrete-por-modelo";
 import { transportaMensagem } from "@/lib/channels/capabilities";
 
@@ -193,7 +200,56 @@ export const camposDoTipo = {
     // sem deduplicar. Some aqui, uma vez, em vez de virar guarda em cada leitor.
     .transform((v) => [...new Set(v)].sort((a, b) => b - a))
     .optional(),
+  /**
+   * O MODELO DO TÍTULO DO EVENTO (fork, migration 9719). Nulo/vazio = título do sistema. Em branco vira
+   * `null` para o PATCH poder VOLTAR ao padrão. Variável desconhecida ou chave solta é recusada antes
+   * do banco: viraria um título quebrado no Google, em silêncio.
+   */
+  event_title_template: z
+    .string()
+    .max(LIMITE_DO_MODELO_DO_TITULO, { message: "O título do evento cabe em 200 caracteres." })
+    .nullish()
+    .transform((v) => (v == null ? v : v.trim() === "" ? null : v.trim()))
+    .superRefine((v, ctx) => {
+      if (v == null) return;
+      const r = validaModelo(v, { linhaUnica: true });
+      if (!r.ok) ctx.addIssue({ code: "custom", message: r.mensagem });
+    }),
+  /** Como o título nasce: `padrao` (Serviço - Cliente), `modelo` (o texto acima) ou `ia`. */
+  event_title_mode: z.enum(MODOS_DO_TITULO_DO_EVENTO).optional(),
+  /** Como a descrição nasce: `padrao`, `modelo` ou `ia`. */
+  event_description_mode: z.enum(MODOS_DA_DESCRICAO_DO_EVENTO).optional(),
+  event_description_template: z
+    .string()
+    .max(LIMITE_DO_MODELO_DA_DESCRICAO, { message: "A descrição do evento cabe em 2000 caracteres." })
+    .nullish()
+    .transform((v) => (v == null ? v : v.trim() === "" ? null : v.trim()))
+    .superRefine((v, ctx) => {
+      if (v == null) return;
+      const r = validaModelo(v);
+      if (!r.ok) ctx.addIssue({ code: "custom", message: r.mensagem });
+    }),
 };
+
+/**
+ * Modo `modelo` sem texto escreveria título ou descrição vazios: recusa no mesmo pedido. Manual de
+ * propósito: um `ZodEffects` no objeto quebraria o `.partial()` do PATCH. Vale para o CORPO do pedido
+ * (a tela manda modo e texto juntos).
+ */
+export function recusaDosModosDoEvento(d: {
+  event_title_mode?: string;
+  event_title_template?: string | null;
+  event_description_mode?: string;
+  event_description_template?: string | null;
+}): string | null {
+  if (d.event_title_mode === "modelo" && !d.event_title_template) {
+    return "Escreva o texto do título ou escolha outro modo.";
+  }
+  if (d.event_description_mode === "modelo" && !d.event_description_template) {
+    return "Escreva o modelo da descrição ou escolha outro modo.";
+  }
+  return null;
+}
 
 // `.partial()` em vez de repetir os doze campos como opcionais: repetir criaria
 // duas listas para manter em sincronia, e a segunda envelhece calada.
@@ -435,6 +491,8 @@ export async function alterarTipoDeAgendamento(
     };
   }
 
+  const recusaDoModo = recusaDosModosDoEvento(entrada);
+  if (recusaDoModo) return { ok: false, code: "validation_failed", status: 422, message: t(recusaDoModo) };
   const recusaDoCanal = await recusaDoCanalDoLembrete(admin, organizationId, entrada, t);
   if (recusaDoCanal) return recusaDoCanal;
   const recusaDoModelo = await recusaDoModeloDoLembrete(admin, organizationId, entrada, t);
