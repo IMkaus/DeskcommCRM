@@ -247,8 +247,8 @@ export async function POST(req: NextRequest): Promise<Response> {
     });
   }
 
-  const recusaDoModo = recusaDosModosDoEvento(lido.data);
-  if (recusaDoModo) return fail("validation_failed", t(recusaDoModo), 422, { requestId });
+  const recusaDoModo = recusaDosModosDoEvento(lido.data, t);
+  if (recusaDoModo) return fail("validation_failed", recusaDoModo, 422, { requestId });
 
   const { prestadores_ids, service_draft, ...fields } = lido.data;
   const conjunto = conjuntoDoTipo({

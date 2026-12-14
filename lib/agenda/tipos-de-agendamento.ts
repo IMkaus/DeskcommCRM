@@ -236,17 +236,23 @@ export const camposDoTipo = {
  * propósito: um `ZodEffects` no objeto quebraria o `.partial()` do PATCH. Vale para o CORPO do pedido
  * (a tela manda modo e texto juntos).
  */
-export function recusaDosModosDoEvento(d: {
-  event_title_mode?: string;
-  event_title_template?: string | null;
-  event_description_mode?: string;
-  event_description_template?: string | null;
-}): string | null {
+export function recusaDosModosDoEvento(
+  d: {
+    event_title_mode?: string;
+    event_title_template?: string | null;
+    event_description_mode?: string;
+    event_description_template?: string | null;
+  },
+  // Recebe o `t` e traduz o LITERAL de cada ramo: devolver a frase para quem
+  // chama fazer `t(variavel)` deixaria o espanhol sem tradução (cerca em
+  // `tests/unit/i18n-espanhol-cobre-a-tela.test.ts`).
+  t: (texto: string) => string,
+): string | null {
   if (d.event_title_mode === "modelo" && !d.event_title_template) {
-    return "Escreva o texto do título ou escolha outro modo.";
+    return t("Escreva o texto do título ou escolha outro modo.");
   }
   if (d.event_description_mode === "modelo" && !d.event_description_template) {
-    return "Escreva o modelo da descrição ou escolha outro modo.";
+    return t("Escreva o modelo da descrição ou escolha outro modo.");
   }
   return null;
 }
@@ -491,8 +497,8 @@ export async function alterarTipoDeAgendamento(
     };
   }
 
-  const recusaDoModo = recusaDosModosDoEvento(entrada);
-  if (recusaDoModo) return { ok: false, code: "validation_failed", status: 422, message: t(recusaDoModo) };
+  const recusaDoModo = recusaDosModosDoEvento(entrada, t);
+  if (recusaDoModo) return { ok: false, code: "validation_failed", status: 422, message: recusaDoModo };
   const recusaDoCanal = await recusaDoCanalDoLembrete(admin, organizationId, entrada, t);
   if (recusaDoCanal) return recusaDoCanal;
   const recusaDoModelo = await recusaDoModeloDoLembrete(admin, organizationId, entrada, t);
