@@ -25,7 +25,10 @@
         "uma resposta real de pricing_analytics (formato e moeda de cost) e um payload real de status com pricing anotados"
       ],
       "passes": false,
-      "evidence": null
+      "evidence": null,
+      "notes": [
+        "14/12: o dono decidiu conectar pelo botão do Facebook (D9), não por token; ver §10.1 da spec"
+      ]
     },
     {
       "id": "F0.3",
@@ -231,12 +234,27 @@
     {
       "id": "F3.2c",
       "phase": 3,
-      "title": "Rodada no oficial: type template, freio do portfólio e lote (lote condicionado à P3)",
+      "title": "Rodada no oficial: type template e freio do portfólio",
       "acceptance": [
-        "rodada manda type:'template' com template_values congelados no meta_cloud, sem renderizar",
-        "freio: usadosEm24h >= limiteDoPortfolio para o lote e mantém o destinatário na fila sem pausar; tier desconhecido = 250 (testes)",
-        "se a P3 for aprovada: lote de até 20 por número por tique, teto de 30s por tique, decidePacing a cada envio (testes); se não, 1 por tique como hoje",
+        "rodada (e o laço do F3.2e) manda type:'template' com template_values congelados no meta_cloud, sem renderizar",
+        "freio: usadosEm24h >= limiteDoPortfolio para o envio daquele número e mantém o destinatário na fila sem pausar; tier desconhecido = 250 (testes)",
+        "cron campaign-worker não envia por número meta_cloud (o laço é o único remetente) (teste)",
         "WAHA inalterado (testes existentes verdes)"
+      ],
+      "passes": false,
+      "evidence": null
+    },
+    {
+      "id": "F3.2e",
+      "phase": 3,
+      "title": "Laço de envio do oficial no worker: velocidade por campanha até 600/min (D7)",
+      "acceptance": [
+        "campaigns.ritmo_por_minuto (null no WAHA; padrão 20 no oficial; check 1..600) em migration + apêndice do baseline + MANIFEST; install e update do baseline em pg15",
+        "laço envio-oficial em workers/agent-worker: balde de fichas por número a cada 1 s, claim com for update skip locked, até 10 envios em paralelo por número, para o número em 132015/132016/131048",
+        "prova de vazão contra o receptor local com 100 ms por envio: 6.000 destinatários a 600/min terminam em ≤ 11 min, zero envio em dobro (contagem por campaign_recipient_id), freio respeitado",
+        "dois workers rodando ao mesmo tempo não duplicam envio (teste)",
+        "mudar a velocidade com a campanha rodando vale no próximo envio e grava campaign.updated no audit",
+        "pnpm typecheck, lint, test:unit (exit 0) e test:db"
       ],
       "passes": false,
       "evidence": null
@@ -272,9 +290,22 @@
       "title": "Assistente de campanha com modelo (UX)",
       "acceptance": [
         "passo Mensagem: escolher modelo aprovado, mapear variáveis, prévia com 3 contatos reais",
-        "confirmação com número de mensagens, categoria do modelo, 'a Meta cobra direto no cartão', link da tabela, limite do portfólio e tempo estimado; nenhum valor em dinheiro",
+        "confirmação com número de mensagens, categoria do modelo, 'a Meta cobra direto no cartão', link da tabela, limite do portfólio, velocidade (20/60/300/600 por minuto, 20 marcado) e tempo estimado (F3.4b); nenhum valor em dinheiro",
         "aviso de qualidade YELLOW/NA na confirmação",
         "spec Playwright + ui-reviewer A/B/C"
+      ],
+      "passes": false,
+      "evidence": null
+    },
+    {
+      "id": "F3.4b",
+      "phase": 3,
+      "title": "Tempo estimado de término na confirmação e na campanha rodando (D8, WAHA e oficial)",
+      "acceptance": [
+        "estimarTermino em lib/campanhas/estimativa.ts com testes: ritmo fixo, ritmo medido (≥20 envios em 10 min), travessia de noite pela janela, limite de 24h, WAHA com intervalo aleatório, lista vazia",
+        "confirmação mostra 'Leva cerca de X (termina por volta de HH:MM)' ou, acima de um dia, os dias e o limite diário",
+        "campanha rodando mostra 'Faltam N de M · termina por volta de HH:MM' e os estados 'Aguardando o limite diário da Meta — volta às HH:MM' e 'Pausada pela janela de horário — volta às HH:MM'",
+        "provado pela tela com Playwright em banco fresco, com screenshot em .superpowers/evidence/"
       ],
       "passes": false,
       "evidence": null

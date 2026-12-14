@@ -19,8 +19,11 @@
 | D4 | **O cliente nunca vê dinheiro da Meta.** Só o super-admin vê reais: tabela de preço por categoria e país, moeda da conta, PTAX diária com margem de 6% só para conta não BRL, conferência diária com o `pricing_analytics` (diferença acima de 10% vira aviso com sugestão, aplicada pelo admin). | O cliente vê quantidades. Painel em `/admin/meta/custos` (§5.7). |
 | D5 | **Sem teto de gasto.** A lista é congelada no preparo (máximo de 5.000). A confirmação mostra quantas mensagens saem e que a Meta cobra direto no cartão. | F3.3 removido. |
 | D6 | **Editor neutro** (decidido em 13/12). | Sem reescrita de marketing para utilidade e sem selo de "barato"; mostra a categoria da Meta e avisa quando ela muda. |
+| D7 | **Vazão (14/12):** o sistema aguenta pelo menos **10 mensagens por segundo** por número oficial; cada campanha tem uma velocidade, que começa em **20 por minuto**. | Laço de envio dedicado no worker, fora do cron (§5.3). |
+| D8 | **Tempo estimado (14/12):** toda campanha mostra quanto falta para acabar, antes de disparar e enquanto envia. | §5.3 e §5.5; vale para WAHA e oficial. |
+| D9 | **Conexão do número (14/12):** o número oficial entra **pelo botão "Conectar com o Facebook"** (Embedded Signup), puxando a WABA e o número; o dono não quer colar token. | §10. |
 
-**Pendências do dono (§9):** P1 (quem escreve template) e P2 (câmbio condicional).
+**Decididas em 14/12 (§9):** P1 = só `admin` escreve modelo; P2 = PTAX só para conta não BRL; P3 = substituída pela D7.
 
 ## 1. Base de código e o que o código mostra
 
@@ -333,11 +336,13 @@ alter table public.campaigns
   add column if not exists template_id uuid,
   add column if not exists template_mapping jsonb not null default '{}'::jsonb,
   add column if not exists objetivo_para_agente text,
-  add column if not exists atribuicao_dias smallint not null default 7;
+  add column if not exists atribuicao_dias smallint not null default 7,
+  add column if not exists ritmo_por_minuto integer;          -- D7; só no oficial
 alter table public.campaigns add constraint campaigns_template_org_fk
   foreign key (organization_id, template_id)
   references public.meta_templates (organization_id, id) on delete restrict;
 -- CHECKs (com guarda): atribuicao_dias between 1 and 30;
+--   ritmo_por_minuto is null or ritmo_por_minuto between 1 and 600;
 --   jsonb_typeof(template_mapping) = 'object';
 --   objetivo_para_agente is null or char_length(objetivo_para_agente) <= 500
 ```
@@ -377,19 +382,38 @@ alter table public.campaigns add constraint campaigns_template_org_fk
     `meta_131048` (restrição por spam) pausa a campanha.
   - O código chega a `campaign_recipients.last_error_code` pelos dois caminhos.
 
-### 5.3 Ritmo e qualidade (item F3.0)
+### 5.3 Ritmo, vazão e qualidade (itens F3.0, F3.2c e F3.2e)
 - **Vazão de hoje:** 1 envio por número por tique (1 minuto), com o intervalo aleatório da 0663, o
-  que dá no máximo 1.440 por número por dia. No oficial isso é lento demais para listas grandes e
-  não protege nada, porque o oficial não tem risco de banimento por ritmo. Proposta (**P3**): **no
-  oficial, a rodada envia em lote de até 20 por número por tique**, ignorando `intervalo_segundos`
-  e `intervalo_max_segundos`. O lote roda no cron, nunca em rota.
-  - **Teto de tempo:** o tique para de enviar quando passar 30s do início (o cron tem 45s, e a
-    rodada atende até 10 números em série, `rodada.ts:75`). O que sobrar fica na fila para o
-    próximo tique. O tempo de cada envio não foi medido; o teto de tempo é o que garante.
-  - **A cada envio do lote**, nesta ordem: confere a janela de horário e o pacing do canal
-    (`decidePacing`), confere o **freio do portfólio** (abaixo), envia, e **para o lote** se vier
-    `meta_132015`, `meta_132016` ou `meta_131048`.
-- **Freio pelo limite do portfólio (obrigatório, com ou sem a P3).** O limite da Meta é de
+  que dá no máximo 1.440 por número por dia. No oficial isso é lento demais e não protege nada,
+  porque o oficial não tem risco de banimento por ritmo.
+- **D7 — velocidade por campanha.** Coluna nova `campaigns.ritmo_por_minuto integer` (nula no
+  WAHA; no oficial, padrão **20**, `check (ritmo_por_minuto between 1 and 600)`). 600 por minuto =
+  10 por segundo, o mínimo que o dono pediu; o teto da Meta por número é maior (80/s padrão na
+  doc, não medido), então 600 cabe com folga. A tela oferece 20, 60, 300 e 600 por minuto, com
+  "20 por minuto" marcado. Mudar a velocidade com a campanha rodando vale no próximo envio e é
+  auditado (`campaign.updated`).
+- **Laço de envio do oficial, no worker, fora do cron.** O cron de 1 minuto não chega a 10/s.
+  `workers/agent-worker` ganha o laço `envio-oficial` (mesmo padrão do laço do event-log: um laço
+  por processo, ocioso quando não há campanha oficial em `running`):
+  - a cada **1 segundo**, para cada número `meta_cloud` com campanha `running`, calcula quantos
+    envios cabem pela velocidade (balde de fichas: `ritmo_por_minuto / 60` fichas por segundo, sem
+    acumular mais que 1 segundo de folga);
+  - reserva esse tanto de destinatários com o mesmo `claim` da rodada (`for update skip locked`,
+    `status = 'sending'`), e envia com **no máximo 10 envios em paralelo por número**;
+  - cada envio passa pela mesma função da rodada (`enviarAlvo`, extraída de `rodada.ts` sem mudar o
+    comportamento do WAHA), nesta ordem: janela de horário e `decidePacing`, **freio do portfólio**
+    (abaixo), envio, e **para o número** se vier `meta_132015`, `meta_132016` ou `meta_131048`;
+  - o cron `campaign-worker` segue dono do WAHA e de `promoverAgendadas`; para número `meta_cloud`
+    ele não envia mais nada (o laço é o único remetente, senão os dois disputam o mesmo número);
+  - destinatário preso em `sending` por queda do worker volta pelo resgate que já existe
+    (`0a200b039c`/`0d9a0cb9fc`).
+  - **Prova de vazão (aceite do F3.2e):** contra o receptor local da Graph com 100 ms de latência
+    por envio, 6.000 destinatários com velocidade 600 terminam em **≤ 11 minutos**, sem envio em
+    dobro (contagem por `campaign_recipient_id` no receptor) e sem passar do freio.
+- **Não confirmado:** o tempo real de resposta da Graph e o ritmo que a Meta aceita num número novo.
+  O freio do portfólio e a parada nos códigos acima são a proteção; a velocidade alta é opção, não
+  padrão.
+- **Freio pelo limite do portfólio (obrigatório).** O limite da Meta é de
   destinatários únicos em 24h, por portfólio, somando campanha, IA e envio manual. Até a Fase 5,
   o portfólio é aproximado pela organização (D1: um portfólio por cliente).
   - `limiteDoPortfolio(sessao)`: `TIER_250` → 250, `TIER_2K` → 2.000, `TIER_10K` → 10.000,
@@ -397,13 +421,28 @@ alter table public.campaigns add constraint campaigns_template_org_fk
     piso conservador.
   - `usadosEm24h(org)`: contatos distintos que receberam mensagem outbound com `template_id` não
     nulo pelos números `meta_cloud` da organização nas últimas 24h.
-  - Antes de cada envio de campanha no oficial, se `usadosEm24h >= limite`, o lote para e o
+  - Antes de cada envio de campanha no oficial, se `usadosEm24h >= limite`, o envio daquele número para e o
     destinatário fica na fila. A campanha **não** pausa; ela continua quando a janela de 24h
     liberar. A tela da campanha mostra "aguardando o limite diário da Meta".
   - Qual erro da Meta sinaliza o limite estourado é **NÃO CONFIRMADO**. O freio do CRM é a
     proteção; o código, quando for visto, entra na tabela de erros e pausa a campanha.
-- A estimativa da confirmação usa o **menor** dos dois ritmos: o do lote (`ceil(elegíveis / 20)`
-  minutos) e o do limite (`ceil(elegíveis / limite)` dias).
+- **D8 — tempo estimado.** Função pura `estimarTermino({ restantes, ritmoPorMinuto, limite24h,
+  usadosEm24h, janela, agora })` em `lib/campanhas/estimativa.ts`, para os dois canais:
+  - ritmo do **oficial** = `ritmo_por_minuto`; ritmo do **WAHA** = 60 ÷ média de
+    `intervalo_segundos` e `intervalo_max_segundos` por número, somado pelos números da campanha;
+  - respeita a **janela de horário** (pula a noite e os dias fora da janela) e, no oficial, o
+    **limite de 24h** (o que passa do limite vai para a janela seguinte);
+  - **enquanto envia**, o ritmo usado é o **medido** nos últimos 10 minutos (`sent_at` dos
+    destinatários), quando houver pelo menos 20 envios; antes disso, o configurado;
+  - devolve `{ terminaEm: Date, motivoDaEspera: null | 'janela' | 'limite_meta' }`.
+  - **Na confirmação:** "Leva cerca de 50 min (termina por volta de 15h40)". Se passar de um dia:
+    "Leva cerca de 4 dias: seu WhatsApp pode falar com até 250 pessoas novas por dia."
+  - **Na tela da campanha rodando:** "Faltam 620 de 1.000 · termina por volta de 15h40", atualizado
+    pelo realtime que a tela já usa. Com o limite batido: "Aguardando o limite diário da Meta —
+    volta às 09h12" (hora em que o envio mais antigo da janela de 24h sai da conta). Fora da janela
+    de horário: "Pausada pela janela de horário — volta às 08h00".
+  - Testes da função: ritmo fixo, ritmo medido, travessia de noite, limite de 24h, WAHA com
+    intervalo aleatório, lista vazia.
 - **Qualidade:** `conferirQualidade(admin, sessao)` faz
   `GET /{phone_id}?fields=quality_rating,whatsapp_business_manager_messaging_limit` e grava as
   colunas do §5.1, com cache de 1 hora (`meta_quality_checked_at`). É chamada:
@@ -531,24 +570,34 @@ Detalhada numa revisão desta spec **antes** da fase começar. O que fica fixado
 Só se o F0.2 medir expiração. Contrato mínimo: `meta_token_expires_at`, renovação 7 dias antes e
 aviso mais e-mail ao admin se a renovação falhar.
 
-## 9. O que o dono decide ao aprovar
-- **P1 — quem cria, edita e exclui modelo.** Hoje tudo exige `admin`. (a) Manter `admin`;
-  (b) liberar para `manager`. **Recomendação: (a)**, porque o modelo mexe na conta do WhatsApp do
-  cliente e na qualidade do número, e abrir afrouxa uma permissão que existe hoje.
-- **P2 — câmbio condicional.** A Meta cobra em reais as contas criadas em BRL. Proposta: PTAX só
-  para conta não BRL, e o F3.7 só é feito se o F0.2 mostrar uma conta não BRL.
-- **P3 — vazão no oficial.** Lote de até 20 por número por minuto, sem o intervalo aleatório
-  (§5.3). O freio pelo limite do portfólio vale com ou sem o lote. Recomendação: sim.
+## 9. Decisões do dono (fechadas em 14/12)
+- **P1:** só `admin` cria, edita e exclui modelo (como hoje).
+- **P2:** PTAX só para conta não BRL; o F3.7 só é feito se o F0.2 mostrar uma conta não BRL.
+- **P3:** substituída pela D7 (vazão ≥ 10/s, velocidade por campanha começando em 20/min) e D8
+  (tempo estimado).
 
-## 10. Pré-requisito externo: o F0.2 está bloqueado
-Medido em 14/12: **o banco não tem nenhuma sessão `meta_cloud`**, nem arquivada (4 sessões, todas
-WAHA). O F0.2 precisa do número oficial conectado pelo CRM (Canais › Oficial, token de System
-User digitado na tela). O F0.2 mede: qualidade e limite na v22.0, moeda da WABA, `debug_token`,
-uma chamada real de `pricing_analytics` e um payload real de status com `pricing`.
-- **Bloqueia:** F3.0 (limite na v22.0), F3.1 (`pricing.type` no payload real; a versão do payload
-  vem da configuração do app), F3.6b, F3.7 e a decisão da Fase 6.
-- **Exige o mesmo número conectado, sem depender da medição:** F2.3 (vídeos) e a prova real do F4.2.
-- **Não bloqueia:** o código das Fases 1 e 2, provado com o receptor local.
+## 10. Pré-requisito externo: o número oficial conectado (F0.2)
+Medido em 14/12: **o banco não tem nenhuma sessão `meta_cloud`** (4 sessões, todas WAHA).
+- **D9:** o número entra pelo botão "Conectar com o Facebook" (Embedded Signup), que já existe
+  (`feat/meta-embedded-signup`) e grava WABA, número e token cifrado. O dono não cola token.
+- **Bloqueio conhecido:** em 13/12 a janela da Meta respondeu "Scalium não pode integrar clientes
+  no momento". A doc da Meta liga essa mensagem a solução que não está ativa e a App Review não
+  aprovado para `whatsapp_business_management` e `whatsapp_business_messaging`. Se o Embedded
+  Signup só abre depois da App Review, os 2 vídeos da revisão precisam de outro caminho (§10.1).
+- O F0.2 mede, com o número conectado: qualidade e limite na v22.0, moeda da WABA, `debug_token`,
+  uma chamada real de `pricing_analytics` e um payload real de status com `pricing`.
+- **Bloqueia:** F3.0 (limite na v22.0), F3.1 (`pricing.type` no payload real), F3.6b, F3.7 e a
+  decisão da Fase 6.
+- **Exige o número conectado, sem depender da medição:** F2.3 (vídeos) e a prova real do F4.2.
+- **Não bloqueia:** o código das Fases 1 e 2 e o laço de vazão (F3.2e), provados com o receptor local.
+
+### 10.1 Caminho até o botão funcionar (decisão do dono pendente)
+- **(a)** Gravar os vídeos com o **número de teste da própria Meta** (o que vem no painel do app),
+  ligado uma única vez pelo token temporário de 24 h que o painel mostra. O número real nunca passa
+  por token; ele entra pelo botão depois da aprovação.
+- **(b)** Antes de gravar, tentar de novo o botão com o app em modo de desenvolvimento e a conta do
+  dono (que tem papel no app). Se a Meta liberar a integração para quem tem papel no app, (a) não é
+  necessário. Não confirmado na doc.
 
 ## 11. Testes e gates (por item)
 - TDD: o teste nasce vermelho antes do código em schema, rotas, webhook, gatilho, atribuição e F4.1.
