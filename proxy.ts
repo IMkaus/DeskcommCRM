@@ -5,6 +5,7 @@ import { env } from "@/lib/env";
 import { fetchDoServidor } from "@/lib/supabase/fetch-do-servidor";
 import { urlDoSupabaseNoServidor } from "@/lib/supabase/url-do-servidor";
 import { isPublicPath } from "@/lib/auth/public-paths";
+import { comTetoDoAuth, ehFalhaTransitoria, respostaDeServidorLento } from "@/lib/auth/falha-transitoria";
 import { CAMINHO_DO_TUNEL, recusaDoTunelDoSentry } from "@/lib/sentry/tunel";
 import { respostaDePonte } from "@/lib/auth/ponte-de-volta";
 import { navegacaoDeFora } from "@/lib/auth/navegacao-de-fora";
@@ -90,9 +91,11 @@ export async function proxy(request: NextRequest) {
     env.NEXT_PUBLIC_SUPABASE_ANON_KEY,
     {
       global: {
-        fetch: fetchDoServidor(
-          urlDoSupabaseNoServidor(env.SUPABASE_SERVER_URL, env.NEXT_PUBLIC_SUPABASE_URL),
-          env.NEXT_PUBLIC_SUPABASE_URL,
+        fetch: comTetoDoAuth(
+          fetchDoServidor(
+            urlDoSupabaseNoServidor(env.SUPABASE_SERVER_URL, env.NEXT_PUBLIC_SUPABASE_URL),
+            env.NEXT_PUBLIC_SUPABASE_URL,
+          ),
         ),
       },
       cookies: {
@@ -130,7 +133,14 @@ export async function proxy(request: NextRequest) {
   // entra nesse cache.
   const {
     data: { user },
+    error: erroDoAuth,
   } = await validarIdentidade(() => supabase.auth.getUser(), request.cookies.getAll());
+
+  // Auth fora do ar não é "deslogado": mandar para o login fazia a tela girar
+  // sem fim (fork Scalium, 14/12/2026). Continua fechado; só o destino muda.
+  if (!user && ehFalhaTransitoria(erroDoAuth)) {
+    return respostaDeServidorLento(pathname, requestId);
+  }
 
   if (!user) {
     // API routes must respond with JSON envelope (contract: {error:{code,message}})
