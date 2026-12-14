@@ -78,6 +78,12 @@ import { agendaAuthority, AMIGO_CONTEXT_REQUIRED, providerContext } from "@/lib/
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 
+import {
+  prestadoresDoTipo,
+  resolverPrestador,
+  type PoliticaSemPedido,
+  type Prestador,
+} from "@/lib/agenda/prestadores";
 import { nomeDoContato, type ContatoNomeavel } from "@/lib/contacts/rotulo-do-contato";
 
 import { diaLocalISO, instanteDe } from "./fuso";
@@ -101,6 +107,8 @@ export type CodigoDeRecusaDaConsulta =
   | "tipo_desativado"
   | "tipo_de_sistema_externo"
   | "sem_responsavel"
+  | "prestador_obrigatorio"
+  | "prestador_invalido"
   | "jornada_mal_configurada"
   | "amigo_context_required"
   | "erro_interno";
@@ -117,8 +125,18 @@ export interface ParametrosDaConsulta {
    */
   eventTypeId?: string | null;
   eventTypeSlug?: string | null;
-  /** Ausente = o responsável padrão do tipo. */
+  /** Ausente = o responsável padrão do tipo (ou, com `semPedido: "exigir_escolha"` e 2+ prestadores, uma recusa). */
   ownerUserId?: string | null;
+  /**
+   * O que fazer quando ninguém foi pedido e o serviço tem 2+ prestadores. `usar_padrao` (padrão): a tela
+   * segue com o responsável padrão. `exigir_escolha`: IA/token — recusa com a lista, para perguntar "com quem?".
+   */
+  semPedido?: PoliticaSemPedido;
+  /**
+   * `false` = não confere se o dono é prestador do serviço. Só a REMARCAÇÃO usa: o compromisso já tem dono,
+   * e ele pode ter saído do serviço (ou do time) depois — remarcar não pode quebrar por isso.
+   */
+  conferirPrestador?: boolean;
   de: Date;
   ate: Date;
   /**
@@ -188,6 +206,8 @@ export type ResultadoDaConsulta =
       /** Módulo `amigo`: a agenda da organização é o Amigo, e a vaga vem de lá. */
       provider?: "amigo";
       provider_context?: ReturnType<typeof providerContext>["provider_context"];
+      /** Só nas recusas de prestador: quem faz o serviço. O `id` é para o modelo; ao cliente vai o `nome`. */
+      prestadores?: Prestador[];
     };
 
 /**
@@ -324,8 +344,57 @@ export async function horariosLivresDaOrg(
     }
   }
 
-  const donoId = params.ownerUserId ?? tipo.default_owner_user_id;
-  if (!donoId) {
+  let elegiveis: Prestador[] = [];
+  if (params.conferirPrestador !== false) {
+    try {
+      elegiveis = await prestadoresDoTipo(supabase, organizationId, tipo.id);
+    } catch (e) {
+      return {
+        ok: false,
+        codigo: "erro_interno",
+        motivoParaOperador: e instanceof Error ? e.message : "falha ao ler os prestadores",
+        motivoParaCliente: `Não consegui consultar a agenda agora. ${NAO_OFERECA}`,
+      };
+    }
+  }
+  const resolucao =
+    params.conferirPrestador === false
+      ? resolverPrestador({
+          pedido: params.ownerUserId,
+          padrao: tipo.default_owner_user_id,
+          elegiveis: [],
+          semPedido: "usar_padrao",
+        })
+      : resolverPrestador({
+          pedido: params.ownerUserId,
+          padrao: tipo.default_owner_user_id,
+          elegiveis,
+          semPedido: params.semPedido ?? "usar_padrao",
+        });
+  if (!resolucao.ok) {
+    const lista = resolucao.prestadores.map((p) => p.nome ?? "(sem nome)").join(", ");
+    if (resolucao.codigo === "prestador_obrigatorio") {
+      return {
+        ok: false,
+        codigo: "prestador_obrigatorio",
+        prestadores: resolucao.prestadores,
+        motivoParaOperador: `"${tipo.name}" tem mais de um prestador e nenhum foi escolhido.`,
+        motivoParaCliente:
+          `Mais de uma pessoa faz "${tipo.name}" (${lista}). Pergunte ao cliente com quem prefere ` +
+          "e consulte de novo informando a pessoa escolhida (atendente_id da lista de prestadores).",
+      };
+    }
+    if (resolucao.codigo === "prestador_invalido") {
+      return {
+        ok: false,
+        codigo: "prestador_invalido",
+        prestadores: resolucao.prestadores,
+        motivoParaOperador: `A pessoa informada não faz "${tipo.name}".`,
+        motivoParaCliente:
+          `Essa pessoa não faz "${tipo.name}". Quem faz: ${lista}. ` +
+          "Pergunte ao cliente com quem prefere e use um dos atendente_id da lista de prestadores.",
+      };
+    }
     // Sem dono não há jornada, e sem jornada não há horário. Lista vazia aqui
     // faria a tela dizer "nenhum horário disponível" para uma configuração
     // incompleta — o erro nomeado é o que leva alguém a corrigir.
@@ -336,6 +405,7 @@ export async function horariosLivresDaOrg(
       motivoParaCliente: `Ainda não há um responsável definido para "${tipo.name}". ${NAO_OFERECA}`,
     };
   }
+  const donoId = resolucao.ownerUserId;
 
   const { data: disponibilidade, error: erroDisp } = await supabase
     .from("attendant_availability")
@@ -1319,6 +1389,8 @@ export interface TipoDeAtendimento {
   ativo: boolean;
   /** Sem dono não há jornada, e sem jornada não há horário (`sem_responsavel`). */
   donoPadraoId: string | null;
+  /** Quem faz este serviço (migration 0662), sem filtrar membro ativo nem nome. Vazio = só o padrão vale. */
+  prestadoresIds: string[];
   /**
    * Os quatro números da grade. Eles NÃO vão ao modelo — `horariosLivresDaOrg`
    * já os aplicou antes de devolver os horários, e repassá-los convidaria a IA a
@@ -1475,6 +1547,21 @@ export async function listaTiposDeAtendimento(
     lista.sort((a, b) =>
       (a.posicao ?? Number.MAX_SAFE_INTEGER) - (b.posicao ?? Number.MAX_SAFE_INTEGER) || a.id.localeCompare(b.id));
   }
+  // Quem faz cada serviço. Falha de leitura (ou tabela ainda ausente) não derruba a lista: vira "sem vínculos".
+  const prestadoresPorTipo = new Map<string, string[]>();
+  try {
+    const { data: vinculos } = await supabase
+      .from("calendar_event_type_owners")
+      .select("event_type_id, user_id")
+      .eq("organization_id", organizationId)
+      .order("created_at", { ascending: true });
+    for (const v of Array.isArray(vinculos) ? vinculos : []) {
+      if (typeof v?.event_type_id !== "string" || typeof v?.user_id !== "string") continue;
+      prestadoresPorTipo.set(v.event_type_id, [...(prestadoresPorTipo.get(v.event_type_id) ?? []), v.user_id]);
+    }
+  } catch {
+    /* sem vínculos */
+  }
 
   return {
     ok: true,
@@ -1484,6 +1571,7 @@ export async function listaTiposDeAtendimento(
       external_id: t.external_id ?? null,
       external_connection_id: t.external_connection_id ?? null,
       id: String(t.id),
+      prestadoresIds: prestadoresPorTipo.get(String(t.id)) ?? [],
       nome: String(t.name),
       slug: String(t.slug),
       descricao: t.description === null ? null : String(t.description),

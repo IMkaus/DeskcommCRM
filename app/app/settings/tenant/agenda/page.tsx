@@ -83,6 +83,7 @@ export default async function TiposDeAgendamentoPage() {
     { data: canais, error: erroCanais },
     { data: setores },
     { data: modelos, error: erroModelos },
+    { data: vinculos, error: erroVinculos },
   ] = await Promise.all([
     supabase
       .from("calendar_event_types")
@@ -122,7 +123,17 @@ export default async function TiposDeAgendamentoPage() {
         data: [],
         error: { message: error instanceof Error ? error.message : String(error) },
       })),
+    // Quem faz cada serviço (migration 0662). Erro de leitura = campo ausente (a tela não mexe no conjunto).
+    supabase
+      .from("calendar_event_type_owners")
+      .select("event_type_id, user_id")
+      .eq("organization_id", activeOrg.orgId),
   ]);
+  const prestadoresPorTipo = new Map<string, string[]>();
+  for (const v of vinculos ?? []) {
+    const k = String(v.event_type_id);
+    prestadoresPorTipo.set(k, [...(prestadoresPorTipo.get(k) ?? []), String(v.user_id)]);
+  }
 
   // A consulta acima já restringiu os IDs à organização ativa e a membros não revogados.
   // Nome válido primeiro; sem nome, e-mail do mesmo usuário. Não chamar a rota ampla da equipe.
@@ -139,7 +150,11 @@ export default async function TiposDeAgendamentoPage() {
       </CabecalhoDaSubTela>
       <TiposDeAgendamentoClient
         tituloDaAgenda={tituloDaAgenda(org?.settings)}
-        tiposIniciais={(tipos ?? []) as TipoRow[]}
+        tiposIniciais={((tipos ?? []) as TipoRow[]).map((tp) => ({
+          ...tp,
+          // Leitura falhou = "não sei": sem o campo a tela não manda `prestadores_ids` e não apaga vínculos às cegas.
+          ...(erroVinculos ? {} : { prestadores_ids: prestadoresPorTipo.get(tp.id) ?? [] }),
+        }))}
         erroCanais={erroCanais ? erroCanais.message : null}
         canais={canais.map((c) => ({
           id: c.id,

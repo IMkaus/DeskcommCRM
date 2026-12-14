@@ -60,11 +60,13 @@ function linhaDoBanco(extra: Linha = {}): Linha {
 /** Um client de mentira: a cadeia `from().select().eq().order()` que resolve para as linhas dadas. */
 function clienteComLinhas(linhas: Linha[]): { client: SupabaseClient; colunasPedidas: () => string } {
   let colunas = "";
+  let tabela = "";
   const consulta = {
     // ACUMULA: a leitura do original faz mais de um `select` (os profissionais do tipo vêm depois),
     // e guardar só o último mediria a consulta errada.
     select(c: string) {
-      colunas += ` | ${c}`;
+      // Só a leitura dos TIPOS interessa aqui (a dos vínculos de prestador também passa por este client).
+      if (tabela === "calendar_event_types") colunas += ` | ${c}`;
       return consulta;
     },
     eq: () => consulta,
@@ -72,7 +74,12 @@ function clienteComLinhas(linhas: Linha[]): { client: SupabaseClient; colunasPed
     then: (resolve: (v: unknown) => unknown, reject?: (e: unknown) => unknown) =>
       Promise.resolve({ data: linhas, error: null }).then(resolve, reject),
   };
-  const client = { from: () => consulta } as unknown as SupabaseClient;
+  const client = {
+    from: (t: string) => {
+      tabela = t;
+      return consulta;
+    },
+  } as unknown as SupabaseClient;
   return { client, colunasPedidas: () => colunas };
 }
 

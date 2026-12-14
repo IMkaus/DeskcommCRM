@@ -73,6 +73,7 @@ function tipo(over: Partial<TipoDeAtendimento> = {}): TipoDeAtendimento {
     localDetalhes: "Sala 2",
     precisaConfirmacao: false,
     ativo: true,
+    prestadoresIds: [],
     donoPadraoId: "22222222-2222-4222-8222-222222222222",
     bufferAntesMin: 0,
     bufferDepoisMin: 0,

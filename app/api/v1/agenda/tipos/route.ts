@@ -61,6 +61,8 @@ import { fail, ok } from "@/lib/api/wrappers";
 import { audit } from "@/lib/audit";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { listaTiposDeAtendimento } from "@/lib/agenda/consulta";
+import { donosDaAgenda } from "@/lib/agenda/donos-da-agenda";
+import { conjuntoDoTipo } from "@/lib/agenda/prestadores";
 import {
   alterarSchema,
   alterarTipoDeAgendamento,
@@ -78,7 +80,15 @@ export const dynamic = "force-dynamic";
 const criarSchema = z.object(camposDoTipo);
 // Somente a criação pode nascer como serviço em rascunho. O PATCH legado não
 // ganha uma porta de ativação: a programação é validada pelo núcleo de serviços.
-const criarComRascunhoSchema = criarSchema.extend({ service_draft: z.boolean().optional() });
+const criarComRascunhoSchema = criarSchema.extend({
+  service_draft: z.boolean().optional(),
+  /** Quem faz este serviço (fork Scalium). Ausente = não mexe; presente = o conjunto inteiro. */
+  prestadores_ids: z.array(z.string().uuid()).max(100).optional(),
+});
+/** O PATCH com o conjunto de prestadores (fork Scalium); o resto do contrato é o do original. */
+const alterarComPrestadoresSchema = alterarSchema.extend({
+  prestadores_ids: z.array(z.string().uuid()).max(100).optional(),
+});
 
 /**
  * O slug sai do NOME, e é estável depois de criado.
@@ -98,6 +108,45 @@ function slugDe(nome: string): string {
       .replace(/^-+|-+$/g, "")
       .slice(0, 60) || "tipo"
   );
+}
+
+/** Todos os ids são membros ATIVOS desta organização? Fora disso o vínculo cruzaria pessoa de outro tenant. */
+async function soMembrosAtivos(orgId: string, ids: string[]): Promise<boolean> {
+  if (ids.length === 0) return true;
+  const { donos, erro } = await donosDaAgenda(orgId);
+  if (erro) return false;
+  return ids.every((id) => donos.includes(id));
+}
+
+/**
+ * Grava o conjunto: primeiro INSERE os novos, depois apaga os que saíram — o tipo nunca fica sem prestador no
+ * meio da troca. Devolve a mensagem do erro, ou null.
+ */
+async function gravarPrestadores(
+  admin: ReturnType<typeof createAdminClient>,
+  orgId: string,
+  tipoId: string,
+  ids: string[],
+  substituir: boolean,
+): Promise<string | null> {
+  if (ids.length > 0) {
+    const { error } = await admin
+      .from("calendar_event_type_owners")
+      .upsert(
+        ids.map((user_id) => ({ organization_id: orgId, event_type_id: tipoId, user_id })),
+        { onConflict: "event_type_id,user_id", ignoreDuplicates: true },
+      );
+    if (error) return error.message;
+  }
+  if (!substituir) return null;
+  let del = admin
+    .from("calendar_event_type_owners")
+    .delete()
+    .eq("organization_id", orgId)
+    .eq("event_type_id", tipoId);
+  if (ids.length > 0) del = del.not("user_id", "in", `(${ids.join(",")})`);
+  const { error } = await del;
+  return error ? error.message : null;
 }
 
 export async function GET(req: NextRequest): Promise<Response> {
@@ -134,6 +183,7 @@ export async function GET(req: NextRequest): Promise<Response> {
       location_kind: t.localKind,
       location_details: t.localDetalhes,
       default_owner_user_id: t.donoPadraoId,
+      prestadores_ids: t.prestadoresIds,
       requires_confirmation: t.precisaConfirmacao,
       is_active: t.ativo,
       buffer_before_minutes: t.bufferAntesMin,
@@ -200,6 +250,16 @@ export async function POST(req: NextRequest): Promise<Response> {
   const recusaDoModo = recusaDosModosDoEvento(lido.data);
   if (recusaDoModo) return fail("validation_failed", t(recusaDoModo), 422, { requestId });
 
+  const { prestadores_ids, service_draft, ...fields } = lido.data;
+  const conjunto = conjuntoDoTipo({
+    prestadores: service_draft ? [] : prestadores_ids,
+    padraoNoCorpo: fields.default_owner_user_id,
+    padraoAtual: null,
+  });
+  if (!(await soMembrosAtivos(authz.organizationId, conjunto.ids))) {
+    return fail("validation_failed", t("Escolha só pessoas da equipe."), 422, { requestId });
+  }
+
   const admin = createAdminClient();
   const recusaDoCanal = await recusaDoCanalDoLembrete(admin, authz.organizationId, lido.data, t);
   if (recusaDoCanal) {
@@ -209,10 +269,19 @@ export async function POST(req: NextRequest): Promise<Response> {
   if (recusaDoModelo) {
     return fail(recusaDoModelo.code, recusaDoModelo.message, recusaDoModelo.status, { requestId });
   }
-  const { service_draft, ...fields } = lido.data;
   const { data, error } = await admin
     .from("calendar_event_types")
-    .insert({ ...fields, ...(service_draft ? { service_enabled: true, is_active: false, default_owner_user_id: null } : {}), organization_id: authz.organizationId, slug: slugDe(lido.data.name) })
+    .insert({
+      ...fields,
+      ...(service_draft
+        ? { service_enabled: true, is_active: false, default_owner_user_id: null }
+        : // Sem padrão no pedido, o primeiro prestador escolhido vira o padrão.
+          fields.default_owner_user_id == null && conjunto.ids[0]
+          ? { default_owner_user_id: conjunto.ids[0] }
+          : {}),
+      organization_id: authz.organizationId,
+      slug: slugDe(lido.data.name),
+    })
     .select("id, slug")
     .single();
 
@@ -224,6 +293,10 @@ export async function POST(req: NextRequest): Promise<Response> {
       });
     }
     return fail("internal_error", error.message, 500, { requestId });
+  }
+  if (conjunto.ids.length > 0) {
+    const falha = await gravarPrestadores(admin, authz.organizationId, data.id, conjunto.ids, false);
+    if (falha) return fail("internal_error", falha, 500, { requestId });
   }
 
   await audit({
@@ -259,7 +332,7 @@ export async function PATCH(req: NextRequest): Promise<Response> {
   const teto = await tetoDeEscritaDoToken(authz, "agenda_tipos", requestId ?? "");
   if (teto) return teto;
 
-  const lido = alterarSchema.safeParse(await req.json().catch(() => ({})));
+  const lido = alterarComPrestadoresSchema.safeParse(await req.json().catch(() => ({})));
   if (!lido.success) {
     // Idem ao POST: o dicionário na borda, para a recusa do lembrete chegar
     // legível a quem opera em espanhol.
@@ -268,14 +341,72 @@ export async function PATCH(req: NextRequest): Promise<Response> {
     });
   }
 
-  const r = await alterarTipoDeAgendamento(
-    createAdminClient(),
-    { organizationId: authz.organizationId, actor: authz.actor, apiTokenId: authz.apiTokenId ?? null, t },
-    lido.data,
-  );
-  if (!r.ok) return fail(r.code, r.message, r.status, { requestId });
+  const admin = createAdminClient();
+  const { prestadores_ids, ...resto } = lido.data;
 
-  return ok(r.data, { requestId });
+  // O padrão pertence SEMPRE ao conjunto de prestadores. Mexer no conjunto ou no padrão pede o padrão
+  // atual para decidir (fork Scalium, migration 0662 → 9720).
+  let conjunto: ReturnType<typeof conjuntoDoTipo> | null = null;
+  if (prestadores_ids !== undefined || resto.default_owner_user_id) {
+    let padraoAtual: string | null = null;
+    if (prestadores_ids !== undefined && resto.default_owner_user_id === undefined) {
+      const { data: atual, error: erroAtual } = await admin
+        .from("calendar_event_types")
+        .select("default_owner_user_id")
+        .eq("id", resto.id)
+        .eq("organization_id", authz.organizationId)
+        .maybeSingle();
+      if (erroAtual) return fail("internal_error", erroAtual.message, 500, { requestId });
+      if (!atual) return fail("not_found", t("Tipo de agendamento não encontrado."), 404, { requestId });
+      padraoAtual = (atual.default_owner_user_id as string | null) ?? null;
+    }
+    conjunto = conjuntoDoTipo({
+      prestadores: prestadores_ids,
+      padraoNoCorpo: resto.default_owner_user_id,
+      padraoAtual,
+    });
+    if (!(await soMembrosAtivos(authz.organizationId, conjunto.ids))) {
+      return fail("validation_failed", t("Escolha só pessoas da equipe."), 422, { requestId });
+    }
+    if (conjunto.padrao !== undefined) resto.default_owner_user_id = conjunto.padrao;
+  }
+
+  const temOutrosCampos = Object.entries(resto).some(([k, v]) => k !== "id" && v !== undefined);
+  if (temOutrosCampos || !conjunto) {
+    const r = await alterarTipoDeAgendamento(
+      admin,
+      { organizationId: authz.organizationId, actor: authz.actor, apiTokenId: authz.apiTokenId ?? null, t },
+      resto,
+    );
+    if (!r.ok) return fail(r.code, r.message, r.status, { requestId });
+  } else {
+    const { data: existe, error: erroExiste } = await admin
+      .from("calendar_event_types")
+      .select("id")
+      .eq("id", resto.id)
+      .eq("organization_id", authz.organizationId)
+      .maybeSingle();
+    if (erroExiste) return fail("internal_error", erroExiste.message, 500, { requestId });
+    if (!existe) return fail("not_found", t("Tipo de agendamento não encontrado."), 404, { requestId });
+  }
+
+  if (conjunto) {
+    const falha = await gravarPrestadores(admin, authz.organizationId, resto.id, conjunto.ids, conjunto.substituir);
+    if (falha) return fail("internal_error", falha, 500, { requestId });
+    if (!temOutrosCampos) {
+      await audit({
+        actorUserId: authz.actor.type === "user" ? authz.actor.id : null,
+        actorApiTokenId: authz.apiTokenId ?? null,
+        action: "agenda.tipo_alterado",
+        organizationId: authz.organizationId,
+        resourceType: "calendar_event_types",
+        resourceId: resto.id,
+        metadata: { campos: ["prestadores_ids"] },
+      });
+    }
+  }
+
+  return ok({ id: resto.id }, { requestId });
 }
 
 export async function DELETE(req: NextRequest): Promise<Response> {

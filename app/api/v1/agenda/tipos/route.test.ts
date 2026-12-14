@@ -529,6 +529,7 @@ describe("GET /api/v1/agenda/tipos", () => {
           localDetalhes: null,
           precisaConfirmacao: false,
           ativo: true,
+          prestadoresIds: [],
           donoPadraoId: USER,
           bufferAntesMin: 0,
           bufferDepoisMin: 0,

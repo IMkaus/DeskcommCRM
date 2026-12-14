@@ -3792,6 +3792,27 @@ export type Database = {
           },
         ];
       };
+      calendar_event_type_owners: {
+        Row: {
+          created_at: string
+          event_type_id: string
+          organization_id: string
+          user_id: string
+        }
+        Insert: {
+          created_at?: string
+          event_type_id: string
+          organization_id: string
+          user_id: string
+        }
+        Update: {
+          created_at?: string
+          event_type_id?: string
+          organization_id?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
       calendar_event_types: {
         Row: {
           event_description_mode: string

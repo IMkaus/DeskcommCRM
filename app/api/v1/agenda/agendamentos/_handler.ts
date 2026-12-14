@@ -49,6 +49,7 @@ import {
   regraDosColegasNaAgenda,
   setorDoAtorNaRegra,
 } from "@/lib/agenda/colegas-na-agenda";
+import { prestadoresDoTipo, resolverPrestador } from "@/lib/agenda/prestadores";
 import { colide } from "@/lib/agenda/horarios-livres";
 import type { ConferenciaNoGoogle } from "@/lib/agenda/google/livre-no-google";
 import { ehRecusaDeSobreposicao, MENSAGEM_DE_HORARIO_OCUPADO } from "@/lib/agenda/recusa-de-sobreposicao";
@@ -207,6 +208,8 @@ const CODIGO_DA_RECUSA = {
   tipo_de_sistema_externo: { status: 422, code: "agenda_tipo_de_sistema_externo" },
   amigo_context_required: { status: 422, code: "agenda_amigo_context_required" },
   sem_responsavel: { status: 422, code: "agenda_sem_responsavel" },
+  prestador_obrigatorio: { status: 422, code: "agenda_prestador_obrigatorio" },
+  prestador_invalido: { status: 422, code: "agenda_prestador_invalido" },
   jornada_mal_configurada: { status: 422, code: "agenda_disponibilidade_invalida" },
   erro_interno: { status: 500, code: "internal_error" },
 } as const;
@@ -708,8 +711,30 @@ async function executarCriacaoDeAgendamento(
       ...(input.responsible_user_ids !== undefined ? { responsaveis: equipeDaReserva.map((user_id) => ({ user_id })) } : {}) };
   }
 
-  const donoId = input.owner_user_id ?? tipo.default_owner_user_id;
-  if (!donoId) {
+  // QUEM faz o serviço: pessoa na tela segue com o responsável padrão; IA/token com 2+ prestadores TEM de
+  // escolher (a recusa leva a lista, para a IA perguntar "com quem?" em vez de marcar com quem não foi pedido).
+  let elegiveis: Awaited<ReturnType<typeof prestadoresDoTipo>>;
+  try {
+    elegiveis = await prestadoresDoTipo(supabase, ctx.organization_id, tipo.id);
+  } catch (e) {
+    throw new ApiError(500, "internal_error", undefined, ctx.requestId, e instanceof Error ? e.message : "falha ao ler os prestadores");
+  }
+  const resolucao = resolverPrestador({
+    pedido: input.owner_user_id,
+    padrao: tipo.default_owner_user_id,
+    elegiveis,
+    semPedido: ctx.actor.type === "user" ? "usar_padrao" : "exigir_escolha",
+  });
+  if (!resolucao.ok) {
+    const detalhes = { prestadores: resolucao.prestadores };
+    if (resolucao.codigo === "prestador_obrigatorio") {
+      throw new ApiError(422, "agenda_prestador_obrigatorio", detalhes, ctx.requestId,
+        `"${tipo.name}" tem mais de um prestador; informe com quem.`);
+    }
+    if (resolucao.codigo === "prestador_invalido") {
+      throw new ApiError(422, "agenda_prestador_invalido", detalhes, ctx.requestId,
+        `A pessoa informada não faz "${tipo.name}".`);
+    }
     throw new ApiError(
       422,
       "agenda_sem_responsavel",
@@ -718,6 +743,7 @@ async function executarCriacaoDeAgendamento(
       `"${tipo.name}" não tem responsável definido, e sem responsável não há agenda.`,
     );
   }
+  const donoId = resolucao.ownerUserId;
 
   // ─── A CRIAÇÃO: O RESPONSÁVEL RESOLVIDO, E O ACHADO DO MANTENEDOR ─────────
   //
@@ -1674,6 +1700,9 @@ async function exigeHorarioLivre(
   const consulta = await horariosLivresDaOrg(supabase, ctx.organization_id, {
     eventTypeId: args.eventTypeId,
     ownerUserId: args.donoId,
+    // Marcar já resolveu o prestador acima; remarcar mantém o dono que o compromisso já tem (ele pode ter
+    // saído do serviço depois). Em nenhum dos dois a consulta reconfere.
+    conferirPrestador: false,
     de: args.inicio,
     ate: args.fim,
     agora: new Date(),

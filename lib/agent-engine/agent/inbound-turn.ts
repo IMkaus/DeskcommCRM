@@ -1597,7 +1597,12 @@ const AGENDA_CADEIA_SYSTEM_BLOCK =
   'responder "vou verificar/organizar" é o defeito: a lista é o começo da conversa com a agenda, não a ' +
   'resposta. Se o tipo que o lead pediu não estiver na lista, diga isso a ele nomeando o que existe — ' +
   'não prometa verificar o que você já sabe que não tem.\n' +
-  'Nunca invente um `slug`: ele vem da lista, escrito igualzinho.';
+  'Nunca invente um `slug`: ele vem da lista, escrito igualzinho.\n' +
+  'Se o tipo vier com `prestadores` de MAIS DE UMA pessoa, pergunte ao lead com quem ele prefere (falando ' +
+  'os nomes) ANTES de consultar horário, e passe o `atendente_id` da pessoa escolhida em `owner_user_id` ' +
+  'nas consultas e na marcação. Nunca escolha a pessoa por conta própria. Se o lead disser que tanto faz, ' +
+  'consulte os horários de cada pessoa e ofereça os que existirem, dizendo com quem é cada um. O ' +
+  '`atendente_id` nunca aparece na conversa com o lead.';
 
 /**
  * O bloco de modo da PRÉVIA, por tipo (#3757).

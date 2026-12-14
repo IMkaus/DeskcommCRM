@@ -71,6 +71,13 @@ describe("blocos de agenda residentes", () => {
     expect(new Set(nomeadas)).toEqual(new Set([LIST, FIND]));
   });
 
+  it("o bloco da cadeia manda perguntar COM QUEM quando o serviço tem mais de uma pessoa", () => {
+    const cadeia = blocosDeAgendaResidentes([LIST, FIND]).find((b) => b.includes(LIST));
+    expect(cadeia).toContain("prestadores");
+    expect(cadeia).toContain("com quem ele prefere");
+    expect(cadeia).toContain("owner_user_id");
+  });
+
   it("nenhum bloco devolvido é vazio (guarda de vacuidade)", () => {
     for (const ids of [[LIST, FIND, BOOK], [LIST, FIND], [FIND], [BOOK]]) {
       for (const bloco of blocosDeAgendaResidentes(ids)) {

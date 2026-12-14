@@ -48,6 +48,8 @@ export interface TipoRow {
   location_kind: string;
   location_details: string | null;
   default_owner_user_id: string | null;
+  /** Quem faz este serviço (migration 0662). Ausente/vazio = só o responsável padrão. */
+  prestadores_ids?: string[];
   requires_confirmation: boolean;
   is_active: boolean;
   reminder_enabled: boolean;
@@ -109,6 +111,7 @@ interface Rascunho {
   duration_minutes: number;
   location_kind: string;
   default_owner_user_id: string;
+  prestadores: string[];
 }
 
 const VAZIO: Rascunho = {
@@ -117,6 +120,7 @@ const VAZIO: Rascunho = {
   duration_minutes: 30,
   location_kind: "in_person",
   default_owner_user_id: "",
+  prestadores: [],
 };
 
 /**
@@ -486,6 +490,61 @@ function LembreteDoCompromisso({
   );
 }
 
+/** Quem faz o serviço hoje: o conjunto gravado mais o responsável padrão (que sempre faz). */
+function quemFaz(tipo: TipoRow): string[] {
+  return [...new Set([...(tipo.prestadores_ids ?? []), ...(tipo.default_owner_user_id ? [tipo.default_owner_user_id] : [])])];
+}
+
+/**
+ * QUEM FAZ ESTE SERVIÇO — várias pessoas por serviço (migration 0662).
+ *
+ * A pessoa de "Quem atende" é o responsável padrão e SEMPRE faz o serviço (o servidor a acrescenta); as caixas
+ * abaixo dizem quem mais faz. Com 2+ pessoas a IA pergunta "com quem prefere?" antes de marcar.
+ */
+function QuemFaz({
+  pessoas,
+  marcados,
+  onChange,
+  nome,
+  testid,
+}: {
+  pessoas: Array<{ id: string; nome: string }>;
+  marcados: string[];
+  onChange?: (ids: string[]) => void;
+  /** Com `nome`, o campo entra no FormData (formulário não controlado). */
+  nome?: string;
+  testid: string;
+}) {
+  const t = useT();
+  return (
+    <fieldset className="flex flex-col gap-1 text-xs text-text-muted sm:col-span-2" data-testid={testid}>
+      <legend className="mb-1 font-medium">{t("Quem faz este serviço")}</legend>
+      <div className="flex flex-wrap gap-x-4 gap-y-1">
+        {pessoas.map((p) => (
+          <label key={p.id} className="flex items-center gap-1.5 text-sm text-text">
+            <input
+              type="checkbox"
+              name={nome}
+              value={p.id}
+              {...(onChange
+                ? {
+                    checked: marcados.includes(p.id),
+                    onChange: (e: React.ChangeEvent<HTMLInputElement>) =>
+                      onChange(e.target.checked ? [...marcados, p.id] : marcados.filter((i) => i !== p.id)),
+                  }
+                : { defaultChecked: marcados.includes(p.id) })}
+            />
+            {p.nome}
+          </label>
+        ))}
+      </div>
+      <span className="text-[11px]">
+        {t("Com mais de uma pessoa, a IA pergunta ao cliente com quem prefere. Quem está em “Quem atende” sempre faz o serviço.")}
+      </span>
+    </fieldset>
+  );
+}
+
 export function TiposDeAgendamentoClient({
   tiposIniciais,
   canais = [],
@@ -564,13 +623,25 @@ export function TiposDeAgendamentoClient({
    * transformaria "Definir depois" num controle decorativo, e deixar um tipo sem
    * dono continua sendo escolha legítima de quem opera.
    */
-  const [rascunho, setRascunho] = React.useState<Rascunho>(() => ({
-    ...VAZIO,
-    default_owner_user_id: usuarioAtualId,
-  }));
+  const rascunhoInicial = React.useCallback(
+    (): Rascunho => ({ ...VAZIO, default_owner_user_id: usuarioAtualId, prestadores: [usuarioAtualId] }),
+    [usuarioAtualId],
+  );
+  const [rascunho, setRascunho] = React.useState<Rascunho>(rascunhoInicial);
   const [salvando, setSalvando] = React.useState(false);
   const [editandoId, setEditandoId] = React.useState<string | null>(null);
   const [servicoId, setServicoId] = React.useState<string | null>(null);
+
+  /** Liga/desliga uma pessoa num serviço: manda o conjunto inteiro (o servidor cuida do padrão). */
+  async function alternarPrestador(tipo: TipoRow, pessoaId: string, marcado: boolean) {
+    // Só pessoas que ainda são da equipe: um ex-membro no conjunto faria o servidor recusar o PATCH.
+    const atual = quemFaz(tipo).filter((i) => pessoas.some((p) => p.id === i));
+    const novo = marcado ? [...atual, pessoaId] : atual.filter((i) => i !== pessoaId);
+    await comErro(
+      () => apiClient.patch("/api/v1/agenda/tipos", { id: tipo.id, prestadores_ids: novo }),
+      t("Salvo."),
+    );
+  }
 
   async function comErro(acao: () => Promise<unknown>, mensagem: string) {
     setSalvando(true);
@@ -610,12 +681,13 @@ export function TiposDeAgendamentoClient({
                       ...(rascunho.default_owner_user_id
                         ? { default_owner_user_id: rascunho.default_owner_user_id }
                         : {}),
+                      ...(rascunho.prestadores.length > 0 ? { prestadores_ids: rascunho.prestadores } : {}),
                     }),
                   t("Tipo de agendamento criado."),
                 );
                 if (feito) {
                   setCriando(false);
-                  setRascunho(VAZIO);
+                  setRascunho(rascunhoInicial());
                 }
               }}
             >
@@ -699,6 +771,14 @@ export function TiposDeAgendamentoClient({
               </label>
               <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={serviceDraft} onChange={(e) => setServiceDraft(e.target.checked)}/>{t("Criar como serviço em rascunho")}</label>
               {serviceDraft && <p className="text-sm text-text-muted">{t("Depois de criar, abra Serviço e horários para configurar e ativar. Nenhuma reserva é oferecida antes da ativação.")}</p>}
+              {!serviceDraft && (
+                <QuemFaz
+                  testid="novo-tipo-quem-faz"
+                  pessoas={pessoas}
+                  marcados={rascunho.prestadores}
+                  onChange={(ids) => setRascunho((r) => ({ ...r, prestadores: ids }))}
+                />
+              )}
               <div className="flex justify-end gap-2 sm:col-span-2">
                 <Button type="button" variant="ghost" size="sm" onClick={() => setCriando(false)}>
                   {t("Cancelar")}
@@ -767,7 +847,15 @@ export function TiposDeAgendamentoClient({
               <span className="text-xs tabular-nums text-text-muted">{tipo.duration_minutes} min</span>
               <span className="text-xs text-text-muted">{t(rotuloDe(LOCAIS, tipo.location_kind))}</span>
               {tipo.service_enabled && <span className="text-xs text-text-muted">{tipo.booking_mode === "collective_limited" ? `${t("Coletivo com capacidade")} · ${tipo.service_capacity}` : tipo.booking_mode === "collective_unlimited" ? t("Coletivo sem limite automático") : t("Individual por profissional")}</span>}
-              {!tipo.default_owner_user_id && !tipo.service_enabled ? (
+              {(tipo.prestadores_ids?.length ?? 0) > 1 ? (
+                <span data-testid={`prestadores-${tipo.id}`} className="text-xs text-text-muted">
+                  {t("Quem faz")}:{" "}
+                  {(tipo.prestadores_ids ?? [])
+                    .map((id) => pessoas.find((p) => p.id === id)?.nome ?? "?")
+                    .join(", ")}
+                </span>
+              ) : null}
+              {!tipo.default_owner_user_id && !tipo.service_enabled && (tipo.prestadores_ids?.length ?? 0) === 0 ? (
                 // O aviso existe porque o sintoma é MUDO: sem dono, a tela de
                 // marcar simplesmente não mostra horário, sem dizer por quê.
                 //
@@ -901,6 +989,10 @@ export function TiposDeAgendamentoClient({
                         // voltar — que é o laço de retorno correto.
                         default_owner_user_id:
                           String(dados.get("default_owner_user_id") ?? "") || null,
+                        // O conjunto inteiro; o servidor garante que o responsável padrão está nele.
+                        ...(tipo.prestadores_ids !== undefined
+                          ? { prestadores_ids: dados.getAll("prestadores").map(String) }
+                          : {}),
                         // Caixa desmarcada não aparece no `FormData` — daí a
                         // comparação, e não um `Boolean(...)` do valor ausente.
                         // Vazio é uma ESCOLHA (voltar a digitar na hora), e
@@ -1012,6 +1104,12 @@ export function TiposDeAgendamentoClient({
                       ))}
                     </select>
                   </label>
+                  <QuemFaz
+                    testid={`editar-quem-faz-${tipo.id}`}
+                    nome="prestadores"
+                    pessoas={pessoas}
+                    marcados={quemFaz(tipo)}
+                  />
                   <label className="flex flex-col gap-1 text-xs text-text-muted">
                     {t("Preço padrão")}
                     <input
@@ -1139,6 +1237,34 @@ export function TiposDeAgendamentoClient({
       <MeetComAcessoAberto ligadoInicial={meetAbertoLigado} podeMudar={podeMudarMeetAberto}/>
       <DiasBloqueados podeEditar={podeEditar}/>
       </div></details>
+
+      {podeEditar && pessoas.length > 1 && tiposIniciais.some((tp) => tp.is_active) ? (
+        // A MESMA informação vista por PESSOA: "o que o Kel faz?". Cada caixa é um PATCH do serviço (o conjunto
+        // inteiro), então as duas visões nunca divergem.
+        <details data-testid="por-pessoa" className="rounded-lg border border-border bg-surface p-3">
+          <summary className="cursor-pointer text-sm font-medium text-text">{t("Por pessoa: o que cada um faz")}</summary>
+          <div className="mt-3 grid gap-4 sm:grid-cols-2">
+            {pessoas.map((p) => (
+              <fieldset key={p.id} data-testid={`por-pessoa-${p.id}`} className="flex flex-col gap-1">
+                <legend className="mb-1 text-sm font-medium text-text">{p.nome}</legend>
+                {tiposIniciais
+                  .filter((tp) => tp.is_active)
+                  .map((tp) => (
+                    <label key={tp.id} className="flex items-center gap-1.5 text-sm text-text">
+                      <input
+                        type="checkbox"
+                        checked={quemFaz(tp).includes(p.id)}
+                        disabled={salvando}
+                        onChange={(e) => alternarPrestador(tp, p.id, e.target.checked)}
+                      />
+                      {tp.name}
+                    </label>
+                  ))}
+              </fieldset>
+            ))}
+          </div>
+        </details>
+      ) : null}
     </div>
   );
 }

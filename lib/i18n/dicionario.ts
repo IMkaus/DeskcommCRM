@@ -3071,6 +3071,13 @@ export const DICIONARIO: Traducoes = {
   // ─── Kanban ───
   "Apenas atrasados": { es: "Solo atrasados" },
   "Sem responsável": { es: "Sin responsable" },
+  "Quem faz este serviço": { es: "Quién hace este servicio" },
+  "Com mais de uma pessoa, a IA pergunta ao cliente com quem prefere. Quem está em “Quem atende” sempre faz o serviço.": {
+    es: "Con más de una persona, la IA pregunta al cliente con quién prefiere. Quien está en “Quién atiende” siempre hace el servicio.",
+  },
+  "Salvo.": { es: "Guardado." },
+  "Quem faz": { es: "Quién hace" },
+  "Por pessoa: o que cada um faz": { es: "Por persona: qué hace cada uno" },
   "Editar campos": { es: "Editar campos" },
   // Página inteira do negócio (#4151): o painel do quadro ganha o botão. O
   // caminho de volta ("Voltar") já existe no bloco de estados e avisos.
@@ -19249,7 +19256,6 @@ export const DICIONARIO: Traducoes = {
   "Pré-visualizando…": { es: "Vista previa…" },
   "Pré-visualização (até 5 linhas)": { es: "Vista previa (hasta 5 filas)" },
   "truncado": { es: "truncado" },
-  "Salvo.": { es: "Guardado." },
   "Carregando receitas…": { es: "Cargando recetas…" },
   "Prefixo:": { es: "Prefijo:" },
   "Não foi possível carregar as receitas.": { es: "No se pudieron cargar las recetas." },

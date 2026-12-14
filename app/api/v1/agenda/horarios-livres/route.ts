@@ -132,6 +132,8 @@ export async function GET(req: NextRequest): Promise<Response> {
       tipo_de_sistema_externo: { codigo: "agenda_tipo_de_sistema_externo", http: 422 },
       amigo_context_required: { codigo: "agenda_amigo_context_required", http: 422 },
       sem_responsavel: { codigo: "validation_failed", http: 422 },
+      prestador_obrigatorio: { codigo: "validation_failed", http: 422 },
+      prestador_invalido: { codigo: "validation_failed", http: 422 },
       jornada_mal_configurada: { codigo: "validation_failed", http: 422 },
       erro_interno: { codigo: "internal_error", http: 500 },
     };

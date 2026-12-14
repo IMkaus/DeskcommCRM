@@ -17,6 +17,7 @@
  * `ctx.organizationId` e filtra `organization_id` em toda query. Está escrito lá
  * dentro, e é o que separa esta chamada de um vazamento entre organizações.
  */
+import { ativosComNome } from "@/lib/agenda/prestadores";
 import { z } from "zod";
 import { AMIGO_CONTEXT_REQUIRED } from "@/lib/amigo/agenda";
 
@@ -137,7 +138,10 @@ export const crmListEventTypes: McpToolDefinition<typeof tiposShape> = {
     "`precisa_confirmacao: true` muda o que você diz depois de marcar — o horário fica reservado " +
     "AGUARDANDO a pessoa confirmar, não confirmado. " +
     "`a_ia_resume_o_pedido: true` — ao marcar esse tipo, escreva no campo `description` um resumo curto do que o cliente pediu. " +
-    "`a_ia_escolhe_o_titulo: true` — ao marcar esse tipo, escreva no campo `title` o título do evento no calendário.",
+    "`a_ia_escolhe_o_titulo: true` — ao marcar esse tipo, escreva no campo `title` o título do evento no calendário. " +
+    "`prestadores` — quando um atendimento tem MAIS DE UMA pessoa, pergunte ao cliente com quem prefere (pelos " +
+    "nomes) e passe o `atendente_id` escolhido em `owner_user_id` ao consultar horários e ao marcar; sem isso a " +
+    "consulta é recusada. Com uma pessoa só, não precisa perguntar.",
   inputSchema: tiposShape,
   category: "read",
   requiresRole: "agent",
@@ -147,9 +151,23 @@ export const crmListEventTypes: McpToolDefinition<typeof tiposShape> = {
     if (!r.ok) {
       return { tipos: [], motivo: r.codigo, mensagem: r.motivoParaCliente };
     }
+    // Quem faz cada serviço: só membros ativos, com o nome. Uma leitura de nomes para a lista toda.
+    const ativos = await ativosComNome(ctx.organizationId, [...new Set(r.tipos.flatMap((t) => t.prestadoresIds))]).catch(
+      () => [],
+    );
+    const porId = new Map(ativos.map((a) => [a.id, a]));
     return {
       ...(r.provider === "amigo" ? { provider: r.provider, provider_context: r.provider_context } : {}),
       tipos: r.tipos.map((t) => ({
+        // Só aparece quando o serviço tem pessoas definidas. Com 2+ a IA TEM de perguntar "com quem?" antes
+        // de consultar horário, e copiar o `atendente_id` escolhido para `owner_user_id`.
+        ...(t.prestadoresIds.length > 0
+          ? {
+              prestadores: prestadoresParaOModelo(
+                t.prestadoresIds.flatMap((id) => (porId.has(id) ? [porId.get(id)] : [])),
+              ),
+            }
+          : {}),
         // O SLUG vem primeiro, e o `id` NÃO vem: o slug existe para dar à IA um
         // handle que ela não alucina, e devolver o uuid ao lado convidaria o
         // modelo a mandá-lo onde slug é esperado.
@@ -225,7 +243,10 @@ const horariosLivresShape = {
         "Sozinho, recorta a resposta nesse dia; junto com 'dias_a_frente', é o PRIMEIRO dia do período. " +
         "Em pedido aberto, OMITA este campo — não mande null nem a data de hoje.",
     ),
-  owner_user_id: z.string().uuid().optional(),
+  owner_user_id: z.string().uuid().optional()
+    .describe("o `atendente_id` da pessoa que o cliente escolheu (vem de `prestadores`). Só é preciso quando mais de uma pessoa faz o atendimento."),
+  appointment_id: z.string().uuid().optional()
+    .describe("só ao REMARCAR: o `id` do compromisso a mudar. Os horários vêm da agenda de quem já atende esse compromisso (não precisa de `owner_user_id`)."),
   limite: z
     .number()
     .int()
@@ -487,9 +508,25 @@ export const crmFindFreeSlots: McpToolDefinition<typeof horariosLivresShape> = {
       );
     }
 
+    // Remarcar mantém a pessoa do compromisso, ainda que ela não faça mais o serviço: o dono vem do banco
+    // (filtrado pela organização), nunca do modelo.
+    let donoDoCompromisso: string | null = null;
+    if (input.appointment_id) {
+      const { data: compromisso } = await ctx.supabase
+        .from("calendar_appointments")
+        .select("owner_user_id")
+        .eq("id", input.appointment_id)
+        .eq("organization_id", ctx.organizationId)
+        .maybeSingle();
+      donoDoCompromisso = (compromisso?.owner_user_id as string | null | undefined) ?? null;
+    }
+
     const consulta = await horariosLivresDaOrg(ctx.supabase, ctx.organizationId, {
       eventTypeSlug: input.event_type_slug,
-      ownerUserId: input.owner_user_id ?? null,
+      ownerUserId: donoDoCompromisso ?? input.owner_user_id ?? null,
+      conferirPrestador: donoDoCompromisso === null,
+      // A IA nunca cai no responsável padrão em silêncio: com 2+ prestadores a consulta recusa e devolve quem faz.
+      semPedido: "exigir_escolha",
       de,
       ate,
       agora,
@@ -502,6 +539,7 @@ export const crmFindFreeSlots: McpToolDefinition<typeof horariosLivresShape> = {
         horarios: [],
         motivo: consulta.codigo,
         ...(consulta.provider ? { provider: consulta.provider, provider_context: consulta.provider_context } : {}),
+        ...(consulta.prestadores ? { prestadores: prestadoresParaOModelo(consulta.prestadores) } : {}),
         // A face do CLIENTE, nunca a do operador: `motivoParaOperador` nomeia
         // campo e pessoa, e o modelo repassa o que recebe (DECISÃO 20).
         mensagem: consulta.motivoParaCliente,
@@ -749,6 +787,17 @@ export const crmListAppointments: McpToolDefinition<typeof listarShape> = {
 // escrito para o operador e pode nomear campo e pessoa (DECISÃO 20).
 // ─────────────────────────────────────────────────────────────────────────────
 
+/**
+ * Os prestadores como o MODELO os vê: `atendente_id` para copiar em `owner_user_id`, `nome` para falar com o
+ * cliente. O id nunca vai dentro de texto de `mensagem` — só neste campo estruturado.
+ */
+function prestadoresParaOModelo(lista: unknown): Array<{ atendente_id: string; nome: string }> {
+  if (!Array.isArray(lista)) return [];
+  return lista.flatMap((p) =>
+    typeof p?.id === "string" ? [{ atendente_id: p.id, nome: typeof p.nome === "string" ? p.nome : "(sem nome)" }] : [],
+  );
+}
+
 /** O que o modelo ouve em cada recusa — e cada uma diz o que FAZER, não só o que não deu. */
 const ENSINO_POR_CODIGO: Record<string, string> = {
   agenda_horario_indisponivel:
@@ -757,6 +806,12 @@ const ENSINO_POR_CODIGO: Record<string, string> = {
     "esse horário está fora do expediente do atendente. Chame `crm_find_free_slots` e ofereça um dos que ele devolver — não insista no horário pedido.",
   agenda_tipo_desativado:
     "esse tipo de atendimento não está sendo agendado agora. Pergunte que outro atendimento serve, ou avise que alguém da equipe confirma.",
+  agenda_prestador_obrigatorio:
+    "mais de uma pessoa faz esse atendimento e NADA foi marcado. Pergunte ao cliente com quem prefere, usando " +
+    "os nomes de `prestadores`, e marque de novo com o `atendente_id` da pessoa escolhida em `owner_user_id`.",
+  agenda_prestador_invalido:
+    "essa pessoa não faz esse atendimento e NADA foi marcado. Pergunte ao cliente com quem prefere entre os " +
+    "`prestadores` e use o `atendente_id` da pessoa escolhida em `owner_user_id`.",
   agenda_sem_responsavel:
     "esse atendimento ainda não tem responsável definido. Não invente horários: avise que alguém da equipe confirma.",
   agenda_disponibilidade_invalida:
@@ -797,6 +852,7 @@ async function semDerrubarOTurno<T>(
             provider: "amigo",
           }
         : {}),
+      ...(e.details?.prestadores !== undefined ? { prestadores: prestadoresParaOModelo(e.details.prestadores) } : {}),
       mensagem:
         (e.code === "agenda_amigo_context_required"
           ? AMIGO_CONTEXT_REQUIRED
@@ -881,7 +937,8 @@ const marcarShape = {
   event_type_slug: z.string().min(1).describe("o identificador legível do tipo de atendimento"),
   starts_at: z.string().datetime({ offset: true }).describe("o instante exato do início, vindo de `crm_find_free_slots`"),
   contact_id: z.string().uuid().describe("quem vai ser atendido"),
-  owner_user_id: z.string().uuid().optional(),
+  owner_user_id: z.string().uuid().optional()
+    .describe("o `atendente_id` da pessoa que o cliente escolheu (vem de `prestadores`). Só é preciso quando mais de uma pessoa faz o atendimento."),
   participant_name: z.string().trim().min(1).max(120).optional().describe("Nome da pessoa atendida, quando é diferente do contato responsável. Não invente."),
   participants: z.array(z.string().trim().min(1).max(120)).min(1).max(20).optional().describe("Pessoas expressamente solicitadas para o mesmo serviço e horário. Reserva o grupo inteiro ou recusa sem criar parte dele."),
   expected_service_revision: z.number().int().positive().optional().describe("Revisão que voltou da consulta de serviço."),
@@ -1136,7 +1193,8 @@ const consultarEMarcarShape = {
         "É a hora que aparece em `quando` na consulta — a mesma do relógio de quem atende.",
     ),
   contact_id: z.string().uuid().describe("quem vai ser atendido"),
-  owner_user_id: z.string().uuid().optional(),
+  owner_user_id: z.string().uuid().optional()
+    .describe("o `atendente_id` da pessoa que o cliente escolheu (vem de `prestadores`). Só é preciso quando mais de uma pessoa faz o atendimento."),
   title: z.string().min(1).max(200).optional().describe(DESCRICAO_DO_CAMPO_TITULO),
   // Sem `description` aqui o modo "A IA resume o pedido" não funcionaria no caminho preferido da IA:
   // o zod descarta chave desconhecida.
@@ -1207,6 +1265,7 @@ export const crmFindAndBookAppointment: McpToolDefinition<typeof consultarEMarca
     const consulta = await horariosLivresDaOrg(ctx.supabase, ctx.organizationId, {
       eventTypeSlug: input.event_type_slug,
       ownerUserId: input.owner_user_id ?? null,
+      semPedido: "exigir_escolha",
       de,
       ate,
       agora,
@@ -1221,6 +1280,7 @@ export const crmFindAndBookAppointment: McpToolDefinition<typeof consultarEMarca
         horarios: [],
         motivo: consulta.codigo,
         ...(consulta.provider ? { provider: consulta.provider, provider_context: consulta.provider_context } : {}),
+        ...(consulta.prestadores ? { prestadores: prestadoresParaOModelo(consulta.prestadores) } : {}),
         // A face do CLIENTE, nunca a do operador (DECISÃO 20).
         mensagem: consulta.motivoParaCliente,
       };
@@ -1363,6 +1423,8 @@ export const crmRescheduleAppointment: McpToolDefinition<typeof remarcarShape> =
   name: "crm_reschedule_appointment",
   description:
     "Move um compromisso já marcado para outro horário, mantendo o mesmo cliente e o mesmo tipo. " +
+    "Se o atendimento tem mais de uma pessoa que o faz, ao consultar horários em `crm_find_free_slots` passe " +
+    "o `id` do compromisso em `appointment_id`: remarcar mantém a mesma pessoa. " +
     "Use quando o cliente pediu para mudar o dia ou a hora. " +
     "REMARCAR NÃO É CANCELAR E MARCAR DE NOVO: é o MESMO compromisso mudando de hora, o histórico " +
     "continua um só e o lembrete é refeito sozinho. Se você cancelar e marcar, o cliente recebe " +
