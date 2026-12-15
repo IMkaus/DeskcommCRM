@@ -101871,6 +101871,39 @@ alter table public.campaigns
 comment on column public.campaigns.intervalo_max_segundos is
   'Teto da faixa aleatória do intervalo entre envios; com ele, intervalo_segundos é o mínimo. Nulo = intervalo fixo.';
 
+-- ---- isolamento por organização que falta em banco ATUALIZADO (migration 9722, fork Scalium) ----
+-- Lista exata de 29 tabelas, medida em produção (15/12/2026). Ver o cabeçalho da migration.
+-- No fim do apêndice de propósito: depois de toda policy _select que a atualização cria.
+do $$
+declare t text;
+begin
+  foreach t in array array[
+    'agent_inbox_items', 'channel_knobs', 'channel_session_health', 'cron_jobs',
+    'disclosure_template_pointers', 'disclosure_template_versions',
+    'flywheel_distiller_proposals', 'job_queue', 'judge_alignment_pool', 'lead_checkpoints',
+    'lead_notes', 'lead_state', 'lead_state_transitions', 'metrics', 'org_memory_entries',
+    'org_memory_pointers', 'org_memory_versions', 'outbound_copies', 'pacing_ledger',
+    'playbook_pointers', 'playbook_versions', 'promise_table_pointers',
+    'promise_table_versions', 'reentry_knob_pointers', 'reentry_knob_versions',
+    'reentry_template_pointers', 'reentry_template_versions', 'send_ledger',
+    'skill_activations'
+  ] loop
+    if exists (select 1 from pg_class c
+                where c.relnamespace = 'public'::regnamespace and c.relname = t
+                  and c.relkind = 'r' and c.relrowsecurity)
+       and not exists (select 1 from pg_policy p
+                        join pg_class c on c.oid = p.polrelid
+                       where c.relnamespace = 'public'::regnamespace and c.relname = t
+                         and p.polpermissive) then
+      execute format(
+        'create policy tenant_isolation_%s_all on public.%I for all
+           using (organization_id in (select * from public.fn_user_org_ids()))
+           with check (organization_id in (select * from public.fn_user_org_ids()))',
+        t, t);
+    end if;
+  end loop;
+end $$;
+
 -- ---- posse dos objetos de public converge de novo, no fim do arquivo (migration 9651) ----
 --
 -- A chamada de cima alinhou o que o apêndice já tinha criado até os módulos serem reaplicados.
