@@ -48,7 +48,7 @@ export const maxDuration = 120;
  */
 const PASSOS_DEPOIS_DO_PORTAO = [
   "const r",
-  "if (r.enviadas > 0 || r.pulados > 0 || r.concluidas > 0 || r.promovidas > 0)",
+  "if (r.enviadas > 0 || r.pulados > 0 || r.concluidas > 0 || r.promovidas > 0 || r.resgatados > 0)",
   "return",
 ] as const;
 void PASSOS_DEPOIS_DO_PORTAO;

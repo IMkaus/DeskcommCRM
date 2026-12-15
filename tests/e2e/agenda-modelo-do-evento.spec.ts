@@ -27,7 +27,7 @@ import { escolherDiaDesenhado, irParaASemanaSeguinte } from "./helpers/agenda-se
  * ─── Como cada medida é feita ─────────────────────────────────────────────
  *
  * Geometria sai de `getBoundingClientRect` / `scrollWidth`, nunca a olho. O número de cada medida vai
- * para `.superpowers/evidence/titulo-do-evento/medidas-*.json` (pasta ignorada pelo git) junto com os
+ * para `evidence/titulo-do-evento/medidas-*.json` (versionado) junto com os
  * screenshots, para o relatório da prova citar o valor e não a impressão.
  *
  * ─── Por que `manager` e não o `admin` do seed ────────────────────────────
@@ -42,7 +42,7 @@ import { escolherDiaDesenhado, irParaASemanaSeguinte } from "./helpers/agenda-se
  * no banco — se o caso de espanhol falhasse no meio, restaurar pela tela falharia junto.
  */
 const RAIZ = path.resolve(__dirname, "../..");
-const EVIDENCIA = path.join(RAIZ, ".superpowers", "evidence", "titulo-do-evento");
+const EVIDENCIA = path.join(RAIZ, "evidence", "titulo-do-evento");
 fs.mkdirSync(EVIDENCIA, { recursive: true });
 
 // Login + criação de dois tipos + marcação pela grade: mais de uma jornada por caso.
