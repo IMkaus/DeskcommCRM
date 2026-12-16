@@ -82,6 +82,14 @@ export function ConexaoCaidaBanner({ caidas: doServidor }: { caidas: ConexaoCaid
     return () => clearInterval(id);
   }, []);
 
+  // Voltou tudo: o episódio dispensado acabou. Sem isto, a queda seguinte no
+  // mesmo estado nasceria já dispensada e ninguém seria avisado.
+  useEffect(() => {
+    if (caidas.length > 0) return;
+    localStorage.removeItem(CHAVE_DISPENSADA);
+    setDispensada(null);
+  }, [caidas]);
+
   if (caidas.length === 0 || dispensada === assinatura(caidas)) return null;
 
   const dispensar = () => {

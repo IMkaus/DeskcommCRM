@@ -101,4 +101,17 @@ describe("faixa de conexão caída", () => {
     await passar(30_000);
     expect(screen.getByRole("alert")).toBeVisible();
   });
+
+  it("dispensada, a conexão volta e cai DE NOVO no mesmo estado: a faixa avisa outra vez", async () => {
+    resposta = [vendasFailed];
+    render(view([vendasFailed]));
+    fireEvent.click(screen.getByRole("button", { name: "Dispensar aviso" }));
+
+    resposta = [];
+    await passar(30_000);
+    resposta = [vendasFailed];
+    await passar(30_000);
+
+    expect(screen.getByRole("alert")).toBeVisible();
+  });
 });
