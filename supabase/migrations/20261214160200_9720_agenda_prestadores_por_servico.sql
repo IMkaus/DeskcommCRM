@@ -68,16 +68,20 @@ grant all on public.calendar_event_type_owners to service_role;
 -- difere de duas.
 do $f$ begin perform public.fn_aplicar_travas_de_suporte(); end $f$;
 
--- Backfill UMA vez por tipo: o responsável que já existia vira o primeiro prestador. Só roda para
--- tipo SEM nenhum vínculo — assim um `update.sh` não ressuscita quem alguém tirou depois.
-insert into public.calendar_event_type_owners (organization_id, event_type_id, user_id)
-select t.organization_id, t.id, t.default_owner_user_id
-  from public.calendar_event_types t
- where t.default_owner_user_id is not null
-   and not exists (select 1 from public.calendar_event_type_owners o where o.event_type_id = t.id)
-   and exists (select 1 from public.user_organizations m
-                where m.user_id = t.default_owner_user_id and m.organization_id = t.organization_id)
-on conflict do nothing;
+-- Backfill só quando a função NASCE neste banco (tabela vazia): o responsável que já existia vira o
+-- primeiro prestador. Com vínculos gravados, tipo sem lista quer dizer "qualquer um da equipe", e
+-- reaplicar o baseline não pode fechá-lo nem ressuscitar quem alguém tirou.
+do $backfill_prestadores$ begin
+  if not exists (select 1 from public.calendar_event_type_owners) then
+    insert into public.calendar_event_type_owners (organization_id, event_type_id, user_id)
+    select t.organization_id, t.id, t.default_owner_user_id
+      from public.calendar_event_types t
+     where t.default_owner_user_id is not null
+       and exists (select 1 from public.user_organizations m
+                    where m.user_id = t.default_owner_user_id and m.organization_id = t.organization_id)
+    on conflict do nothing;
+  end if;
+end $backfill_prestadores$;
 
 comment on table public.calendar_event_type_owners is
   'Quem faz cada serviço (tipo de agendamento). Elegíveis = esta tabela; default_owner_user_id é o padrão da marcação sem escolha e pertence sempre ao conjunto.';

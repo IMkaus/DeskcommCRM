@@ -1,5 +1,6 @@
 // tests/invariants/agenda-prestadores-por-servico.test.ts
 import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
 import pg from "pg";
 import { afterAll, beforeAll, expect, it } from "vitest";
 
@@ -99,20 +100,40 @@ it("apagar o tipo leva os vínculos junto (cascata)", async () => {
   expect(r.rows[0].n).toBe(0);
 });
 
-it("o backfill espelha o dono padrão que já existia (o conjunto nunca nasce vazio)", async () => {
-  // Reaplica o bloco do apêndice do baseline no ponto onde o backfill roda: idempotente.
+// O bloco REAL do baseline, não uma cópia: é ele que o update do servidor reaplica.
+const backfill = /do \$backfill_prestadores\$[\s\S]*?end \$backfill_prestadores\$;/.exec(
+  readFileSync("supabase/baseline.sql", "utf8"),
+)?.[0];
+
+async function rodarBackfill(antes: (c: pg.PoolClient) => Promise<unknown>) {
+  const client = await pool.connect();
+  try {
+    await client.query("begin");
+    await antes(client);
+    await client.query(backfill!);
+    const r = await client.query("select user_id from calendar_event_type_owners where event_type_id=$1", [
+      tipoComPadrao,
+    ]);
+    return r.rows.map((x) => x.user_id);
+  } finally {
+    await client.query("rollback");
+    client.release();
+  }
+}
+
+it("onde a função NASCE (tabela vazia), o dono padrão vira o primeiro prestador", async () => {
+  expect(backfill, "bloco do backfill não achado no baseline").toBeDefined();
+  expect(await rodarBackfill((c) => c.query("delete from calendar_event_type_owners"))).toEqual([manager]);
+});
+
+// Na produção do fork a tabela já existe e tipo sem lista quer dizer "qualquer um da equipe"
+// (o "Diagnóstico Scalium" do André). Reaplicar o baseline não pode fechar esse tipo.
+it("onde já há vínculos, tipo sem lista continua sem lista", async () => {
   await pool.query(
-    `insert into public.calendar_event_type_owners (organization_id, event_type_id, user_id)
-     select t.organization_id, t.id, t.default_owner_user_id
-       from public.calendar_event_types t
-      where t.default_owner_user_id is not null
-     on conflict do nothing`,
+    "insert into calendar_event_type_owners(organization_id,event_type_id,user_id) values($1,$2,$3) on conflict do nothing",
+    [orgB, tipoB, dono],
   );
-  const r = await pool.query(
-    "select user_id from calendar_event_type_owners where event_type_id=$1",
-    [tipoComPadrao],
-  );
-  expect(r.rows.map((x) => x.user_id)).toEqual([manager]);
+  expect(await rodarBackfill(async () => {})).toEqual([]);
 });
 
 it("membro da organização LÊ o conjunto; quem é de outra organização não vê nada", async () => {
