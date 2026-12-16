@@ -36,7 +36,7 @@ async function fixture(owner = GOV_AGENT_A) {
   );
   await pool.query(
     "insert into calendar_appointments(id,organization_id,contact_id,owner_user_id,title,starts_at,ends_at,status) values($1,$2,$3,$4,'Consulta',now()+interval '5 days'+make_interval(hours=>$5::int),now()+interval '5 days 1 hour'+make_interval(hours=>$5::int),'confirmed')",
-    [id, GOV_ORG, contact, owner, 2 * seqCompromisso++],
+    [id, GOV_ORG, contact, owner, 24 * seqCompromisso++],
   );
   return { conn, cal, id, contact };
 }
@@ -809,7 +809,7 @@ it("compromisso encerrado em agenda indisponível sai da fila em vez de voltar a
     // 1. publica e converge com a agenda disponível — o caminho saudável. O
     //    compromisso é do passado porque o relato é de compromissos encerrados.
     await pool.query(
-      "update calendar_appointments set starts_at=now()-interval '2 hours',ends_at=now()-interval '1 hour' where id=$1",
+      "update calendar_appointments set starts_at=now()-interval '4 hours',ends_at=now()-interval '3 hours' where id=$1",
       [f.id],
     );
     expect(await reconcileAppointment(db, GOV_ORG, f.id, options)).toBe("processed");

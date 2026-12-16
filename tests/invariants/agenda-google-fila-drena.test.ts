@@ -141,8 +141,9 @@ beforeAll(() => {
     delete from public.calendar_appointments where organization_id = '${ORG}';
   `);
 
-  for (const c of CASOS) {
-    const inicio = `now() + ${c.dias} * interval '1 day'`;
+  for (const [i, c] of CASOS.entries()) {
+    // + 75 min por caso: o mesmo atendente não tem dois compromissos ao mesmo tempo (trava 9718 do fork).
+    const inicio = `now() + ${c.dias} * interval '1 day' + ${i * 75} * interval '1 minute'`;
     const evento = c.publicado ? `'evt-${c.id.slice(-3)}'` : "null";
     // `google_synced_at` preenchido = a linha já foi aceita pelo executor; quem
     // decide "nada pendente" é o par de revisões logo abaixo.

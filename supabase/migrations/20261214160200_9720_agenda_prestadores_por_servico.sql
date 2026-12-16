@@ -48,12 +48,12 @@ create policy calendar_event_type_owners_select on public.calendar_event_type_ow
 drop policy if exists calendar_event_type_owners_write on public.calendar_event_type_owners;
 create policy calendar_event_type_owners_write on public.calendar_event_type_owners
   using (
-    public.fn_is_platform_admin()
+    public.fn_is_platform_admin_full()
     or ((organization_id in (select public.fn_user_org_ids()))
         and public.fn_role_at_least(organization_id, 'manager'))
   )
   with check (
-    public.fn_is_platform_admin()
+    public.fn_is_platform_admin_full()
     or ((organization_id in (select public.fn_user_org_ids()))
         and public.fn_role_at_least(organization_id, 'manager'))
   );

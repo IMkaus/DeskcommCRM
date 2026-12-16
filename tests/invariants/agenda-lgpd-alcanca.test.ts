@@ -45,7 +45,8 @@ beforeAll(() => {
       on conflict (id) do nothing;
   `);
 
-  for (const contato of [ALVO, VIZINHO]) {
+  // O vizinho cai no dia seguinte: o mesmo atendente não tem dois compromissos ao mesmo tempo (trava 9718 do fork).
+  for (const [i, contato] of [ALVO, VIZINHO].entries()) {
     sql(`
       insert into public.calendar_appointments
         (organization_id, contact_id, owner_user_id, title, description, notes,
@@ -53,7 +54,7 @@ beforeAll(() => {
       select '${ORG}', '${contato}', '${DONO}',
              'Consulta — ' || c.name, 'primeira avaliacao',
              'queixa: dor lombar ha 3 meses', 'Rua das Flores, 100',
-             '2026-03-10 14:00:00+00', '2026-03-10 15:00:00+00', 'completed'
+             timestamptz '2026-03-10 14:00:00+00' + ${i} * interval '1 day', timestamptz '2026-03-10 15:00:00+00' + ${i} * interval '1 day', 'completed'
         from public.contacts c
        where c.id = '${contato}'
          and not exists (

@@ -91,7 +91,8 @@ function semear(): void {
       on conflict (id) do nothing;
   `);
 
-  for (const caso of CASOS) {
+  // Um horário por caso: o mesmo atendente não tem dois compromissos ao mesmo tempo (trava 9718 do fork).
+  for (const [indiceDoCaso, caso] of CASOS.entries()) {
     const contato = contatoDe(caso.chave);
     const conversa = conversaDe(caso.chave);
     const mensagem = mensagemDe(caso.chave);
@@ -111,7 +112,8 @@ function semear(): void {
         (id, organization_id, contact_id, conversation_id, owner_user_id, title,
          starts_at, ends_at, status, cancelled_at)
         values ('${agenda}', '${GOV_ORG}', '${contato}', '${conversa}', '${GOV_AGENT_A}',
-                'A9 ${caso.rotulo}', now() + interval '1 day', now() + interval '1 day 1 hour',
+                'A9 ${caso.rotulo}', now() + interval '1 day' + make_interval(hours => ${indiceDoCaso * 2}),
+                now() + interval '1 day 1 hour' + make_interval(hours => ${indiceDoCaso * 2}),
                 '${caso.status}', null)
         on conflict (id) do nothing;
     `);

@@ -99,12 +99,15 @@ describe("a guarda barra o duplo clique", () => {
 });
 
 describe("o que a guarda NÃO barra — e é aqui que ela se distingue da que foi recusada", () => {
-  it("o ENCAIXE por sobreposição continua permitido: 14h-15h e 14h30-15h30, mesmo dono", () => {
-    // Se alguém trocar este índice por `exclude using gist`, os testes de barrar
-    // acima continuam verdes e SÓ este fica vermelho. Ele é a régua.
+  it("FORK SCALIUM: o ENCAIXE por sobreposição é RECUSADO: 14h-15h e 14h30-15h30, mesmo dono", () => {
+    // DIVERGÊNCIA DE PRODUTO, DECIDIDA PELO DONO (13/10/2026): no original o encaixe é permitido e
+    // este caso é a régua contra `exclude using gist`. No fork Scalium nenhum atendente tem dois
+    // compromissos ao mesmo tempo — é exatamente o que a `calendar_appointments_sem_sobreposicao`
+    // (migration 9718) faz. A asserção inverte de propósito; se um dia o dono voltar atrás, volta
+    // para `toBe(true)` junto com a remoção da trava.
     expect(
       marca(base(DONO, "2026-11-10 14:30:00+00", "2026-11-10 15:30:00+00")),
-    ).toBe(true);
+    ).toBe(false);
   });
 
   it("dois atendentes DIFERENTES no mesmo instante: os dois entram", () => {
