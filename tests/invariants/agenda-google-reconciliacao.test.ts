@@ -11,6 +11,8 @@ const pool = new pg.Pool({
 });
 beforeAll(() => seedGov());
 afterAll(() => pool.end());
+// Horário próprio por compromisso: o mesmo atendente não tem dois compromissos ao mesmo tempo (trava 9718 do fork).
+let seqCompromisso = 0;
 async function fixture(owner = GOV_AGENT_A) {
   const conn = randomUUID(),
     cal = randomUUID(),
@@ -33,8 +35,8 @@ async function fixture(owner = GOV_AGENT_A) {
     [cal, GOV_ORG, conn],
   );
   await pool.query(
-    "insert into calendar_appointments(id,organization_id,contact_id,owner_user_id,title,starts_at,ends_at,status) values($1,$2,$3,$4,'Consulta',now()+interval '5 days',now()+interval '5 days 1 hour','confirmed')",
-    [id, GOV_ORG, contact, owner],
+    "insert into calendar_appointments(id,organization_id,contact_id,owner_user_id,title,starts_at,ends_at,status) values($1,$2,$3,$4,'Consulta',now()+interval '5 days'+make_interval(hours=>$5::int),now()+interval '5 days 1 hour'+make_interval(hours=>$5::int),'confirmed')",
+    [id, GOV_ORG, contact, owner, 2 * seqCompromisso++],
   );
   return { conn, cal, id, contact };
 }

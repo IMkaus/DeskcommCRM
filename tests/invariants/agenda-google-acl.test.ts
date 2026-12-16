@@ -9,6 +9,8 @@ const pool = new pg.Pool({
 });
 const orgA = randomUUID(),
   orgB = randomUUID();
+// Horário próprio por compromisso: o mesmo atendente não tem dois compromissos ao mesmo tempo (trava 9718 do fork).
+let seqCompromisso = 0;
 async function fixture(org: string, owner: string | null) {
   const id = randomUUID(),
     conn = randomUUID(),
@@ -24,8 +26,8 @@ async function fixture(org: string, owner: string | null) {
     );
   }
   await pool.query(
-    "insert into calendar_appointments(id,organization_id,owner_user_id,title,starts_at,ends_at,google_next_attempt_at) values($1,$2,$3,'Local',now()+interval '3 days',now()+interval '3 days 1 hour',now()+interval '1 day')",
-    [id, org, owner],
+    "insert into calendar_appointments(id,organization_id,owner_user_id,title,starts_at,ends_at,google_next_attempt_at) values($1,$2,$3,'Local',now()+interval '3 days'+make_interval(hours=>$4::int),now()+interval '3 days 1 hour'+make_interval(hours=>$4::int),now()+interval '1 day')",
+    [id, org, owner, 2 * seqCompromisso++],
   );
   return { id, conn, cal, org, owner };
 }

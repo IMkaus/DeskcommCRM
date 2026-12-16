@@ -50,9 +50,12 @@ async function comUsuario<T>(run: (db: pg.PoolClient) => Promise<T>): Promise<T>
   }
 }
 
+// Horário próprio por compromisso: o mesmo atendente não tem dois compromissos ao mesmo tempo (trava 9718 do fork), então cada um
+// cai numa janela diferente, em vez de todos às T+3h.
+let seqCompromisso = 0;
 async function compromisso(): Promise<string> {
   const id = randomUUID();
-  const inicio = new Date(Date.now() + 3 * 3_600_000);
+  const inicio = new Date(Date.now() + (3 + 2 * seqCompromisso++) * 3_600_000);
   await pool.query(
     "insert into calendar_appointments(id,organization_id,owner_user_id,title,starts_at,ends_at,status,time_zone,team_guest_user_ids) values($1,$2,$3,'Com a equipe',$4,$5,'confirmed','America/Sao_Paulo',$6::uuid[])",
     [id, org, manager, inicio, new Date(inicio.getTime() + 3_600_000), [bruna, caio]],

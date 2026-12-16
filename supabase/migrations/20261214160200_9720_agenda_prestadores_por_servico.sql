@@ -57,7 +57,16 @@ create policy calendar_event_type_owners_write on public.calendar_event_type_own
     or ((organization_id in (select public.fn_user_org_ids()))
         and public.fn_role_at_least(organization_id, 'manager'))
   );
-revoke all on public.calendar_event_type_owners from anon;
+revoke all on public.calendar_event_type_owners from public, anon;
+-- Privilégio explícito, do tamanho do uso (a RLS pede ler a todo membro e escrever a manager+):
+-- depois do corte da Supabase de 30/10/2026 a tabela nasce sem nenhum, e a Data API responde 42501.
+grant select, insert, update, delete on public.calendar_event_type_owners to authenticated;
+grant all on public.calendar_event_type_owners to service_role;
+
+-- Travas do modo somente leitura do suporte: o bloco da 0274 só cobre as tabelas que existiam
+-- ANTES dele; toda tabela criada depois chama a função, senão uma aplicação do baseline
+-- difere de duas.
+do $f$ begin perform public.fn_aplicar_travas_de_suporte(); end $f$;
 
 -- Backfill UMA vez por tipo: o responsável que já existia vira o primeiro prestador. Só roda para
 -- tipo SEM nenhum vínculo — assim um `update.sh` não ressuscita quem alguém tirou depois.
