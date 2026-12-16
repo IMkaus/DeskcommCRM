@@ -44,8 +44,8 @@ const HOTELARIA = "módulo hotelaria, fora do catálogo de quem não instalou ou
 const EDITAR_ASSISTENTES = "editar assistentes (só admin, por aplicativo conectado); nunca montada no turno do agente";
 
 const TETO: Readonly<Record<string, { tokens: number; motivo: string }>> = {
-  "crm_list_event_types": { tokens: 204, motivo: BASE },
-  "crm_find_free_slots": { tokens: 941, motivo: "#2889: a descrição passou a dizer que cada horário traz `dia` (data civil completa, AAAA-MM-DD) e que `dia` deve ser OMITIDO em pedido aberto; o esquema aceita null no `dia` e no `dias_a_frente` (anyOf), que é o que o GPT manda no opcional que não usa" },
+  "crm_list_event_types": { tokens: 335, motivo: BASE },
+  "crm_find_free_slots": { tokens: 1122, motivo: "#2889: a descrição passou a dizer que cada horário traz `dia` (data civil completa, AAAA-MM-DD) e que `dia` deve ser OMITIDO em pedido aberto; o esquema aceita null no `dia` e no `dias_a_frente` (anyOf), que é o que o GPT manda no opcional que não usa" },
   "crm_list_appointments": { tokens: 1478, motivo: BASE },
   "crm_search_contacts": { tokens: 135, motivo: BASE },
   "crm_get_contact": { tokens: 188, motivo: BASE },
@@ -131,8 +131,8 @@ const TETO: Readonly<Record<string, { tokens: number; motivo: string }>> = {
   "crm_list_webhook_sources": { tokens: 82, motivo: BASE },
   "crm_list_webhook_source_events": { tokens: 229, motivo: BASE },
   "crm_get_channel_status": { tokens: 94, motivo: "#5427, @diogoamorim2: estado da conexão de cada número, sem entrada; só leitura" },
-  "crm_get_ignored_device_messages": { tokens: 228, motivo: "mensagens do aparelho a ignorar, por canal: leitura da lista; só administrador, fora do turno do agente (`apenasHumano`)" },
-  "crm_set_ignored_device_messages": { tokens: 362, motivo: "mensagens do aparelho a ignorar, por canal: grava a lista (texto que a mensagem contém); só administrador, fora do turno do agente (`apenasHumano`)" },
+  "crm_get_ignored_device_messages": { tokens: 224, motivo: "mensagens do aparelho a ignorar, por canal: leitura da lista; só administrador, fora do turno do agente (`apenasHumano`)" },
+  "crm_set_ignored_device_messages": { tokens: 354, motivo: "mensagens do aparelho a ignorar, por canal: grava a lista (texto que a mensagem contém); só administrador, fora do turno do agente (`apenasHumano`)" },
   "crm_list_automation_rules": { tokens: 99, motivo: BASE },
   "crm_list_automation_runs": { tokens: 229, motivo: BASE },
   "crm_list_team_members": { tokens: 154, motivo: BASE },
@@ -149,18 +149,18 @@ const TETO: Readonly<Record<string, { tokens: number; motivo: string }>> = {
   },
   "crm_list_human_cases": { tokens: 149, motivo: BASE },
   "crm_get_human_case": { tokens: 208, motivo: BASE },
-  "crm_find_and_book_appointment": { tokens: 1155, motivo: BASE },
-  "crm_book_appointment": { tokens: 1330, motivo: BASE },
-  "crm_reschedule_appointment": { tokens: 610, motivo: "DES-1952: ganhou `idempotency_key` opcional (+38) — repetir a remarcação com a mesma chave não remarca de novo, no local e no Amigo (pedido do DeskVoice, R7). Base: 572" },
+  "crm_find_and_book_appointment": { tokens: 1418, motivo: BASE },
+  "crm_book_appointment": { tokens: 1566, motivo: BASE },
+  "crm_reschedule_appointment": { tokens: 651, motivo: "DES-1952: ganhou `idempotency_key` opcional (+38) — repetir a remarcação com a mesma chave não remarca de novo, no local e no Amigo (pedido do DeskVoice, R7). Base: 572" },
   "crm_cancel_appointment": { tokens: 275, motivo: BASE },
   "crm_confirm_appointment": { tokens: 318, motivo: BASE },
-  "crm_set_appointment_outcome": { tokens: 263, motivo: BASE },
+  "crm_set_appointment_outcome": { tokens: 260, motivo: BASE },
   "crm_delete_task": {
     tokens: 194,
     motivo:
       "ferramenta exclusiva do #4516 (a main nao tem esta): exclusao pelo MCP, medida na criacao (2026-11-12); +8 quando a descricao passou a apontar para `crm_update_task` com status done, e nao para a `crm_complete_task` que saiu (2026-11-30)",
   },
-  "crm_create_lead": { tokens: 1003, motivo: "referencia_externa (Spec 25 R5): +70 do item escolhido e do funil opcional; a forma é conferida por refine, sem padrão no esquema" },
+  "crm_create_lead": { tokens: 998, motivo: "referencia_externa (Spec 25 R5): +70 do item escolhido e do funil opcional; a forma é conferida por refine, sem padrão no esquema" },
   "crm_update_lead": {
     tokens: 966,
     motivo:
@@ -361,7 +361,11 @@ const TETO: Readonly<Record<string, { tokens: number; motivo: string }>> = {
 // +105 em `crm_get_lead_attachment` (o link curto, quando entregar o arquivo e
 // o aviso de que ele expira). MEDIDO pelo próprio teste nesta árvore, não
 // somado à mão: 51404.
-const TETO_TOTAL = 51404;
+// Fork Scalium (atualização de 14/12/2026): +852. O título/descrição do evento (9719) e a escolha do
+// prestador (9720) aumentam `crm_book_appointment` (+236), `crm_find_and_book_appointment` (+263),
+// `crm_find_free_slots` (+181), `crm_list_event_types` (+131) e `crm_reschedule_appointment` (+41);
+// quatro tetos descem alguns tokens para não sobrar folga.
+const TETO_TOTAL = 52256;
 
 const VARIANTE = "schedule_followup (com negócio)";
 

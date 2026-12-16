@@ -34,7 +34,7 @@ export function PlatformModeBanner() {
   const t = useT();
   return (
     <div role="region" aria-label={t("Modo Plataforma")} className="sticky top-0 z-40 w-full bg-bg">
-      <div className="flex h-10 w-full items-center justify-between border-b border-border-strong bg-surface-elevated px-4 text-text">
+      <div className="flex h-10 w-full items-center justify-between border-b border-border bg-surface-elevated px-4 text-text">
         <div className="flex items-center gap-2 text-sm">
           <span data-sinal="" className="h-[7px] w-[7px] shrink-0 rounded-full" aria-hidden />
           <Buildings size={18} weight="fill" aria-hidden />

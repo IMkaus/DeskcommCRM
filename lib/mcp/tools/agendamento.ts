@@ -152,7 +152,7 @@ export const crmListEventTypes: McpToolDefinition<typeof tiposShape> = {
       return { tipos: [], motivo: r.codigo, mensagem: r.motivoParaCliente };
     }
     // Quem faz cada serviço: só membros ativos, com o nome. Uma leitura de nomes para a lista toda.
-    const ativos = await ativosComNome(ctx.organizationId, [...new Set(r.tipos.flatMap((t) => t.prestadoresIds))]).catch(
+    const ativos = await ativosComNome(ctx.organizationId, [...new Set(r.tipos.flatMap((t) => t.prestadoresIds ?? []))]).catch(
       () => [],
     );
     const porId = new Map(ativos.map((a) => [a.id, a]));
@@ -161,10 +161,10 @@ export const crmListEventTypes: McpToolDefinition<typeof tiposShape> = {
       tipos: r.tipos.map((t) => ({
         // Só aparece quando o serviço tem pessoas definidas. Com 2+ a IA TEM de perguntar "com quem?" antes
         // de consultar horário, e copiar o `atendente_id` escolhido para `owner_user_id`.
-        ...(t.prestadoresIds.length > 0
+        ...((t.prestadoresIds?.length ?? 0) > 0
           ? {
               prestadores: prestadoresParaOModelo(
-                t.prestadoresIds.flatMap((id) => (porId.has(id) ? [porId.get(id)] : [])),
+                (t.prestadoresIds ?? []).flatMap((id) => (porId.has(id) ? [porId.get(id)] : [])),
               ),
             }
           : {}),

@@ -12,7 +12,8 @@
 import { randomUUID } from "node:crypto";
 
 import { fail, ok } from "@/lib/api/wrappers";
-import { loadAuthUser, resolveActiveOrg } from "@/lib/auth/server";
+import { orgAtivaDaApi } from "@/lib/auth/require-role";
+import { loadAuthUser } from "@/lib/auth/server";
 import { listarConexoesCaidas } from "@/lib/channels/health";
 import { createAdminClient } from "@/lib/supabase/admin";
 
@@ -22,7 +23,9 @@ export async function GET(): Promise<Response> {
   const requestId = randomUUID();
   const user = await loadAuthUser();
   if (!user) return fail("unauthenticated", "Auth required.", 401, { requestId });
-  const activeOrg = await resolveActiveOrg(user);
+  const ativa = await orgAtivaDaApi(user, requestId);
+  if (!ativa.ok) return ativa.response;
+  const activeOrg = ativa.org;
   if (!activeOrg) return fail("forbidden_tenant", "Nenhuma organização ativa.", 403, { requestId });
 
   const caidas = await listarConexoesCaidas(createAdminClient(), activeOrg.orgId);

@@ -257,6 +257,8 @@ describe("createSupabaseSilenceSweepDb — a consulta de PRODUÇÃO", () => {
   it("⭐ o histórico filtra organização, fluxo e estados encerrados, e soma a última mensagem", async () => {
     const { client, chamadas } = fakeSupabase([
       [conversa("respondeu", {})],
+      // fork Scalium: quem só tem negócio perdido sai do silêncio — a consulta de crm_leads vem antes do histórico.
+      [],
       [
         { contact_id: "respondeu", completed_at: "2026-09-27T09:00:00.000Z", updated_at: "2026-09-27T09:00:00.000Z" },
         { contact_id: "respondeu", completed_at: null, updated_at: "2026-09-20T09:00:00.000Z" },

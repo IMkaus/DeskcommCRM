@@ -1053,7 +1053,7 @@ export function InboxFilters({ value, onChange, filas: filasDaOrganizacao, abasI
                   "flex h-9 shrink-0 items-center gap-1 rounded-full border px-3 text-xs font-medium transition-colors md:hidden",
                   "focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2",
                   filtrosAtivos > 0
-                    ? "border-border-strong bg-accent-soft text-text"
+                    ? "border-border-control bg-accent-soft text-text"
                     : "border-border bg-transparent text-text-muted hover:bg-surface-elevated",
                 )}
               >
