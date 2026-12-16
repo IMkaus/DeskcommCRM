@@ -217,6 +217,36 @@ describe("deveRetomarSessao", () => {
   });
 });
 
+describe("sessão FAILED: o vigia REINICIA em vez de só ligar", () => {
+  const cfg = {
+    wahaBaseUrl: "http://127.0.0.1:9999",
+    wahaApiKey: "test-key",
+    intervalMs: 1,
+    redriveMinAgeMs: 0,
+    redriveBatchSize: 1,
+    redriveSpacingMs: 0,
+  };
+
+  // O WAHA mantém a sessão caída em memória: `start` responde 200 e não faz
+  // nada (2026.7.2, manager.core.ts — "Session is already running").
+  it("⭐ depois da espera chama /restart, nunca /start nem /logout", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      const { chamadas } = transporteQueResponde("FAILED");
+      const { pool } = bancoDaSessao({ status: "FAILED", last_status_change_at: new Date(), metadata: {} });
+
+      await reconcileSessions(pool, cfg, createLogger()); // primeira vista: só arma a espera
+      vi.setSystemTime(Date.now() + minutos(3));
+      await reconcileSessions(pool, cfg, createLogger());
+
+      expect(chamadas.filter((u) => u.includes("/restart"))).toHaveLength(1);
+      expect(chamadas.join(" ")).not.toMatch(/\/(start|logout)(\s|$)/);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
 describe("redrive pré-go-live", () => {
   it("não envia se a releitura da configuração falha", async () => {
     const send = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response());

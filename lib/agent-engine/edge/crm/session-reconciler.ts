@@ -114,6 +114,35 @@ async function startWahaSession(cfg: WatchdogConfig, name: string): Promise<bool
   }
 }
 
+/**
+ * Religa uma sessão FAILED. `start` não serve: o WAHA mantém a sessão caída em
+ * memória e responde 200 sem fazer nada ("Session is already running",
+ * manager.core.ts de 2026.7.2). `restart` derruba e recria o motor, sem logout.
+ */
+async function restartFailedSession(cfg: WatchdogConfig, name: string, log: Logger): Promise<boolean> {
+  let motivo: string;
+  try {
+    const res = await fetch(
+      `${cfg.wahaBaseUrl}/api/sessions/${encodeURIComponent(name)}/restart`,
+      {
+        method: 'POST',
+        headers: { 'X-Api-Key': cfg.wahaApiKey, 'Content-Type': 'application/json' },
+        body: JSON.stringify({}),
+        signal: AbortSignal.timeout(15_000),
+      },
+    );
+    if (res.ok) {
+      log.warn('watchdog: sessão FAILED reiniciada', { waha_session: name });
+      return true;
+    }
+    motivo = `HTTP ${res.status}`;
+  } catch (erro) {
+    motivo = erro instanceof Error ? erro.name : 'erro';
+  }
+  log.warn('watchdog: não consegui reiniciar a sessão FAILED', { waha_session: name, motivo });
+  return false;
+}
+
 async function fetchWahaSessions(cfg: WatchdogConfig): Promise<WahaSession[] | null> {
   try {
     const res = await fetch(`${cfg.wahaBaseUrl}/api/sessions?all=true`, {
@@ -331,7 +360,10 @@ export async function reconcileSessions(
 
     let nextStatus = wahaStatus;
     if (deveRetomarSessao(wahaStatus, s.name)) {
-      const started = await startWahaSession(cfg, s.name);
+      const started =
+        wahaStatus.toUpperCase() === 'FAILED'
+          ? await restartFailedSession(cfg, s.name, log)
+          : await startWahaSession(cfg, s.name);
       if (started) {
         nextStatus = 'STARTING';
         // O info sai só quando o espelho REALMENTE muda (logo abaixo, no
