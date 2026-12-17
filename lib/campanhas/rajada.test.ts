@@ -7,9 +7,10 @@
  */
 import { describe, expect, it } from "vitest";
 
-import { desfechoParaARajada, rodarEmRajada, type DesfechoDeUm } from "./rajada";
+import { criarSemaforo, desfechoParaARajada, rodarEmRajada, type DesfechoDeUm } from "./rajada";
 
-const CONFIG = { concorrencia: 4, intervaloEntreIniciosMs: 167, tamanhoDoLote: 24, prazoMs: 38_000 };
+// O prazo é ABSOLUTO (F3.1): o relógio de mentira começa em 0, então 38 s.
+const CONFIG = () => ({ intervaloEntreIniciosMs: 167, tamanhoDoLote: 24, prazoAte: 38_000, emVoo: criarSemaforo(4) });
 
 function cenario(opts: {
   pendentes: number;
@@ -53,7 +54,7 @@ function cenario(opts: {
 describe("rodarEmRajada", () => {
   it("manda a lista inteira numa rodada quando cabe no prazo, e conclui", async () => {
     const c = cenario({ pendentes: 60 });
-    const r = await rodarEmRajada(c.dep, CONFIG);
+    const r = await rodarEmRajada(c.dep, CONFIG());
     expect(r.enviadas).toBe(60);
     expect(r.concluidas).toBe(1);
     expect(c.concluiu).toBe(1);
@@ -62,7 +63,7 @@ describe("rodarEmRajada", () => {
 
   it("nunca começa mais de 6 envios por segundo", async () => {
     const c = cenario({ pendentes: 100, duracaoDoEnvioMs: 0 });
-    await rodarEmRajada(c.dep, CONFIG);
+    await rodarEmRajada(c.dep, CONFIG());
     for (let i = 1; i < c.inicios.length; i++) {
       expect(c.inicios[i]! - c.inicios[i - 1]!).toBeGreaterThanOrEqual(167);
     }
@@ -72,7 +73,7 @@ describe("rodarEmRajada", () => {
     // Envio instantâneo: o relógio de mentira soma as durações em série e não
     // mediria a concorrência — aqui quem manda é o espaçamento.
     const c = cenario({ pendentes: 1000, duracaoDoEnvioMs: 0 });
-    const r = await rodarEmRajada(c.dep, CONFIG);
+    const r = await rodarEmRajada(c.dep, CONFIG());
     // 38 s a 6 por segundo: 228 inícios, nunca a lista inteira.
     expect(r.enviadas).toBeGreaterThanOrEqual(220);
     expect(r.enviadas).toBeLessThanOrEqual(228);
@@ -88,7 +89,7 @@ describe("rodarEmRajada", () => {
           ? { enviadas: 0, pulados: 0, concluidas: 0, detalhe: "pausada:132015" }
           : { enviadas: 1, pulados: 0, concluidas: 0, detalhe: "enviado:sent:principal" },
     });
-    const r = await rodarEmRajada(c.dep, CONFIG);
+    const r = await rodarEmRajada(c.dep, CONFIG());
     // Os que já estavam em voo terminam (até 3 além do 5); nenhum começa depois.
     expect(c.enviados.length).toBeLessThanOrEqual(9);
     expect(r.detalhe).toMatch(/pausada:132015$/);
@@ -102,15 +103,15 @@ describe("rodarEmRajada", () => {
           ? { enviadas: 0, pulados: 0, concluidas: 0, detalhe: "limite:429" }
           : { enviadas: 1, pulados: 0, concluidas: 0, detalhe: "enviado:sent:principal" },
     });
-    const r = await rodarEmRajada(c.dep, CONFIG);
+    const r = await rodarEmRajada(c.dep, CONFIG());
     expect(c.enviados.length).toBeLessThan(15);
     expect(r.detalhe).toMatch(/limite:429$/);
   });
 
-  it("pausar pela tela entre um lote e outro para a rajada", async () => {
+  it("pausar pela tela para a rajada antes do próximo início (F3.1: não espera o lote)", async () => {
     const c = cenario({ pendentes: 100, emAndamentoAte: 1 });
-    const r = await rodarEmRajada(c.dep, CONFIG);
-    expect(r.enviadas).toBe(24); // só o primeiro lote
+    const r = await rodarEmRajada(c.dep, CONFIG());
+    expect(r.enviadas).toBe(1); // a pergunta é refeita antes de CADA início
     expect(r.detalhe).toMatch(/fora_de_andamento$/);
   });
 
@@ -125,7 +126,7 @@ describe("rodarEmRajada", () => {
         numero: id % 3 === 0 ? "vinculado" : "principal",
       }),
     });
-    const r = await rodarEmRajada(c.dep, CONFIG);
+    const r = await rodarEmRajada(c.dep, CONFIG());
     expect(r.enviadas).toBe(9);
     expect([...r.numeros].sort()).toEqual(["principal", "vinculado"]);
   });
@@ -138,7 +139,7 @@ describe("rodarEmRajada", () => {
           ? { enviadas: 0, pulados: 1, concluidas: 0, detalhe: "pulado:opt_out" }
           : { enviadas: 1, pulados: 0, concluidas: 0, detalhe: "enviado:sent:principal" },
     });
-    const r = await rodarEmRajada(c.dep, CONFIG);
+    const r = await rodarEmRajada(c.dep, CONFIG());
     expect(r.enviadas + r.pulados).toBe(30);
     expect(r.pulados).toBe(10);
   });

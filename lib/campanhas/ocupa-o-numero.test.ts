@@ -17,7 +17,7 @@ vi.mock("@/lib/agent-engine/pacing/store", () => ({
   recordSend: async () => undefined,
 }));
 
-import { rodarEmRajada, type DesfechoDeUm } from "@/lib/campanhas/rajada";
+import { criarSemaforo, rodarEmRajada, type DesfechoDeUm } from "@/lib/campanhas/rajada";
 import { ocupaONumero, rodarUmaRodadaDeCampanha } from "@/lib/campanhas/rodada";
 
 const r = (detalhe: string, concluidas = 0) => ({ concluidas, detalhe });
@@ -178,7 +178,7 @@ describe("a campanha RÁPIDA segue a mesma régua", () => {
           relogio += ms;
         },
       },
-      { concorrencia: 4, intervaloEntreIniciosMs: 167, tamanhoDoLote: 24, prazoMs: 38_000 },
+      { intervaloEntreIniciosMs: 167, tamanhoDoLote: 24, prazoAte: 38_000, emVoo: criarSemaforo(4) },
     );
   };
   const nada = { enviadas: 0, pulados: 0, concluidas: 0 };

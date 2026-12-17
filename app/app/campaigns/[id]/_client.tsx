@@ -50,10 +50,12 @@ import { VendasDaCampanha } from "../_components/VendasDaCampanha";
 import {
   VelocidadeDaCampanha,
   minutosParaEnviar,
+  ritmoDoCampo,
   variaveisParaOBroadcast,
   variaveisQueImpedemOBroadcast,
   type Velocidade,
 } from "../_components/VelocidadeDaCampanha";
+import { RAJADA, RITMO_DA_CAMPANHA_NOVA } from "@/lib/campanhas/rajada";
 import { minutosParaSegundos, segundosParaMinutos } from "@/lib/campanhas/minutos";
 
 export function DetalheDaCampanha({ id }: { id: string }) {
@@ -192,7 +194,7 @@ export function DetalheDaCampanha({ id }: { id: string }) {
                     : c.velocidade === "rapida"
                       ? t("Envio rápido: sai tudo em cerca de {n} min.").replace(
                           "{n}",
-                          String(minutosParaEnviar(c.snapshot_eligible ?? 0, "rapida")),
+                          String(minutosParaEnviar(c.snapshot_eligible ?? 0, "rapida", c.ritmo_por_minuto)),
                         )
                       : t("O envio segue o ritmo do número e pode levar horas.")
                 }`
@@ -605,6 +607,14 @@ function RitmoDaCampanha({ campanha }: { campanha: CampanhaDetalhada }) {
   const [inicio, setInicio] = useState(texto(campanha.janela_inicio_hora));
   const [fim, setFim] = useState(texto(campanha.janela_fim_hora));
   const [velocidade, setVelocidade] = useState<Velocidade>(campanha.velocidade ?? "gradual");
+  // F3.1: o ritmo que vale hoje. Rápida antiga (nulo) mostra o padrão do
+  // despacho, que é o que ela usa; quem passa agora para a rápida começa em 20.
+  const [ritmo, setRitmo] = useState(
+    String(
+      campanha.ritmo_por_minuto ??
+        (campanha.velocidade === "rapida" ? RAJADA.ritmoPadraoPorMinuto : RITMO_DA_CAMPANHA_NOVA),
+    ),
+  );
   const [emBaloes, setEmBaloes] = useState(campanha.split_messages === true);
   const ehOficial = campanha.message_mode === "template";
   // O broadcast só existe quando o provedor do número o faz (migration 0712), e
@@ -646,6 +656,8 @@ function RitmoDaCampanha({ campanha }: { campanha: CampanhaDetalhada }) {
         nome="r-velocidade"
         desabilitado={listaEntregue}
         transmissao={transmissaoNoNumero ? { variaveis: variaveisDoBroadcast } : null}
+        ritmo={ritmo}
+        onRitmoChange={setRitmo}
       />
       {listaEntregue && (
         <p className="text-sm text-muted-foreground" data-testid="broadcast-entregue">
@@ -726,6 +738,7 @@ function RitmoDaCampanha({ campanha }: { campanha: CampanhaDetalhada }) {
               intervalo_segundos: velocidadeEfetiva === "gradual" ? minutosParaSegundos(intervalo) : null,
               intervalo_max_segundos: velocidadeEfetiva === "gradual" ? minutosParaSegundos(intervaloMax) : null,
               ...(ehOficial && !listaEntregue ? { velocidade: velocidadeEfetiva } : {}),
+              ...(velocidadeEfetiva === "rapida" ? { ritmo_por_minuto: ritmoDoCampo(ritmo) } : {}),
               teto_diario: emBroadcast ? null : numero(tetoDia),
               teto_horario: emBroadcast ? null : numero(tetoHora),
               janela_inicio_hora: numero(inicio),

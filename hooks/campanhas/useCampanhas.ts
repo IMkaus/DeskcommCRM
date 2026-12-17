@@ -66,6 +66,8 @@ export interface CampanhaDetalhada extends CampanhaDaLista {
   atribuicao_dias?: number;
   /** Migration 0711: `rapida` = tudo de uma vez pelo número oficial; `gradual` = uma por minuto. */
   velocidade?: "gradual" | "rapida" | "transmissao";
+  /** Migration 9805 (F3.1): mensagens por minuto da rápida; nulo = o padrão do despacho. */
+  ritmo_por_minuto?: number | null;
   /** Migration 0712: o id do broadcast no provedor, depois que a lista foi entregue. */
   provider_broadcast_id?: string | null;
   /** Migration 0765: texto sai em balões, um por parágrafo. */

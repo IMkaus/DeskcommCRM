@@ -26,6 +26,7 @@ import {
 } from "@/lib/campanhas/conteudo-do-canal";
 import { colunasDaMidia } from "@/lib/campanhas/midia";
 import { gravarPool } from "@/lib/campanhas/pool-de-numeros";
+import { ritmoAoCriar } from "@/lib/campanhas/rajada";
 import { faixaDeIntervaloInvalida } from "@/lib/campanhas/ritmo";
 import {
   codificarCursor,
@@ -208,6 +209,7 @@ export async function POST(req: NextRequest): Promise<Response> {
       teto_diario: entrada.teto_diario ?? null,
       teto_horario: entrada.teto_horario ?? null,
       velocidade: velocidade.velocidade,
+      ritmo_por_minuto: ritmoAoCriar(velocidade.velocidade, entrada.ritmo_por_minuto),
       split_messages: entrada.split_messages ?? false,
       pipeline_id: entrada.pipeline_id ?? null,
       stage_id: entrada.stage_id ?? null,

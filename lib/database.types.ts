@@ -4872,6 +4872,9 @@ export type Database = {
           provider_template_language: string | null;
           provider_template_name: string | null;
           provider_template_variables: NonNullable<Json>;
+          rajada_ate: string | null;
+          rajada_dono: string | null;
+          ritmo_por_minuto: number | null;
           scheduled_at: string | null;
           snapshot_eligible: number;
           snapshot_excluded: number;
@@ -4922,6 +4925,9 @@ export type Database = {
           provider_template_language?: string | null;
           provider_template_name?: string | null;
           provider_template_variables?: NonNullable<Json>;
+          rajada_ate?: string | null;
+          rajada_dono?: string | null;
+          ritmo_por_minuto?: number | null;
           scheduled_at?: string | null;
           snapshot_eligible?: number;
           snapshot_excluded?: number;
@@ -4971,6 +4977,9 @@ export type Database = {
           provider_template_language?: string | null;
           provider_template_name?: string | null;
           provider_template_variables?: NonNullable<Json>;
+          rajada_ate?: string | null;
+          rajada_dono?: string | null;
+          ritmo_por_minuto?: number | null;
           scheduled_at?: string | null;
           snapshot_eligible?: number;
           snapshot_excluded?: number;
@@ -17659,6 +17668,10 @@ export type Database = {
       fn_telefone_variantes: { Args: { p_telefone: string }; Returns: string[] };
       fn_titular_apagado_a_pedido: {
         Args: { p_lid: string; p_org: string; p_telefone: string };
+        Returns: boolean;
+      };
+      fn_tomar_rajada: {
+        Args: { p_campaign_id: string; p_dono: string; p_segundos: number };
         Returns: boolean;
       };
       fn_upsert_wa_contact: {

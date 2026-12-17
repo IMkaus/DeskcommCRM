@@ -45,6 +45,11 @@ export const ritmoSchema = z.object({
    */
   velocidade: z.enum(VELOCIDADES_DA_CAMPANHA).optional(),
   /**
+   * Migration 9805 (F3.1). Mensagens por minuto da rajada (`rapida`); nulo =
+   * o padrão do despacho (`RAJADA.ritmoPadraoPorMinuto`). A faixa é a do CHECK.
+   */
+  ritmo_por_minuto: z.number().int().min(1).max(600).nullable().optional(),
+  /**
    * Migration 0765. Texto em balões, um por parágrafo; ausente = o que já está
    * (`false` numa campanha nova). Modelo aprovado nunca se divide.
    */

@@ -14,8 +14,10 @@
  * mesmo valor a todos. Com variável por pessoa a opção fica à vista, travada,
  * com o motivo — a mesma regra que a rota cobra (`decidirVelocidade`).
  */
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { useT } from "@/hooks/i18n/useT";
-import { RAJADA } from "@/lib/campanhas/rajada";
+import { intervaloDoRitmo } from "@/lib/campanhas/rajada";
 
 export type Velocidade = "gradual" | "rapida" | "transmissao";
 
@@ -47,21 +49,28 @@ export function variaveisQueImpedemOBroadcast(variaveis: VariavelParaOBroadcast[
   return variaveis.filter((v) => v.kind !== null && v.kind !== "fixed");
 }
 
-/** Mensagens por segundo da rajada, para a frase da tela. */
-export const POR_SEGUNDO_NA_RAPIDA = Math.round(1000 / RAJADA.intervaloEntreIniciosMs);
+/** O texto do campo vira número; em branco, o pedido fica de fora (o servidor decide). */
+export function ritmoDoCampo(texto: string): number | undefined {
+  return texto.trim() === "" ? undefined : Number(texto);
+}
 
 /**
- * Quanto tempo a lista leva, em minutos inteiros (no mínimo 1): na rápida, o
- * que cabe em cada rodada de um minuto; na gradual, uma por minuto.
+ * Quanto tempo a lista leva, em minutos inteiros (no mínimo 1): na rápida, no
+ * ritmo da campanha (F3.1; nulo = o padrão do despacho); na gradual, uma por
+ * minuto.
  */
-export function minutosParaEnviar(pessoas: number, velocidade: Velocidade): number {
+export function minutosParaEnviar(
+  pessoas: number,
+  velocidade: Velocidade,
+  ritmo?: number | null,
+): number {
   if (pessoas <= 0) return 0;
   if (velocidade === "gradual") return pessoas;
   // O provedor recebe a lista numa chamada e manda em segundos (2 em 1 a 3 s,
   // medido em 16/10/2026); a primeira rodada do cron é o que mais pesa.
   if (velocidade === "transmissao") return 1;
-  const porRodada = Math.floor(RAJADA.prazoMs / RAJADA.intervaloEntreIniciosMs);
-  return Math.max(1, Math.ceil(pessoas / porRodada));
+  const porMinuto = 60_000 / intervaloDoRitmo(ritmo);
+  return Math.max(1, Math.ceil(pessoas / porMinuto));
 }
 
 export function VelocidadeDaCampanha({
@@ -71,6 +80,8 @@ export function VelocidadeDaCampanha({
   nome = "velocidade",
   desabilitado = false,
   transmissao,
+  ritmo,
+  onRitmoChange,
 }: {
   valor: Velocidade;
   onChange: (v: Velocidade) => void;
@@ -79,6 +90,9 @@ export function VelocidadeDaCampanha({
   desabilitado?: boolean;
   /** Presente quando o provedor do número faz broadcast, com as variáveis do modelo. */
   transmissao?: { variaveis: VariavelParaOBroadcast[] } | null;
+  /** Mensagens por minuto da rápida (F3.1), como o campo guarda: texto. */
+  ritmo?: string;
+  onRitmoChange?: (v: string) => void;
 }) {
   const t = useT();
   const impedem = transmissao ? variaveisQueImpedemOBroadcast(transmissao.variaveis) : [];
@@ -102,8 +116,8 @@ export function VelocidadeDaCampanha({
       v: "rapida",
       titulo: t("Rápido"),
       texto: t(
-        "Tudo de uma vez: cerca de {n} por segundo (500 pessoas em 2 a 3 minutos). As respostas chegam juntas, e o agente atende algumas de cada vez.",
-      ).replace("{n}", String(POR_SEGUNDO_NA_RAPIDA)),
+        "Sem esperar um minuto entre as pessoas: sai no ritmo que você escolher, até 600 por minuto (10 por segundo). As respostas chegam juntas, e o agente atende algumas de cada vez.",
+      ),
     },
     ...(transmissao
       ? [
@@ -146,6 +160,27 @@ export function VelocidadeDaCampanha({
           </label>
         ))}
       </div>
+      {valor === "rapida" && onRitmoChange && (
+        <div className="space-y-1">
+          <Label htmlFor={`${nome}-ritmo`}>{t("Mensagens por minuto")}</Label>
+          <Input
+            id={`${nome}-ritmo`}
+            type="number"
+            min={1}
+            max={600}
+            step={1}
+            value={ritmo ?? ""}
+            onChange={(e) => onRitmoChange(e.target.value)}
+            className="w-32 tabular-nums"
+          />
+          <p className="text-xs text-muted-foreground" data-testid="ritmo-estimativa">
+            {t("Neste ritmo, 500 pessoas levam cerca de {m} min.").replace(
+              "{m}",
+              String(minutosParaEnviar(500, "rapida", ritmoDoCampo(ritmo ?? ""))),
+            )}
+          </p>
+        </div>
+      )}
       {transmissao && impedem.length > 0 && (
         <p className="text-sm text-warning-fg" data-testid="broadcast-travado">
           {t(

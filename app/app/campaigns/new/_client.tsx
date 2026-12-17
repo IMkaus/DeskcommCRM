@@ -49,10 +49,12 @@ import {
 } from "../_components/ModeloDaCampanha";
 import {
   VelocidadeDaCampanha,
+  ritmoDoCampo,
   variaveisParaOBroadcast,
   variaveisQueImpedemOBroadcast,
   type Velocidade,
 } from "../_components/VelocidadeDaCampanha";
+import { RITMO_DA_CAMPANHA_NOVA } from "@/lib/campanhas/rajada";
 import { minutosParaSegundos } from "@/lib/campanhas/minutos";
 
 export function NovaCampanha({ emailLigado = false }: { emailLigado?: boolean }) {
@@ -97,7 +99,10 @@ export function NovaCampanha({ emailLigado = false }: { emailLigado?: boolean })
   const [funilDoPublico, setFunilDoPublico] = useState("");
   const [etapaDoPublico, setEtapaDoPublico] = useState("");
   const [modelo, setModelo] = useState<EscolhaDoModelo | null>(null);
-  const [velocidade, setVelocidade] = useState<Velocidade>("gradual");
+  // F3.1: campanha nova num número oficial nasce rápida, a 20 por minuto
+  // (decisão do dono); por QR a `velocidadeEfetiva` abaixo volta a gradual.
+  const [velocidade, setVelocidade] = useState<Velocidade>("rapida");
+  const [ritmo, setRitmo] = useState(String(RITMO_DA_CAMPANHA_NOVA));
   /**
    * Canal de e-mail (#3441). Ligado, a campanha não tem número: o remetente é a
    * conta Resend da organização e o endereço é o de cada contato. Quem recusa a
@@ -253,6 +258,7 @@ export function NovaCampanha({ emailLigado = false }: { emailLigado?: boolean })
         intervalo_segundos: velocidadeEfetiva === "gradual" ? minutosParaSegundos(intervalo) : null,
         intervalo_max_segundos: velocidadeEfetiva === "gradual" ? minutosParaSegundos(intervaloMax) : null,
         velocidade: velocidadeEfetiva,
+        ritmo_por_minuto: velocidadeEfetiva === "rapida" ? ritmoDoCampo(ritmo) : undefined,
         janela_inicio_hora: janelaInicio ? Number(janelaInicio) : null,
         janela_fim_hora: janelaFim ? Number(janelaFim) : null,
         teto_diario: tetoDiario && !emBroadcast ? Number(tetoDiario) : null,
@@ -722,6 +728,8 @@ export function NovaCampanha({ emailLigado = false }: { emailLigado?: boolean })
             onChange={setVelocidade}
             ehOficial={ehOficial}
             transmissao={transmissaoNoNumero ? { variaveis: variaveisDoBroadcast } : null}
+            ritmo={ritmo}
+            onRitmoChange={setRitmo}
           />
         )}
         <p className="text-sm text-muted-foreground">

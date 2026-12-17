@@ -114,7 +114,8 @@ function fakeAdmin(tabelas: Record<string, Linha[]>) {
     );
     return b;
   };
-  return { from: de } as never;
+  // F3.1: a trava da rajada (`fn_tomar_rajada`) sempre livre neste dublê.
+  return { from: de, rpc: async () => ({ data: true, error: null }) } as never;
 }
 
 const campanha = (id: string, principal: string, startedAt: string): Linha => ({
@@ -421,7 +422,9 @@ describe("rodada: a campanha RÁPIDA fala em rajada, e o número dela sai do rod
 
   it("controle: com outro vinculado livre, a gradual sai na mesma rodada", async () => {
     const r = await rodarUmaRodadaDeCampanha(cenario("X"), AGORA);
-    expect(mundo.envios).toEqual(["conv:rui:V", "conv:rui2:V", "conv:rui3:V", "conv:gil:X"]);
+    // F3.1: a rápida corre em paralelo — a gradual não espera a rajada acabar,
+    // então a ordem entre as duas não é fixa; o que importa é quem saiu por onde.
+    expect([...mundo.envios].sort()).toEqual(["conv:gil:X", "conv:rui2:V", "conv:rui3:V", "conv:rui:V"]);
     expect(r.enviadas).toBe(4);
   });
 });

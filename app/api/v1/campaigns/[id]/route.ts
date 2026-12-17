@@ -41,7 +41,7 @@ const COLUNAS =
   "snapshot_excluded, scheduled_at, prepared_at, started_at, paused_at, completed_at, " +
   "cancelled_at, failure_code, failure_detail, intervalo_segundos, intervalo_max_segundos, janela_inicio_hora, janela_fim_hora, " +
   "teto_diario, teto_horario, atribuicao_dias, pipeline_id, stage_id, agent_id, created_at, created_by, " +
-  "message_mode, provider_template_name, provider_template_language, provider_template_variables, velocidade, " +
+  "message_mode, provider_template_name, provider_template_language, provider_template_variables, velocidade, ritmo_por_minuto, " +
   "provider_broadcast_id, split_messages, midia_storage_path, midia_media_mime, midia_media_size_bytes";
 
 export async function GET(
@@ -173,6 +173,7 @@ export async function PATCH(
     "teto_diario",
     "teto_horario",
     "velocidade",
+    "ritmo_por_minuto",
     "split_messages",
     "atribuicao_dias",
   ] as const;
@@ -282,6 +283,7 @@ export async function PATCH(
     "teto_diario",
     "teto_horario",
     "atribuicao_dias",
+    "ritmo_por_minuto",
     "split_messages",
     "channel_session_id",
     "pipeline_id",

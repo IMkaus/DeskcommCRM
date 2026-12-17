@@ -65,7 +65,7 @@ import {
 } from "./midia";
 import type { ConteudoDoEnvio } from "./modelo";
 import { renderizar } from "./renderizador";
-import { RAJADA, rodarEmRajada } from "./rajada";
+import { RAJADA, criarPorta, criarSemaforo, intervaloDoRitmo, rodarEmRajada, type Porta, type Semaforo } from "./rajada";
 import { rodarCampanhaEmTransmissao } from "./transmissao";
 import { resgatarEnviosOrfaos } from "./resgate";
 import { escolherNumero, poolDaCampanha, type NumeroDisponivel } from "./rodizio";
@@ -176,6 +176,8 @@ interface CampanhaRow {
   provider_template_language: string | null;
   /** Migration 0711: `rapida` = rajada na rodada (só com modelo); `gradual` = uma por rodada. */
   velocidade: string;
+  /** Migration 9805 (F3.1): envios por minuto da rápida; nulo = 360/min. */
+  ritmo_por_minuto: number | null;
   /** Migration 0712: com `velocidade = transmissao`, as origens das variáveis e o id no provedor. */
   provider_template_variables: unknown;
   provider_broadcast_id: string | null;
@@ -192,7 +194,7 @@ interface CampanhaRow {
 const COLUNAS_DA_CAMPANHA =
   "id, organization_id, channel_session_id, name, message_body, content_version, " +
   "intervalo_segundos, intervalo_max_segundos, janela_inicio_hora, janela_fim_hora, teto_diario, teto_horario, " +
-  "message_mode, provider_template_name, provider_template_language, velocidade, started_at, paused_at, " +
+  "message_mode, provider_template_name, provider_template_language, velocidade, ritmo_por_minuto, started_at, paused_at, " +
   "provider_template_variables, provider_broadcast_id, split_messages, " +
   "midia_storage_path, midia_media_mime, midia_media_size_bytes";
 
@@ -252,10 +254,23 @@ async function gravarCursorDaVarredura(
 export async function rodarUmaRodadaDeCampanha(
   admin: SupabaseClient,
   agora: Date = new Date(),
-  /** Qualidade e freio do limite da Meta (F3.2), um por rodada; o teste injeta. */
-  opcoes: { contexto?: ContextoDaRodada } = {},
+  /**
+   * Qualidade e freio do limite da Meta (F3.2), um por rodada; o teste injeta.
+   * `prazoAte` (F3.1): instante absoluto em que as rajadas param de começar
+   * envios — conta do início da ROTA, não da rajada.
+   */
+  opcoes: { contexto?: ContextoDaRodada; prazoAte?: number } = {},
 ): Promise<ResultadoDaRodada> {
+  const prazoAte = opcoes.prazoAte ?? Date.now() + RAJADA.prazoDaRodadaMs;
   const contexto = opcoes.contexto ?? criarContextoDaRodada(admin, agora);
+  // F3.1: o que as rajadas desta rodada dividem — as vagas de envio em voo, o
+  // teto do parceiro e o dono das travas.
+  const daRodada: RecursosDaRodada = {
+    semaforo: criarSemaforo(RAJADA.emVooNoProcesso),
+    portaDoParceiro: criarPorta(intervaloDoRitmo(RAJADA.ritmoPadraoPorMinuto)),
+    prazoAte,
+    dono: randomUUID(),
+  };
   // Organização que não OPERA (suspensa, redigida ou arquivada) não dispara
   // campanha: disparo em massa custa ao dono da instalação e sai para fora. A
   // régua é a única do produto, `lib/organizacao/operante.ts`. O comentário que
@@ -289,6 +304,14 @@ export async function rodarUmaRodadaDeCampanha(
   // campanha mais antiga.
   const principaisOcupados = new Set<string>();
   const numerosQueFalaram = new Set<string>();
+  // F3.1: o número → a campanha rápida que o reservou nesta rodada. As rajadas
+  // correm em paralelo; a ESCOLHA de quem fala por qual número continua aqui,
+  // em série, antes de qualquer envio.
+  const reservas = new Map<string, string>();
+  const usadosPor = (eu: string | null): JaUsados => ({
+    has: (n) => numerosQueFalaram.has(n) || (reservas.has(n) && reservas.get(n) !== eu),
+  });
+  const rajadas: Array<Promise<void>> = [];
   const total: ResultadoDaRodada = { ...VAZIA, promovidas, resgatados, detalhe: "" };
   const detalhes: string[] = [];
 
@@ -349,12 +372,40 @@ export async function rodarUmaRodadaDeCampanha(
       // que sai pelo vinculado e matava de fome a 6ª em diante.
       if (principaisOcupados.size >= NUMEROS_POR_RODADA) break;
 
+      if (emRajada(campanha)) {
+        // A trava antes de tudo: com outra rodada dirigindo esta campanha, o
+        // número está em uso por ela — ocupa, e o desfecho diz por quê.
+        const trava = await tomarARajada(admin, campanha.id, daRodada.dono);
+        principaisOcupados.add(campanha.channel_session_id);
+        if (trava !== "tomada") {
+          detalhes.push(`${campanha.id.slice(0, 8)}:rajada:${trava}`);
+          continue;
+        }
+        for (const numero of await numerosDaCampanha(admin, campanha)) {
+          if (!reservas.has(numero)) reservas.set(numero, campanha.id);
+        }
+        rajadas.push(
+          rodarCampanhaEmRajada(admin, campanha, usadosPor(campanha.id), contexto, daRodada)
+            .then((r) => {
+              total.enviadas += r.enviadas;
+              total.pulados += r.pulados;
+              total.concluidas += r.concluidas;
+              detalhes.push(`${campanha.id.slice(0, 8)}:${r.detalhe}`);
+            })
+            .catch((err: unknown) => {
+              const motivo = err instanceof Error ? err.message : String(err);
+              logger.warn("[campanha] rodada falhou", { campanha: campanha.id, motivo });
+              detalhes.push(`${campanha.id.slice(0, 8)}:erro`);
+            })
+            .finally(() => devolverARajada(admin, campanha.id, daRodada.dono)),
+        );
+        continue;
+      }
+
       try {
         const r = emTransmissao(campanha)
           ? await rodarCampanhaEmTransmissao(admin, campanha, agora)
-          : emRajada(campanha)
-            ? await rodarCampanhaEmRajada(admin, campanha, numerosQueFalaram, contexto)
-            : await rodarUmaCampanha(admin, campanha, agora, numerosQueFalaram, contexto);
+          : await rodarUmaCampanha(admin, campanha, agora, usadosPor(null), contexto);
         total.enviadas += r.enviadas;
         total.pulados += r.pulados;
         total.concluidas += r.concluidas;
@@ -378,6 +429,10 @@ export async function rodarUmaRodadaDeCampanha(
     // insistir devolveria as mesmas linhas.
     if (!cursor) break;
   }
+
+  // As rajadas terminam antes do desfecho da rodada: os números delas ficam
+  // ocupados até o último envio em voo voltar.
+  await Promise.all(rajadas);
 
   const parouNoOrcamento =
     paginas >= PAGINAS_POR_RODADA && ultimaPaginaCheia && principaisOcupados.size < NUMEROS_POR_RODADA;
@@ -524,19 +579,30 @@ function emTransmissao(campanha: CampanhaRow): boolean {
 
 /**
  * A rodada de uma campanha RÁPIDA: o envio de sempre, repetido em rajada no
- * prazo da rodada. As regras (ritmo, lotes, quando parar) estão em `rajada.ts`.
+ * prazo da rodada, no ritmo da campanha (F3.1). As regras (ritmo, janela
+ * deslizante, quando parar) estão em `rajada.ts`.
  *
- * `numerosJaUsados` são os números por onde OUTRAS campanhas já falaram nesta
- * rodada (#3112): saem do rodízio de cada envio da rajada. Os que a própria
- * rajada usa não entram ali durante ela — senão ela parava no segundo envio —, e
- * voltam no desfecho (`numeros`), para as campanhas seguintes da rodada.
+ * Roda em paralelo com as outras rajadas da rodada, com a trava da campanha já
+ * tomada (`fn_tomar_rajada`). `numerosJaUsados` são os números por onde outras
+ * campanhas falaram ou que outra rajada reservou nesta rodada (#3112): saem do
+ * rodízio de cada envio. Os que esta rajada reservou não contam contra ela.
  */
 async function rodarCampanhaEmRajada(
   admin: SupabaseClient,
   campanha: CampanhaRow,
-  numerosJaUsados: ReadonlySet<string>,
+  numerosJaUsados: JaUsados,
   contexto: ContextoDaRodada,
+  daRodada: RecursosDaRodada,
 ): Promise<{ enviadas: number; pulados: number; concluidas: number; detalhe: string; numeros: string[] }> {
+  // O teto do parceiro é da rodada inteira; no número oficial quem manda é o
+  // ritmo da campanha (a plataforma aceita ~80/s por número).
+  const { data: sessao } = await admin
+    .from("channel_sessions")
+    .select("provider")
+    .eq("organization_id", campanha.organization_id)
+    .eq("id", campanha.channel_session_id)
+    .maybeSingle();
+  const doParceiro = !canalTemQualidadeDaMeta((sessao as { provider?: string | null } | null)?.provider);
   return rodarEmRajada<DestinatarioRow>(
     {
       buscarLote: (quantos) => pendentesDaCampanha(admin, campanha.id, new Date(), quantos),
@@ -548,16 +614,84 @@ async function rodarCampanhaEmRajada(
       concluirSeAcabou: () => rodarUmaCampanha(admin, campanha, new Date(), numerosJaUsados, contexto),
       agora: () => Date.now(),
       esperar: (ms) => new Promise((ok) => setTimeout(ok, ms)),
+      ultimoInicioAnterior: () => ultimoInicioDaCampanha(admin, campanha.id),
     },
-    RAJADA,
+    {
+      intervaloEntreIniciosMs: intervaloDoRitmo(campanha.ritmo_por_minuto),
+      tamanhoDoLote: RAJADA.tamanhoDoLote,
+      prazoAte: daRodada.prazoAte,
+      emVoo: daRodada.semaforo,
+      portas: doParceiro ? [daRodada.portaDoParceiro] : [],
+    },
   );
+}
+
+/** Só `has` é lido: a visão "usado por OUTRA campanha nesta rodada". */
+type JaUsados = Pick<ReadonlySet<string>, "has">;
+
+interface RecursosDaRodada {
+  semaforo: Semaforo;
+  portaDoParceiro: Porta;
+  prazoAte: number;
+  /** Quem toma e devolve as travas das rajadas desta rodada. */
+  dono: string;
+}
+
+/** Trava viva por até 90 s: prazo (53) + teto do envio à Graph (15) + folga. */
+const TRAVA_DA_RAJADA_S = 90;
+
+async function tomarARajada(
+  admin: SupabaseClient,
+  campanhaId: string,
+  dono: string,
+): Promise<"tomada" | "travada" | "trava_falhou"> {
+  const { data, error } = await admin.rpc("fn_tomar_rajada", {
+    p_campaign_id: campanhaId,
+    p_dono: dono,
+    p_segundos: TRAVA_DA_RAJADA_S,
+  });
+  if (error) {
+    // Sem a trava não se sabe se outra rodada dirige a campanha: não dirige
+    // esta. O motivo vai ao log e ao desfecho da rodada, nunca some.
+    logger.warn("[campanha] trava da rajada falhou", { campanha: campanhaId, motivo: error.message });
+    return "trava_falhou";
+  }
+  return data === true ? "tomada" : "travada";
+}
+
+async function devolverARajada(admin: SupabaseClient, campanhaId: string, dono: string): Promise<void> {
+  const { error } = await admin
+    .from("campaigns")
+    .update({ rajada_ate: null, rajada_dono: null })
+    .eq("id", campanhaId)
+    .eq("rajada_dono", dono);
+  // Não devolver só atrasa a próxima rodada: a trava vence sozinha.
+  if (error) logger.warn("[campanha] trava da rajada não devolvida", { campanha: campanhaId, motivo: error.message });
+}
+
+/** O último início da campanha, de qualquer rodada (a reserva grava `last_attempt_at`). */
+async function ultimoInicioDaCampanha(admin: SupabaseClient, campanhaId: string): Promise<number | null> {
+  const { data, error } = await admin
+    .from("campaign_recipients")
+    .select("last_attempt_at")
+    .eq("campaign_id", campanhaId)
+    .not("last_attempt_at", "is", null)
+    .order("last_attempt_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  if (error) {
+    logger.warn("[campanha] último início da campanha não lido", { campanha: campanhaId, motivo: error.message });
+    return null;
+  }
+  const v = (data as { last_attempt_at?: string | null } | null)?.last_attempt_at;
+  return v ? Date.parse(v) : null;
 }
 
 async function rodarUmaCampanha(
   admin: SupabaseClient,
   campanha: CampanhaRow,
   agora: Date,
-  numerosJaUsados: ReadonlySet<string>,
+  numerosJaUsados: JaUsados,
   contexto: ContextoDaRodada,
   /** A rajada escolhe o destinatário do lote; sem ele, o primeiro da fila. */
   escolhido?: DestinatarioRow,

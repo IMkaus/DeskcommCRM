@@ -493,3 +493,38 @@ describe("PATCH da janela de vendas (F3.5)", () => {
     expect(escritas).toHaveLength(0);
   });
 });
+
+describe("PATCH do ritmo da rajada (F3.1)", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("campanha EM ANDAMENTO aceita mensagens por minuto, e grava só ela", async () => {
+    const { escritas } = bancada([
+      linha({ status: "running", message_mode: "template", velocidade: "rapida", ritmo_por_minuto: 20 }),
+    ]);
+    const res = await editar({ ritmo_por_minuto: 120 });
+
+    expect(res.status, JSON.stringify(await res.clone().json())).toBe(200);
+    expect(((await res.json()).data as Record<string, unknown>).ritmo_por_minuto).toBe(120);
+    expect(escritas).toHaveLength(1);
+    expect(Object.keys(escritas[0]!.corpo ?? {}).sort()).toEqual(["ritmo_por_minuto", "updated_by"]);
+  });
+
+  it("fora de 1 a 600, ou fracionado, é 422 e nada é gravado", async () => {
+    const { escritas } = bancada([linha({ status: "running", message_mode: "template", velocidade: "rapida" })]);
+    for (const ritmo of [0, 601, 2.5]) {
+      expect((await editar({ ritmo_por_minuto: ritmo })).status).toBe(422);
+    }
+    expect(escritas).toHaveLength(0);
+  });
+
+  it("o detalhe devolve ritmo_por_minuto, e o select o pede", async () => {
+    const { consultas } = bancada([linha({ ritmo_por_minuto: 45 })]);
+    const res = await chamar();
+
+    expect(res.status).toBe(200);
+    expect(((await res.json()).data as Record<string, unknown>).ritmo_por_minuto).toBe(45);
+    expect(consultas.some((u) => (u.searchParams.get("select") ?? "").includes("ritmo_por_minuto"))).toBe(true);
+  });
+});

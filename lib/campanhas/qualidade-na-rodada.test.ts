@@ -110,7 +110,8 @@ function fakeAdmin(tabelas: Record<string, Linha[]>) {
     );
     return b;
   };
-  return { from: de } as never;
+  // F3.1: a trava da rajada (`fn_tomar_rajada`) sempre livre neste dublê.
+  return { from: de, rpc: async () => ({ data: true, error: null }) } as never;
 }
 
 const campanha = (id: string, principal: string, extra: Linha = {}): Linha => ({

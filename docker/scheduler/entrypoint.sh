@@ -71,10 +71,14 @@ CRONS="
 # a descrição da foto que chegou quando a empresa ainda não tinha quem a lesse.
 # Barato: um índice parcial vazio na maioria das instalações.
 */5 * * * *|25|api/v1/cron/media-leitura-adiada
-# A CAMPANHA. Minuto a minuto, e a rodada manda no máximo uma mensagem por
-# número: é o cron que dá a cadência base, e o ritmo da campanha e do canal
-# (channel_knobs + pacing_ledger) só sabem torná-la mais lenta.
-* * * * *|45|api/v1/cron/campaign-worker
+# A CAMPANHA. Minuto a minuto. Na gradual a rodada manda no máximo uma
+# mensagem por número: é o cron que dá a cadência base, e o ritmo da campanha e
+# do canal (channel_knobs + pacing_ledger) só sabem torná-la mais lenta. Na
+# rápida (número oficial, F3.1) a rodada envia até 53 s no ritmo da campanha
+# (lib/campanhas/rajada.ts, RAJADA.prazoDaRodadaMs), e o -m (58) espera esse
+# prazo com folga; lib/campanhas/rajada-ritmo.test.ts recusa se os dois se
+# aproximarem ou se o -m passar do minuto.
+* * * * *|58|api/v1/cron/campaign-worker
 # Módulo opcional: não instalado, só lê a lista de módulos e sai, sem tocar nas tabelas dele.
 * * * * *|55|api/v1/cron/cadencia-worker
 * * * * *|50|api/v1/cron/mensagens-agendadas

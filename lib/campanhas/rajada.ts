@@ -1,27 +1,33 @@
 /**
- * O ENVIO RÁPIDO DE UMA CAMPANHA: a rodada manda em RAJADA (migration 0711).
+ * O ENVIO RÁPIDO DE UMA CAMPANHA: a rodada manda em RAJADA (migration 0711;
+ * ritmo por campanha e janela deslizante na F3.1, migration 9805).
  *
  * ═══ O que muda em relação ao gradual ═══
  *
  * O gradual manda UMA mensagem por número a cada rodada do cron — uma por
- * minuto. Na velocidade rápida, a mesma rodada manda o quanto couber no prazo
- * dela, várias por segundo, em lotes. Cada envio continua sendo o envio de
- * sempre (`rodarUmaCampanha` com o destinatário escolhido): os vetos por pessoa,
- * a lista de exclusão, a janela e os tetos da campanha, a reserva em
- * compare-and-set, o texto na conversa e o ack valem um por um.
+ * minuto. Na rápida, a mesma rodada começa um envio a cada `60/ritmo` segundos
+ * (`ritmo_por_minuto` da campanha; 20 na campanha nova, até 600) enquanto durar
+ * o prazo dela. Cada envio continua sendo o envio de sempre (`rodarUmaCampanha`
+ * com o destinatário escolhido): os vetos por pessoa, a lista de exclusão, a
+ * janela e os tetos da campanha, a reserva em compare-and-set, o texto na
+ * conversa e o ack valem um por um.
  *
- * ═══ Por que estes números ═══
+ * ═══ Janela deslizante, não lotes fechados ═══
  *
- * O limite que manda é o do PROVEDOR, não o da plataforma: o parceiro aceita
- * 600 requisições por minuto por equipe (janela deslizante), e a plataforma
- * aceita ~80 mensagens por segundo por número. Seis inícios por segundo são 360
- * por minuto — 60% do teto do parceiro, deixando o resto para o agente
- * responder quem já está conversando e para a sincronização dos modelos. Quatro
- * envios em voo bastam: cada envio leva perto de um segundo (banco + provedor).
+ * Um envio começa assim que chega a vez dele e há vaga (`Semaforo`, dividido
+ * por todas as rajadas da rodada), sem esperar os outros terminarem. A vez é
+ * uma `Porta`: a da campanha (o ritmo dela, que continua de uma rodada para a
+ * outra pelo último `last_attempt_at`) e, no número do parceiro, a da rodada
+ * (o teto de requisições dele). Um destinatário em voo nunca é escolhido de
+ * novo: a fila local só é reabastecida quando esvazia, sem quem está em voo.
  *
- * O prazo é o da rodada: o agendador corta a chamada em 45 s, e a rajada para
- * de COMEÇAR envios aos 38 s — os que estão em voo terminam. O resto sai na
- * rodada seguinte, um minuto depois: 500 pessoas levam duas ou três rodadas.
+ * ═══ O prazo ═══
+ *
+ * A rajada para de COMEÇAR envios no prazo da rodada (`prazoDaRodadaMs`); os em
+ * voo terminam. Um envio que não responde em `prazoDeUmEnvioMs` devolve a vaga
+ * e fica sem desfecho (`sem_desfecho`): o destinatário continua reservado, e
+ * quem fecha é o próprio envio quando responder, ou o resgate dos órfãos
+ * (`resgate.ts`) — nunca um reenvio.
  *
  * ═══ Quando a rajada para antes ═══
  *
@@ -29,25 +35,114 @@
  * pausou por falha da plataforma (`pausada:`), a janela fechou ou o teto da
  * campanha chegou (`ritmo:`), o número saiu do ar (`canal:`), o provedor pediu
  * para desacelerar (`limite:` — o destinatário volta para a fila) ou a reserva
- * deu erro de banco, ou a organização parou. Insistir nesses casos só repetiria o veto a cada envio.
- * Também para quando alguém pausa ou cancela a campanha pela tela: a pergunta é
- * refeita antes de cada lote.
- *
- * Os lotes são fechados (busca → envia todos → busca de novo) de propósito: um
- * destinatário só entra num lote depois de o anterior terminar, e nenhum é
- * escolhido duas vezes.
+ * deu erro de banco, ou a organização parou. Insistir nesses casos só repetiria
+ * o veto a cada envio. Também para quando alguém pausa ou cancela a campanha
+ * pela tela: a pergunta é refeita antes de cada início.
  */
 
+/**
+ * O ritmo com que uma campanha rápida NOVA nasce (F3.1, decisão do dono): 20
+ * por minuto. O dono sobe pela tela, até 600. Linha antiga, com o ritmo nulo,
+ * segue em `RAJADA.ritmoPadraoPorMinuto`, o ritmo que ela já tinha.
+ */
+export const RITMO_DA_CAMPANHA_NOVA = 20;
+
+/** O ritmo gravado ao criar: o pedido, ou 20 na rápida; fora dela, nulo. */
+export function ritmoAoCriar(velocidade: string, pedido: number | null | undefined): number | null {
+  return pedido ?? (velocidade === "rapida" ? RITMO_DA_CAMPANHA_NOVA : null);
+}
+
 export const RAJADA = {
-  /** Envios em voo ao mesmo tempo. */
-  concorrencia: 4,
-  /** Intervalo mínimo entre INÍCIOS de envio: 6 por segundo, 360 por minuto. */
-  intervaloEntreIniciosMs: 167,
-  /** Destinatários buscados por vez. */
+  /** Ritmo de quem não escolheu (`ritmo_por_minuto` nulo): 6 por segundo, 360 por minuto. */
+  ritmoPadraoPorMinuto: 360,
+  /** Envios em voo no PROCESSO, somando todas as rajadas da rodada (o pool do banco tem 10). */
+  emVooNoProcesso: 24,
+  /** Destinatários buscados por vez; a fila local só é reabastecida quando esvazia. */
   tamanhoDoLote: 24,
-  /** A rajada para de começar envios depois disto (o agendador corta em 45 s). */
-  prazoMs: 38_000,
+  /**
+   * A rodada para de COMEÇAR envios aos 53 s contados do início da ROTA (o
+   * agendador corta a chamada desta rota em 58 s). Os em voo terminam: cada um
+   * tem teto de `prazoDeUmEnvioMs`, e 53 + 15 cabe na trava de 90 s.
+   */
+  prazoDaRodadaMs: 53_000,
+  /** Envio sem resposta neste tempo devolve a vaga e fica sem desfecho (não é reenviado). */
+  prazoDeUmEnvioMs: 15_000,
 } as const;
+
+const SEM_DESFECHO: DesfechoDeUm = { enviadas: 0, pulados: 0, concluidas: 0, detalhe: "sem_desfecho" };
+
+/** O envio, ou `SEM_DESFECHO` se ele não responder no prazo; o relógio é limpo quando ele termina. */
+function comPrazo(envio: Promise<DesfechoDeUm>, ms: number): Promise<DesfechoDeUm> {
+  let relogio: ReturnType<typeof setTimeout> | undefined;
+  const prazo = new Promise<DesfechoDeUm>((ok) => {
+    relogio = setTimeout(() => ok(SEM_DESFECHO), ms);
+  });
+  return Promise.race([envio, prazo]).finally(() => clearTimeout(relogio));
+}
+
+/** `60/ritmo` s entre inícios. Nulo ou fora de 1..600 = o padrão. */
+export function intervaloDoRitmo(ritmoPorMinuto: number | null | undefined): number {
+  const r =
+    typeof ritmoPorMinuto === "number" && ritmoPorMinuto >= 1 && ritmoPorMinuto <= 600
+      ? ritmoPorMinuto
+      : RAJADA.ritmoPadraoPorMinuto;
+  return 60_000 / r;
+}
+
+/** Vagas de envio em voo, divididas por todas as rajadas que o recebem. */
+export interface Semaforo {
+  tomar(): Promise<void>;
+  devolver(): void;
+}
+
+export function criarSemaforo(vagas: number): Semaforo {
+  let livres = vagas;
+  const espera: Array<() => void> = [];
+  return {
+    async tomar() {
+      if (livres > 0) {
+        livres -= 1;
+        return;
+      }
+      await new Promise<void>((ok) => espera.push(ok));
+    },
+    devolver() {
+      const proximo = espera.shift();
+      if (proximo) proximo();
+      else livres += 1;
+    },
+  };
+}
+
+/**
+ * Espaçamento mínimo entre INÍCIOS de quem passa por ela. Uma por campanha (o
+ * ritmo dela) e, para o parceiro, uma da rodada inteira (o teto dele). Quem
+ * chega é atendido em ordem; a espera conta do início anterior, não do fim.
+ */
+export interface Porta {
+  vez(agora: () => number, esperar: (ms: number) => Promise<void>): Promise<void>;
+  /** O início anterior, vindo de outra rodada: o primeiro daqui espera a partir dele. */
+  comecarDepoisDe(instante: number): void;
+}
+
+export function criarPorta(intervaloMs: number): Porta {
+  let ultimo = -Infinity;
+  let fila: Promise<void> = Promise.resolve();
+  return {
+    vez(agora, esperar) {
+      const minha = fila.then(async () => {
+        const falta = ultimo + intervaloMs - agora();
+        if (falta > 0) await esperar(falta);
+        ultimo = agora();
+      });
+      fila = minha;
+      return minha;
+    },
+    comecarDepoisDe(instante) {
+      if (instante > ultimo) ultimo = instante;
+    },
+  };
+}
 
 export interface DesfechoDeUm {
   enviadas: number;
@@ -74,7 +169,25 @@ export interface DependenciasDaRajada<T> {
   concluirSeAcabou: () => Promise<DesfechoDeUm>;
   agora: () => number;
   esperar: (ms: number) => Promise<void>;
+  /** O último início desta campanha, de qualquer rodada (`max(last_attempt_at)`), em ms. */
+  ultimoInicioAnterior?: () => Promise<number | null>;
+  /** Quem é quem, para não começar duas vezes o mesmo destinatário. Padrão: `id`, ou o próprio valor. */
+  chave?: (alvo: T) => string;
 }
+
+export interface ConfigDaRajada {
+  /** `60/ritmo` s, de `intervaloDoRitmo`. */
+  intervaloEntreIniciosMs: number;
+  tamanhoDoLote: number;
+  /** Instante absoluto (ms) em que a rajada para de começar envios. */
+  prazoAte: number;
+  emVoo: Semaforo;
+  /** Portas da RODADA além da da campanha (o teto do parceiro). */
+  portas?: Porta[];
+}
+
+const chavePadrao = (alvo: unknown): string =>
+  alvo && typeof alvo === "object" && "id" in alvo ? String((alvo as { id: unknown }).id) : String(alvo);
 
 // `org_nao_operante` devolve o destinatário a `pending`: sem parar aqui, o lote
 // seguinte o escolheria de novo até o prazo acabar.
@@ -87,76 +200,100 @@ export function desfechoParaARajada(detalhe: string): boolean {
 
 export async function rodarEmRajada<T>(
   dep: DependenciasDaRajada<T>,
-  config: {
-    concorrencia: number;
-    intervaloEntreIniciosMs: number;
-    tamanhoDoLote: number;
-    prazoMs: number;
-  } = RAJADA,
+  config: ConfigDaRajada,
 ): Promise<DesfechoDaRajada> {
-  const inicio = dep.agora();
   const total: DesfechoDaRajada = { enviadas: 0, pulados: 0, concluidas: 0, detalhe: "", numeros: [] };
   const numeros = new Set<string>();
   const motivos = new Map<string, number>();
+  const chave = dep.chave ?? chavePadrao;
   let ultimoDetalhe: string | null = null;
   let parada: string | null = null;
-  let ultimoInicio = -Infinity;
-  const noPrazo = () => dep.agora() - inicio < config.prazoMs;
+  const noPrazo = () => dep.agora() < config.prazoAte;
 
   const somar = (r: DesfechoDeUm) => {
     total.enviadas += r.enviadas;
     total.pulados += r.pulados;
     total.concluidas += r.concluidas;
-    const chave = r.detalhe.split(":")[0] ?? r.detalhe;
-    motivos.set(chave, (motivos.get(chave) ?? 0) + 1);
+    const k = r.detalhe.split(":")[0] ?? r.detalhe;
+    motivos.set(k, (motivos.get(k) ?? 0) + 1);
     ultimoDetalhe = r.detalhe;
     if (r.numero) numeros.add(r.numero);
   };
 
-  // Uma vaga de início por vez, espaçadas: o teto é de INÍCIOS por segundo, e
-  // vale para todas as filas juntas.
-  let fila: Promise<void> = Promise.resolve();
-  const vagaDeInicio = () => {
-    const vez = fila.then(async () => {
-      const espera = ultimoInicio + config.intervaloEntreIniciosMs - dep.agora();
-      if (espera > 0) await dep.esperar(espera);
-      ultimoInicio = dep.agora();
-    });
-    fila = vez;
-    return vez;
+  // O ritmo da campanha é uma porta só dela; entre rodadas, o primeiro início
+  // espera o último da rodada anterior + 60/ritmo — sem isto, cada tique
+  // começaria com um envio "de graça" e a janela móvel de 60 s passaria do ritmo.
+  const daCampanha = criarPorta(config.intervaloEntreIniciosMs);
+  const anterior = dep.ultimoInicioAnterior ? await dep.ultimoInicioAnterior() : null;
+  if (anterior !== null) daCampanha.comecarDepoisDe(anterior);
+  const portas = [daCampanha, ...(config.portas ?? [])];
+  const aVez = async () => {
+    for (const p of portas) await p.vez(dep.agora, dep.esperar);
   };
 
+  const fila: T[] = [];
+  const emVoo = new Map<string, Promise<void>>();
+  let erroDoEnvio: { err: unknown } | null = null;
+
   while (parada === null && noPrazo()) {
-    if (!(await dep.aindaEmAndamento())) {
-      parada = "fora_de_andamento";
-      break;
+    if (fila.length === 0) {
+      // Reabastece só quando esvazia, sem quem está em voo: um destinatário
+      // buscado de novo antes de a reserva dele gravar gastaria uma vaga com
+      // `ja_reservado`.
+      // Pede também quantos estão em voo: os ainda não reservados voltam na
+      // busca e saem pelo filtro, sem encolher o lote.
+      const lote = (await dep.buscarLote(config.tamanhoDoLote + emVoo.size)).filter((a) => !emVoo.has(chave(a)));
+      if (lote.length === 0) {
+        if (emVoo.size > 0) {
+          await Promise.race(emVoo.values());
+          continue;
+        }
+        somar(await dep.concluirSeAcabou());
+        parada = "sem_pendentes";
+        break;
+      }
+      fila.push(...lote);
     }
-    const lote = await dep.buscarLote(config.tamanhoDoLote);
-    if (lote.length === 0) {
-      somar(await dep.concluirSeAcabou());
-      parada = "sem_pendentes";
+
+    // A vaga ANTES da vez: a porta carimba o início quando abre, e com as vagas
+    // lotadas por outra campanha o início real atrasaria em relação ao carimbo —
+    // o seguinte sairia colado nele, e a janela de 60 s passaria do ritmo.
+    await config.emVoo.tomar();
+    // A pergunta "ainda em andamento?" corre JUNTO com a espera da vez: pausar
+    // pela tela para antes do próximo início sem atrasar o ritmo.
+    const [vivo] = await Promise.all([dep.aindaEmAndamento(), aVez()]);
+    if (!vivo || parada !== null || !noPrazo()) {
+      config.emVoo.devolver();
+      if (!vivo) parada = "fora_de_andamento";
       break;
     }
 
-    let proximo = 0;
-    const faixa = async () => {
-      while (parada === null && proximo < lote.length) {
-        // O destinatário é tomado ANTES da espera: esperar a vez para depois
-        // achar o lote vazio desperdiçava um início por faixa a cada lote. Se
-        // a rajada parar durante a espera, ele segue `pending` e o próximo lote
-        // (ou a próxima rodada) o busca de novo.
-        const alvo = lote[proximo++]!;
-        await vagaDeInicio();
-        // Rechecado DEPOIS da espera: outra faixa pode ter parado a rajada, e
-        // o prazo pode ter vencido enquanto esta esperava a vez.
-        if (parada !== null || !noPrazo()) return;
-        const r = await dep.enviarUm(alvo);
+    const alvo = fila.shift()!;
+    const k = chave(alvo);
+    // A Graph que não responde seguraria a vaga até o teto do fetch (minutos).
+    // Passado o prazo, a vaga volta e o envio segue sozinho: o desfecho dele,
+    // quando chegar, grava a mensagem e o destinatário como sempre.
+    const envio = comPrazo(dep.enviarUm(alvo), RAJADA.prazoDeUmEnvioMs)
+      .then((r) => {
         somar(r);
-        if (desfechoParaARajada(r.detalhe)) parada = r.detalhe;
-      }
-    };
-    await Promise.all(Array.from({ length: Math.min(config.concorrencia, lote.length) }, faixa));
+        if (desfechoParaARajada(r.detalhe) && parada === null) parada = r.detalhe;
+      })
+      .catch((err: unknown) => {
+        // Como antes da janela deslizante: a exceção do envio sobe para a
+        // rodada (que registra `erro` na campanha) — mas só depois dos em voo.
+        erroDoEnvio ??= { err };
+        parada ??= "erro";
+      })
+      .finally(() => {
+        config.emVoo.devolver();
+        emVoo.delete(k);
+      });
+    emVoo.set(k, envio);
   }
+
+  // Os em voo terminam antes do desfecho: o número continua ocupado até lá.
+  await Promise.allSettled(emVoo.values());
+  if (erroDoEnvio) throw (erroDoEnvio as { err: unknown }).err;
 
   // Nada saiu e ninguém foi pulado: a rajada não usou o número. O desfecho volta
   // CRU (`ritmo:*`, `aguardando`…), para a rodada decidir se o número fica ocupado
