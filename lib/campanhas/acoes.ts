@@ -81,6 +81,8 @@ export interface CampanhaCarregada {
   velocidade: VelocidadeDaCampanha;
   /** Migration 9805 (F3.1): mensagens por minuto da rápida; nulo = o padrão do despacho. */
   ritmo_por_minuto: number | null;
+  /** Migration 9806 (F4.2). */
+  objetivo_para_agente: string | null;
   /** Migration 0712: o id da transmissão no provedor, depois que a lista foi entregue. */
   provider_broadcast_id: string | null;
   /** Migration 0765: texto sai em balões, um por parágrafo. */
@@ -115,7 +117,7 @@ const COLUNAS =
   "intervalo_segundos, intervalo_max_segundos, janela_inicio_hora, janela_fim_hora, teto_diario, teto_horario, " +
   "message_mode, email_subject, provider_template_name, provider_template_language, " +
   "provider_template_variables, velocidade, ritmo_por_minuto, provider_broadcast_id, split_messages, " +
-  "midia_storage_path, midia_media_mime, midia_media_size_bytes";
+  "midia_storage_path, midia_media_mime, midia_media_size_bytes, objetivo_para_agente";
 
 export async function carregarCampanha(
   admin: SupabaseClient,
@@ -591,6 +593,7 @@ export async function duplicarAcao(
       teto_horario: c.teto_horario,
       velocidade: c.velocidade,
       split_messages: c.split_messages,
+      objetivo_para_agente: c.objetivo_para_agente,
       created_by: autorId,
       // Nada de destinatário, resultado, agenda ou carimbo de execução: a cópia
       // é uma INTENÇÃO nova, e herdar números faria a tela mostrar entrega de

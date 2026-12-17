@@ -12,6 +12,7 @@
  *   - is_blocked lido DIRETO da fonte (contacts) — não existe mais cache.
  */
 import type { Queryable } from '../../queue/queue';
+import { origemDaCampanha } from './origem-da-campanha';
 import type { CrmEdgeConfig } from './mcp-client';
 import { deriveLgpdFromContact, type LgpdInput } from '../../guardrails/lgpd/legal-basis';
 import { isoLocalComOffset } from '@/lib/tempo/agora';
@@ -189,6 +190,12 @@ export interface LeadContext {
    * de criar).
    */
   last_proposal?: UltimaProposta | null;
+  /**
+   * F4.2 — `Esta conversa começou pela campanha "<nome>". Objetivo: <objetivo>.`
+   * Só existe quando o atendimento CORRENTE tem a mensagem de uma campanha; nos
+   * demais o campo nem aparece (o prompt de quem não usa campanha não muda).
+   */
+  campaign_origin?: string;
   /** Últimas N mensagens, da mais antiga para a mais nova. */
   messages: LeadContextMessage[];
 }
@@ -457,6 +464,7 @@ export async function getLeadContext(
     conversationId: string | null;
     history: HistoryRow[];
     previousOutcomes: Array<{ desfecho: string }>;
+    campaignOrigin: string | undefined;
   }> => {
     let conversationId = input.conversationId ?? null;
     if (conversationId === null) {
@@ -468,7 +476,7 @@ export async function getLeadContext(
       );
       conversationId = rows[0]?.id ?? null;
     }
-    const [history, { rows: previousOutcomes }] = await Promise.all([
+    const [history, { rows: previousOutcomes }, campaignOrigin] = await Promise.all([
       conversationId
         ? db
             .query<HistoryRow>(
@@ -503,13 +511,23 @@ export async function getLeadContext(
         `select distinct d.desfecho from demandas d join demanda_conversas dc on dc.demanda_id=d.id and dc.organization_id=d.organization_id
          where d.organization_id=$1 and dc.conversation_id=$2 and d.fechada_em is not null limit 5`,
         [input.tenantId, conversationId]),
+      // F4.2 — contexto auxiliar, falha aberta: sem a frase o turno segue inteiro.
+      conversationId
+        ? origemDaCampanha(db, input.tenantId, conversationId).catch((err: unknown) => {
+            logger.warn('lead-context: consulta da campanha de origem falhou — contexto segue sem ela', {
+              organizationId: input.tenantId,
+              erro: err instanceof Error ? err.message : String(err),
+            });
+            return undefined;
+          })
+        : Promise.resolve(undefined),
     ]);
     // #2474 — a bolha citada, DEPOIS do corte da janela (uma ida ao banco só, e
     // nenhuma quando ninguém citou): o resto do turno não muda.
     if (conversationId) {
       await resolverCitacoes(db, input.tenantId, conversationId, history, knobs.verImagens ?? true);
     }
-    return { conversationId, history, previousOutcomes };
+    return { conversationId, history, previousOutcomes, campaignOrigin };
   };
 
   // A decisão vem do BARRAMENTO (crm_lead_activities), não de coluna nova: a
@@ -560,7 +578,7 @@ export async function getLeadContext(
     }
   };
 
-  const [{ conversationId, history, previousOutcomes }, lastHumanDecision, last_proposal] =
+  const [{ conversationId, history, previousOutcomes, campaignOrigin }, lastHumanDecision, last_proposal] =
     await Promise.all([conversaHistoricoEDesfechos(), ultimaDecisao(), ultimaProposta()]);
 
   // #4580 — o nome de quem da EQUIPE enviou sai em UMA consulta por contexto, e
@@ -605,6 +623,7 @@ export async function getLeadContext(
       conversation_id: conversationId,
       last_human_decision: lastHumanDecision,
       last_proposal,
+      ...(campaignOrigin !== undefined ? { campaign_origin: campaignOrigin } : {}),
     },
     history,
     knobs.maxTokens,

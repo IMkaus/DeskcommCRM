@@ -96,6 +96,8 @@ export interface ContextoProjetado {
    * não passa cru).
    */
   ultima_proposta: { numero_e_ano: string | null; status: string; motivo_recusa: string | null } | null;
+  /** F4.2 — a frase pronta de `LeadContext.campaign_origin`; ausente quando não há campanha. */
+  origem_da_campanha?: string;
   mensagens: MensagemProjetada[];
 }
 
@@ -144,6 +146,7 @@ export function projetarContexto(ctx: LeadContext): ContextoProjetado {
             status: ROTULO_STATUS_PROPOSTA[ctx.last_proposal.status] ?? ctx.last_proposal.status,
             motivo_recusa: ctx.last_proposal.decision_reason,
           },
+    ...(ctx.campaign_origin !== undefined ? { origem_da_campanha: ctx.campaign_origin } : {}),
     mensagens: ctx.messages.map((m) => {
       const base: MensagemProjetada = {
         // 'inbound'/'outbound' é vocabulário de sistema e já apareceu parafraseado

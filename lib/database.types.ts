@@ -4875,6 +4875,7 @@ export type Database = {
           rajada_ate: string | null;
           rajada_dono: string | null;
           ritmo_por_minuto: number | null;
+          objetivo_para_agente: string | null;
           scheduled_at: string | null;
           snapshot_eligible: number;
           snapshot_excluded: number;
@@ -4928,6 +4929,7 @@ export type Database = {
           rajada_ate?: string | null;
           rajada_dono?: string | null;
           ritmo_por_minuto?: number | null;
+          objetivo_para_agente?: string | null;
           scheduled_at?: string | null;
           snapshot_eligible?: number;
           snapshot_excluded?: number;
@@ -4980,6 +4982,7 @@ export type Database = {
           rajada_ate?: string | null;
           rajada_dono?: string | null;
           ritmo_por_minuto?: number | null;
+          objetivo_para_agente?: string | null;
           scheduled_at?: string | null;
           snapshot_eligible?: number;
           snapshot_excluded?: number;

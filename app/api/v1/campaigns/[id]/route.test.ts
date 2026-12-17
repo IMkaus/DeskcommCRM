@@ -494,6 +494,45 @@ describe("PATCH da janela de vendas (F3.5)", () => {
   });
 });
 
+describe("PATCH do objetivo para o agente (F4.2)", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("campanha EM ANDAMENTO aceita o objetivo, e grava só ele", async () => {
+    const { escritas } = bancada([linha({ status: "running" })]);
+    const res = await editar({ objetivo_para_agente: "  Agendar avaliação  " });
+
+    expect(res.status, JSON.stringify(await res.clone().json())).toBe(200);
+    expect(escritas).toHaveLength(1);
+    expect(escritas[0]!.corpo).toMatchObject({ objetivo_para_agente: "Agendar avaliação" });
+    expect(Object.keys(escritas[0]!.corpo ?? {}).sort()).toEqual(["objetivo_para_agente", "updated_by"]);
+    expect(escritas[0]!.url.searchParams.get("organization_id")).toBe(`eq.${ORG}`);
+  });
+
+  it("em branco vira null", async () => {
+    const { escritas } = bancada([linha({ status: "completed" })]);
+    const res = await editar({ objetivo_para_agente: "   " });
+
+    expect(res.status).toBe(200);
+    expect(escritas[0]!.corpo).toMatchObject({ objetivo_para_agente: null });
+  });
+
+  it("mais de 500 letras é 422, sem escrita", async () => {
+    const { escritas } = bancada([linha({ status: "running" })]);
+    expect((await editar({ objetivo_para_agente: "a".repeat(501) })).status).toBe(422);
+    expect(escritas).toHaveLength(0);
+  });
+
+  it("objetivo junto de conteúdo numa em andamento segue recusado, sem escrita", async () => {
+    const { escritas } = bancada([linha({ status: "running" })]);
+    const res = await editar({ objetivo_para_agente: "Vender", name: "Outro nome" });
+
+    expect(res.status).toBe(409);
+    expect(escritas).toHaveLength(0);
+  });
+});
+
 describe("PATCH do ritmo da rajada (F3.1)", () => {
   beforeEach(() => {
     vi.clearAllMocks();

@@ -117,6 +117,11 @@ const baseDaCampanha = {
   pipeline_id: z.string().uuid().nullable().optional(),
   stage_id: z.string().uuid().nullable().optional(),
   agent_id: z.string().uuid().nullable().optional(),
+  /**
+   * Migration 9806 (F4.2). O que o agente deve buscar com quem responder a esta
+   * campanha; vai ao contexto dele como dado. Vazio vira `null` na rota.
+   */
+  objetivo_para_agente: z.string().trim().max(500).nullable().optional(),
 };
 
 /**
@@ -200,6 +205,7 @@ export const editarCampanhaSchema = z
     agent_id: baseDaCampanha.agent_id,
     /** F3.5: dias depois do envio em que um negócio ganho ainda conta como venda (1–30). */
     atribuicao_dias: z.number().int().min(1).max(30).optional(),
+    objetivo_para_agente: baseDaCampanha.objetivo_para_agente,
   })
   .merge(ritmoSchema);
 

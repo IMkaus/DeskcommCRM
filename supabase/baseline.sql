@@ -102365,6 +102365,23 @@ comment on function public.fn_tomar_rajada(uuid, uuid, integer) is
 revoke execute on function public.fn_tomar_rajada(uuid, uuid, integer) from public, anon, authenticated;
 grant execute on function public.fn_tomar_rajada(uuid, uuid, integer) to service_role;
 
+-- ---- objetivo da campanha para o agente (migration 9806) ----
+-- 9806 — objetivo da campanha, lido pelo agente.
+--
+-- A campanha sabe por que abordou a pessoa ("agendar a avaliação", "recuperar
+-- o carrinho"); o agente que atende a resposta não sabia. O texto é da empresa
+-- e entra no contexto como DADO, nunca como instrução de sistema.
+
+alter table public.campaigns add column if not exists objetivo_para_agente text;
+
+alter table public.campaigns drop constraint if exists campaigns_objetivo_para_agente_check;
+alter table public.campaigns
+  add constraint campaigns_objetivo_para_agente_check
+  check (objetivo_para_agente is null or char_length(objetivo_para_agente) <= 500);
+
+comment on column public.campaigns.objetivo_para_agente is
+  'F4.2: o que a campanha quer da conversa, para o agente que atende a resposta (até 500). Nulo = sem objetivo.';
+
 -- ---- posse dos objetos de public converge de novo, no fim do arquivo (migration 9651) ----
 --
 -- A chamada de cima alinhou o que o apêndice já tinha criado até os módulos serem reaplicados.

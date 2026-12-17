@@ -96,6 +96,7 @@ export function NovaCampanha({ emailLigado = false }: { emailLigado?: boolean })
   const [funil, setFunil] = useState("");
   const [etapa, setEtapa] = useState("");
   const [agente, setAgente] = useState("");
+  const [objetivo, setObjetivo] = useState("");
   const [funilDoPublico, setFunilDoPublico] = useState("");
   const [etapaDoPublico, setEtapaDoPublico] = useState("");
   const [modelo, setModelo] = useState<EscolhaDoModelo | null>(null);
@@ -266,6 +267,8 @@ export function NovaCampanha({ emailLigado = false }: { emailLigado?: boolean })
         pipeline_id: funil || null,
         stage_id: etapa || null,
         agent_id: agente || null,
+        // E-mail não abre conversa: não há agente para ler o objetivo.
+        objetivo_para_agente: canalDeEmail ? undefined : objetivo.trim() || null,
       });
     } catch {
       // A recusa (ex.: 409 "Este canal não envia campanhas.") já aparece na
@@ -711,6 +714,23 @@ export function NovaCampanha({ emailLigado = false }: { emailLigado?: boolean })
             {t(
               "Vale só para conversas que nascem desta campanha: quem já falava com você continua com quem o atendia. Quem aborda precisa saber dizer de onde veio o contato — essa resposta tem de estar no material do agente escolhido.",
             )}
+          </p>
+        </div>
+        <div className="space-y-2">
+          <Label htmlFor="objetivo">{t("O que o agente deve buscar com quem responder")}</Label>
+          <Textarea
+            id="objetivo"
+            rows={2}
+            maxLength={500}
+            value={objetivo}
+            onChange={(e) => setObjetivo(e.target.value)}
+            placeholder={t("Ex.: agendar uma avaliação gratuita esta semana.")}
+          />
+          <p className="text-sm text-muted-foreground">
+            {t(
+              "O agente fica sabendo que a conversa começou por esta campanha e com que objetivo. Em branco, ele só sabe de qual campanha veio.",
+            )}{" "}
+            <span className="tabular-nums">{objetivo.length}/500</span>
           </p>
         </div>
       </Card>

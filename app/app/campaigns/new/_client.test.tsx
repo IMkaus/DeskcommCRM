@@ -134,3 +134,53 @@ describe("a recusa da rota ao salvar não escapa como rejeição não tratada", 
     expect(router.push).not.toHaveBeenCalled();
   });
 });
+
+/**
+ * F4.2 — O OBJETIVO DA CAMPANHA PARA O AGENTE.
+ *
+ * O campo mora em "Quem responder" e vai no corpo como `objetivo_para_agente`;
+ * em branco, vai `null` (o agente só fica sabendo de qual campanha veio).
+ */
+describe("nova campanha: objetivo para o agente (F4.2)", () => {
+  beforeEach(() => {
+    router.push.mockClear();
+    criarCampanha.mutateAsync.mockReset();
+    criarCampanha.mutateAsync.mockResolvedValue({ id: "nova" });
+    canais.data = [{ id: "num-1", display_name: "Número 1" }];
+  });
+
+  async function salvarCom(objetivo?: string) {
+    render(<NovaCampanha />);
+    fireEvent.change(screen.getByLabelText("Nome da campanha"), { target: { value: "Dezembro" } });
+    fireEvent.change(screen.getByLabelText("Enviar pelo número"), { target: { value: "num-1" } });
+    fireEvent.change(screen.getByLabelText("Texto da mensagem"), { target: { value: "Olá!" } });
+    fireEvent.change(screen.getByLabelText("Com alguma destas etiquetas"), { target: { value: "etiqueta" } });
+    if (objetivo !== undefined) {
+      fireEvent.change(screen.getByLabelText("O que o agente deve buscar com quem responder"), {
+        target: { value: objetivo },
+      });
+    }
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Salvar rascunho" }));
+    });
+    return criarCampanha.mutateAsync.mock.calls[0]?.[0] as Record<string, unknown>;
+  }
+
+  it("preenchido: vai no corpo, sem os espaços das pontas", async () => {
+    const corpo = await salvarCom("  Agendar uma avaliação gratuita  ");
+    expect(corpo.objetivo_para_agente).toBe("Agendar uma avaliação gratuita");
+  });
+
+  it("em branco: vai null", async () => {
+    const corpo = await salvarCom();
+    expect(corpo.objetivo_para_agente).toBeNull();
+  });
+
+  it("o campo não aceita mais de 500 letras", () => {
+    render(<NovaCampanha />);
+    expect(screen.getByLabelText("O que o agente deve buscar com quem responder")).toHaveAttribute(
+      "maxLength",
+      "500",
+    );
+  });
+});

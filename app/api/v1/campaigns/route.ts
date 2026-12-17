@@ -214,6 +214,7 @@ export async function POST(req: NextRequest): Promise<Response> {
       pipeline_id: entrada.pipeline_id ?? null,
       stage_id: entrada.stage_id ?? null,
       agent_id: entrada.agent_id ?? null,
+      objetivo_para_agente: entrada.objetivo_para_agente || null,
       created_by: autor,
     })
     .select(COLUNAS_DA_LISTA)

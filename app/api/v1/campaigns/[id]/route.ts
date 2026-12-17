@@ -43,7 +43,7 @@ const COLUNAS =
   "cancelled_at, failure_code, failure_detail, intervalo_segundos, intervalo_max_segundos, janela_inicio_hora, janela_fim_hora, " +
   "teto_diario, teto_horario, atribuicao_dias, pipeline_id, stage_id, agent_id, created_at, created_by, " +
   "message_mode, provider_template_name, provider_template_language, provider_template_variables, velocidade, ritmo_por_minuto, " +
-  "provider_broadcast_id, split_messages, midia_storage_path, midia_media_mime, midia_media_size_bytes";
+  "provider_broadcast_id, split_messages, midia_storage_path, midia_media_mime, midia_media_size_bytes, objetivo_para_agente";
 
 export async function GET(
   req: NextRequest,
@@ -139,13 +139,23 @@ export async function PATCH(
   // As vendas fecham DEPOIS que a campanha termina — recusar a mudança numa
   // concluída seria recusar justamente quando ela importa. Sozinha, então, passa
   // em qualquer estado; junto de outro campo, segue as regras de sempre.
-  const soJanelaDeVendas =
-    entrada.atribuicao_dias !== undefined &&
-    Object.entries(entrada).every(([campo, valor]) => valor === undefined || campo === "atribuicao_dias");
-  if (soJanelaDeVendas) {
+  //
+  // F4.2: o objetivo para o agente também — ele não muda mensagem já enviada,
+  // só o que o agente lê no PRÓXIMO turno de quem responder.
+  const CAMPOS_DE_QUALQUER_ESTADO: readonly string[] = ["atribuicao_dias", "objetivo_para_agente"];
+  const presentes = Object.entries(entrada).filter(([, valor]) => valor !== undefined);
+  const soCamposDeQualquerEstado =
+    presentes.length > 0 && presentes.every(([campo]) => CAMPOS_DE_QUALQUER_ESTADO.includes(campo));
+  if (soCamposDeQualquerEstado) {
     const { data, error } = await supabase
       .from("campaigns")
-      .update({ atribuicao_dias: entrada.atribuicao_dias, updated_by: autor })
+      .update({
+        ...(entrada.atribuicao_dias !== undefined ? { atribuicao_dias: entrada.atribuicao_dias } : {}),
+        ...(entrada.objetivo_para_agente !== undefined
+          ? { objetivo_para_agente: entrada.objetivo_para_agente || null }
+          : {}),
+        updated_by: autor,
+      })
       .eq("organization_id", org.orgId)
       .eq("id", id)
       .select(COLUNAS)
@@ -177,6 +187,7 @@ export async function PATCH(
     "ritmo_por_minuto",
     "split_messages",
     "atribuicao_dias",
+    "objetivo_para_agente",
   ] as const;
   const mexeEmConteudo = Object.entries(entrada).some(
     ([campo, valor]) =>
@@ -292,6 +303,9 @@ export async function PATCH(
     "agent_id",
   ] as const) {
     if (entrada[campo] !== undefined) mudanca[campo] = entrada[campo];
+  }
+  if (entrada.objetivo_para_agente !== undefined) {
+    mudanca.objetivo_para_agente = entrada.objetivo_para_agente || null;
   }
   if (entrada.base_legal !== undefined) mudanca.base_legal = entrada.base_legal;
   if (entrada.lia_ref !== undefined) mudanca.lia_ref = entrada.lia_ref;
