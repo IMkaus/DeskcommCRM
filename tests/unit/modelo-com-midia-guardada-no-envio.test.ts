@@ -131,6 +131,22 @@ describe("F2.2 — mídia do cabeçalho sem colar link", () => {
     expect(cabecalhoEnviado()).toEqual({ type: "image", image: { link: `https://s.example/sign/${CAMINHO}?t=1` } });
   });
 
+  it("o agente de IA (plano B fora da janela) também sai com o arquivo", async () => {
+    metaAceita();
+    const ctxIa = {
+      organization_id: ORG,
+      actor: { type: "ai_agent", id: "66666666-6666-4666-8666-666666666666", role: "manager" },
+      requestId: "r3",
+    } as unknown as HandlerCtx;
+    const { supabase, capturas } = criarDubleDoHandler({ conversation: conversa(), templateRow: ESPELHO, projetarModelo: true });
+
+    await sendMessageHandler(supabase, ctxIa, envio({ body: "Olá Rafael, temos uma oferta." }));
+
+    expect(cabecalhoEnviado()).toEqual({ type: "image", image: { link: `https://s.example/sign/${CAMINHO}?t=1` } });
+    const linha = capturas.inserts.messages![0]!;
+    expect((linha.metadata as Record<string, unknown>).template_media).toEqual({ path: CAMINHO, mime: "image/jpeg" });
+  });
+
   it("quem mandou link continua mandando: nada é assinado nem gravado como arquivo do modelo", async () => {
     metaAceita();
     const { supabase, capturas } = criarDubleDoHandler({ conversation: conversa(), templateRow: ESPELHO, projetarModelo: true });
