@@ -68,6 +68,17 @@ describe("Upload de mídia para templates (POST /api/v1/channels/partner/templat
     expect(json.error.message).toContain("SVG");
   });
 
+  it("subir arquivo de modelo pede admin, como criar e editar o modelo", async () => {
+    vi.mocked(requireRole).mockResolvedValue({
+      ok: false,
+      response: fail("forbidden_role", "Papel insuficiente.", 403),
+    } as unknown as Awaited<ReturnType<typeof requireRole>>);
+    const req = new NextRequest("http://localhost/api/v1/channels/partner/templates/media", { method: "POST" });
+    req.formData = async () => new FormData();
+    await POST(req);
+    expect(requireRole).toHaveBeenCalledWith("admin", expect.anything());
+  });
+
   it("aceita e processa upload quando possui bytes PNG válidos e papel de agente", async () => {
     vi.mocked(requireRole).mockResolvedValue({
       ok: true,

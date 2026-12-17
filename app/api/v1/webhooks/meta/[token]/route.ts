@@ -32,7 +32,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { comIdDaRequisicao, fail } from "@/lib/api/wrappers";
 import { appDaMeta } from "@/lib/channels/meta/app";
 import { lerEnvelopeMeta } from "@/lib/channels/meta/envelope";
-import { aplicarEventoDoModelo } from "@/lib/channels/meta/eventos-do-modelo";
+import { aplicarEventoDoModelo, MODELO_REENTREGAR } from "@/lib/channels/meta/eventos-do-modelo";
 import {
   arquivarEntregaAceita,
   arquivarEntregaDaMeta,
@@ -363,14 +363,15 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<NextRespons
 
     if (e.kind === "template_status" || e.kind === "template_category" || e.kind === "template_quality") {
       // A revisão da plataforma decide DEPOIS da criação: o espelho e o aviso na Central
-      // saem daqui. Nunca lança — ver `lib/channels/meta/eventos-do-modelo.ts`.
-      desfechos.push(
-        await aplicarEventoDoModelo(
-          admin,
-          { organizationId: session.organizationId, wabaId: e.wabaId, channelSessionId: session.id },
-          e,
-        ),
+      // saem daqui. Nunca lança; banco fora pede reentrega — ver
+      // `lib/channels/meta/eventos-do-modelo.ts`.
+      const desfecho = await aplicarEventoDoModelo(
+        admin,
+        { organizationId: session.organizationId, wabaId: e.wabaId, channelSessionId: session.id },
+        e,
       );
+      if (desfecho === MODELO_REENTREGAR) pedirReentrega = true;
+      desfechos.push(desfecho);
       continue;
     }
 

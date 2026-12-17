@@ -19,6 +19,8 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
 
+import { logger } from "@/lib/logger";
+
 import type { ChannelTemplateOps } from "./types";
 
 export const acaoEditarSchema = z.object({
@@ -171,7 +173,7 @@ async function campanhasQueUsamOModelo(
 }
 
 export type ResultadoDaGestao =
-  | { ok: true; acao: "editar" | "apagar" }
+  | { ok: true; acao: "editar" | "apagar"; espelhoPendente?: true }
   | { ok: false; codigo: "em_uso"; usos: { tipo: "fluxo" | "agente"; nome: string }[] }
   | { ok: false; codigo: "em_campanha"; campanhas: string[] };
 
@@ -229,12 +231,19 @@ export async function executarGestao(
     if (usos.length > 0) return { ok: false, codigo: "em_uso", usos };
   }
 
-  await ops.remove({
-    organizationId: escopo.orgId,
-    sessionRef: escopo.sessionRef,
-    name: corpo.name,
-    language: corpo.language,
-  });
+  try {
+    await ops.remove({
+      organizationId: escopo.orgId,
+      sessionRef: escopo.sessionRef,
+      name: corpo.name,
+      language: corpo.language,
+    });
+  } catch (err) {
+    // A variante já não existe na conta: apagada por fora, ou numa tentativa
+    // anterior cujo espelho falhou. O pedido está cumprido; relançar deixava a
+    // linha no espelho e o "Apagar" dando erro para sempre.
+    if (!(err instanceof Error && /_variante_ausente:/.test(err.message))) throw err;
+  }
   // O sincronizar só ACRESCENTA modelos desta conta (ausência na lista pode ser
   // erro transitório); o apagado sai do espelho aqui, porque aqui sabemos que
   // ele deixou de existir.
@@ -244,7 +253,17 @@ export async function executarGestao(
       .delete()
       .eq("organization_id", escopo.orgId)
       .in("id", ids);
-    if (ed) throw new Error(`modelo_espelho_apagar: ${ed.message}`);
+    if (ed) {
+      // Na plataforma já foi: responder erro faria a pessoa tentar de novo um
+      // apagamento feito. O espelho sai na próxima tentativa (variante ausente).
+      logger.error("[gestao-de-modelos] apagado na plataforma, espelho não", {
+        organization_id: escopo.orgId,
+        modelo: corpo.name,
+        idioma: corpo.language,
+        erro: ed.message,
+      });
+      return { ok: true, acao: "apagar", espelhoPendente: true };
+    }
   }
   return { ok: true, acao: "apagar" };
 }

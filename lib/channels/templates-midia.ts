@@ -85,7 +85,9 @@ export async function subirMidiaDoCabecalho(
   const TIPOS = new Set<string>(aceita === "todas" ? TODOS : IMAGENS);
   const requestId = randomUUID();
 
-  const authz = await requireRole("agent", { requestId, resource: "channel_templates" });
+  // Quem sobe o arquivo é quem cria e edita o modelo: só `admin`. Com `agent`,
+  // qualquer atendente gastava a cota de 1 GB com arquivos de até 16 MB.
+  const authz = await requireRole("admin", { requestId, resource: "channel_templates" });
   if (!authz.ok) return authz.response;
   const { user, org } = authz;
   const t = (texto: string) => traduzir(texto, user.idioma);

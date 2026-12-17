@@ -45,6 +45,7 @@ const h = vi.hoisted(() => ({
   linhasApagadas: [] as string[],
   espelho: [] as Record<string, unknown>[],
   tabelas: {} as Record<string, unknown[]>,
+  falhar: null as string | null,
 }));
 
 vi.mock("@/lib/auth/require-role", () => ({ requireRole: h.role }));
@@ -86,6 +87,7 @@ vi.mock("@/lib/supabase/admin", () => ({
         maybeSingle: async () => ({ data: null, error: null }),
         upsert: async () => ({ error: null }),
         then: (ok: (r: unknown) => unknown) => {
+          if (h.falhar === tabela) return ok({ data: null, error: { message: "banco fora" } });
           if (tabela !== "meta_templates") return ok({ data: h.tabelas[tabela] ?? [], error: null });
           const linhas = h.espelho.filter((r) => filtros.every((f) => f(r)));
           if (apagando) h.linhasApagadas.push(...linhas.map((r) => String(r.id)));
@@ -160,6 +162,7 @@ beforeEach(() => {
   h.linhasApagadas = [];
   h.espelho = [];
   h.tabelas = {};
+  h.falhar = null;
   h.role.mockResolvedValue(AUTORIZADO);
   h.sessao.mockResolvedValue(SESSAO);
   h.wabaDoNumero.mockResolvedValue("WABA-DA-SESSAO");
@@ -248,6 +251,12 @@ describe("canal oficial direto — criar", () => {
       expect((await post(corpo)).status, JSON.stringify(corpo)).toBe(422);
     }
     expect(fetchSpy).not.toHaveBeenCalled();
+    expect(h.sync).not.toHaveBeenCalled();
+  });
+
+  it("corpo ilegível é 422, e não vira sincronizar", async () => {
+    const res = await POST(new NextRequest(URL_ROTA, { method: "POST", body: '{"acao":"apagar","na' }));
+    expect(res.status).toBe(422);
     expect(h.sync).not.toHaveBeenCalled();
   });
 
@@ -344,6 +353,22 @@ describe("canal oficial direto — apagar", () => {
     expect(j.error.details.usos).toEqual(["Follow-up «Remarketing»"]);
     expect(fetchSpy).not.toHaveBeenCalled();
     expect(h.apagados).not.toContain("meta_templates");
+  });
+});
+
+describe("canal oficial direto — falha ao ler as campanhas", () => {
+  it("recusa com frase legível, sem tocar a plataforma", async () => {
+    h.espelho = [LINHA_OFICIAL];
+    h.falhar = "campaigns";
+    const fetchSpy = vi.spyOn(globalThis, "fetch");
+
+    const res = await post({ acao: "apagar", ...ALVO, confirmado: true });
+
+    expect(res.status).toBe(409);
+    const j = (await res.json()) as { error: { code: string; message: string } };
+    expect(j.error.code).toBe("failed_precondition");
+    expect(j.error.message).toContain("Nada foi alterado");
+    expect(fetchSpy).not.toHaveBeenCalled();
   });
 });
 

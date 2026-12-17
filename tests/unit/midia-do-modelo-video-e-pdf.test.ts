@@ -24,6 +24,10 @@ const MP4 = new Uint8Array([0, 0, 0, 24, ...ascii("ftypisom"), 0, 0, 2, 0]);
 const PDF = new Uint8Array(ascii("%PDF-1.7\n"));
 const MOV = new Uint8Array([0, 0, 0, 20, ...ascii("ftypqt  "), 0, 0]);
 const M4A = new Uint8Array([0, 0, 0, 20, ...ascii("ftypM4A "), 0, 0]);
+const HEIC = new Uint8Array([0, 0, 0, 20, ...ascii("ftypheic"), 0, 0]);
+const AVIF = new Uint8Array([0, 0, 0, 20, ...ascii("ftypavif"), 0, 0]);
+const TRES_GP = new Uint8Array([0, 0, 0, 20, ...ascii("ftyp3gp4"), 0, 0]);
+const MP42 = new Uint8Array([0, 0, 0, 24, ...ascii("ftypmp42"), 0, 0, 0, 0]);
 const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 1]);
 
 function pedido(bytes: Uint8Array, type: string, size?: number) {
@@ -46,6 +50,7 @@ beforeEach(() => {
 describe("rota de mídia do canal oficial", () => {
   it.each([
     ["video/mp4", MP4, "mp4"],
+    ["video/mp4", MP42, "mp4"],
     ["application/pdf", PDF, "pdf"],
     ["image/png", PNG, "png"],
   ])("aceita %s e guarda com a extensão dos bytes", async (mime, bytes, ext) => {
@@ -61,6 +66,9 @@ describe("rota de mídia do canal oficial", () => {
     ["PNG dizendo ser MP4", PNG, "video/mp4"],
     ["MOV dizendo ser MP4", MOV, "video/mp4"],
     ["áudio M4A dizendo ser MP4", M4A, "video/mp4"],
+    ["foto HEIC dizendo ser MP4", HEIC, "video/mp4"],
+    ["imagem AVIF dizendo ser MP4", AVIF, "video/mp4"],
+    ["vídeo 3GP dizendo ser MP4", TRES_GP, "video/mp4"],
     ["texto dizendo ser PDF", new Uint8Array(ascii("<html>")), "application/pdf"],
     ["áudio declarado", M4A, "audio/mp4"],
   ])("recusa %s sem tocar o storage", async (_n, bytes, mime) => {

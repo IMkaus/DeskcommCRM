@@ -45,7 +45,9 @@ function bancoFalso(tabelas: Record<string, unknown[]>, falhar?: string) {
         upsert: async () => ({ error: null }),
         maybeSingle: async () => ({ data: (tabelas[tabela] ?? [])[0] ?? null, error: null }),
         then: (ok: (r: unknown) => unknown) =>
-          falhar === tabela ? ok({ data: null, error: { message: "banco fora" } }) : ok({ data: apagando ? null : (tabelas[tabela] ?? []), error: null }),
+          falhar === tabela || (falhar === `${tabela}:delete` && apagando)
+            ? ok({ data: null, error: { message: "banco fora" } })
+            : ok({ data: apagando ? null : (tabelas[tabela] ?? []), error: null }),
       };
       return q;
     },
@@ -124,6 +126,33 @@ describe("executarGestao", () => {
     expect(r).toEqual({ ok: true, acao: "apagar" });
     expect(o.remove).toHaveBeenCalledWith({ organizationId: "org", sessionRef: "ACC", name: "x", language: "es" });
     expect(deletes).toEqual(["meta_templates"]);
+  });
+
+  it("modelo que a Meta já não tem sai do espelho, em vez de dar erro para sempre", async () => {
+    const { cliente, deletes } = bancoFalso({ meta_templates: [{ id: "tpl-1" }] });
+    const o = ops();
+    o.remove.mockRejectedValueOnce(new Error("meta_variante_ausente: x (es) não está nesta conta."));
+    const r = await executarGestao(o as never, cliente, escopo, { acao: "apagar", name: "x", language: "es", confirmado: true });
+    expect(r).toEqual({ ok: true, acao: "apagar" });
+    expect(deletes).toEqual(["meta_templates"]);
+  });
+
+  it("outra falha da plataforma ao apagar continua sendo erro", async () => {
+    const { cliente, deletes } = bancoFalso({ meta_templates: [{ id: "tpl-1" }] });
+    const o = ops();
+    o.remove.mockRejectedValueOnce(new Error("meta_failed: rede"));
+    await expect(
+      executarGestao(o as never, cliente, escopo, { acao: "apagar", name: "x", language: "es", confirmado: true }),
+    ).rejects.toThrow("meta_failed");
+    expect(deletes).toEqual([]);
+  });
+
+  it("apagado na Meta e espelho que falha: deu certo, com o espelho pendente", async () => {
+    const { cliente } = bancoFalso({ meta_templates: [{ id: "tpl-1" }] }, "meta_templates:delete");
+    const o = ops();
+    const r = await executarGestao(o as never, cliente, escopo, { acao: "apagar", name: "x", language: "es", confirmado: true });
+    expect(r).toEqual({ ok: true, acao: "apagar", espelhoPendente: true });
+    expect(o.remove).toHaveBeenCalledTimes(1);
   });
 
   describe("⭐ campanha ativa trava editar E apagar, sem confirmação que fure", () => {

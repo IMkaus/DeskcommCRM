@@ -334,7 +334,17 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
 
   // O corpo é validado ANTES de falar com a plataforma: um `acao` inventado não
   // pode virar "sincronizar por omissão" nem tocar a conta.
-  const cru = (await req.json().catch(() => null)) as unknown;
+  // Sem corpo ≠ corpo ilegível: JSON quebrado (um "apagar" cortado no meio) não
+  // pode virar sincronizar e responder 200.
+  const textoDoCorpo = await req.text().catch(() => "");
+  let cru: unknown = null;
+  if (textoDoCorpo.trim() !== "") {
+    try {
+      cru = JSON.parse(textoDoCorpo);
+    } catch {
+      return fail("validation_failed", t("Faltam nome, idioma ou conteúdo."), 422, { requestId });
+    }
+  }
   const parsed = corpoSchema.safeParse(
     // Sem corpo é SINCRONIZAR: era o contrato da rota antes da #3635 (o POST
     // nem lia o corpo), e integração que chama sem corpo não pode virar 422.
@@ -452,6 +462,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
         requestId,
         metadata: { name: corpo.name, language: corpo.language },
       });
+      if (gestao.espelhoPendente) incompleto = true;
       if (corpo.acao === "editar") {
         const { components, campos } = corpo;
         await semDerrubar("gravar a edição", () =>
@@ -543,6 +554,16 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     }
     // Conexão sem conta/token não é falha da plataforma, é PRECONDIÇÃO da nossa
     // configuração: 409 com o motivo, e não 502 pedindo para tentar de novo.
+    // Ler as campanhas falhou ANTES de falar com a Meta: nada mudou, e o
+    // operador precisa ler isso, não um erro técnico de plataforma.
+    if (msg.startsWith("usos_campanhas")) {
+      return fail(
+        "failed_precondition",
+        t("Não consegui conferir as campanhas que usam este modelo. Nada foi alterado; tente de novo."),
+        409,
+        { requestId },
+      );
+    }
     if (msg.startsWith("meta_modelo_sem_waba")) {
       return fail(
         "failed_precondition",

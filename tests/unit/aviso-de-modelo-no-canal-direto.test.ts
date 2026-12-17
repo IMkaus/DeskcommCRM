@@ -90,6 +90,7 @@ function bancoFalso(opcoes: { falharInsert?: boolean } = {}) {
       },
       or: () => q,
       in: () => q,
+      is: () => q,
       limit: () => q,
       maybeSingle: async () => {
         if (tabela !== "agent_inbox_items") return { data: null, error: null };
@@ -351,7 +352,9 @@ describe("o aviso na Central, pelo webhook do canal oficial direto", () => {
     const r = await entregar(corpoDoModelo({ evento: "QUALQUER_COISA_NOVA" }));
 
     expect(r.status).toBe(200);
-    expect(r.body).toEqual({ received: 1, outcomes: ["modelo"] });
+    // Situação que o produto não conhece não vai crua para a coluna de status.
+    expect(r.body).toEqual({ received: 1, outcomes: ["modelo:situacao_desconhecida"] });
+    expect(banco.patches).toHaveLength(0);
     expect(banco.avisos).toHaveLength(0);
   });
 
@@ -369,10 +372,9 @@ describe("o aviso na Central, pelo webhook do canal oficial direto", () => {
     expect(banco.avisos).toHaveLength(0);
   });
 
-  it("o aviso só abre DEPOIS do espelho — espelho que falha não manda abrir tela vazia", async () => {
-    // Administrador cujo `meta_templates` recusa o update: o evento é de um
-    // modelo que este CRM não espelha, e o aviso apontaria para uma lista onde
-    // ele não aparece.
+  it("espelho que falha no banco pede reentrega (503) e não abre aviso", async () => {
+    // Nenhuma rotina sincroniza modelos sozinha: responder 200 aqui deixava o
+    // APPROVED perdido para sempre, com o modelo "em análise" na tela.
     const recusa = {
       from: (tabela: string) => {
         const q: Record<string, unknown> = {};
@@ -383,6 +385,7 @@ describe("o aviso na Central, pelo webhook do canal oficial direto", () => {
           eq: () => q,
           or: () => q,
           in: () => q,
+          is: () => q,
           limit: () => q,
           maybeSingle: async () => ({ data: null, error: null }),
           then: (ok: (r: unknown) => unknown) =>
@@ -395,8 +398,7 @@ describe("o aviso na Central, pelo webhook do canal oficial direto", () => {
 
     const r = await entregar(corpoDoModelo({ evento: "APPROVED" }));
 
-    expect(r.status).toBe(200);
-    expect(r.body.outcomes).toEqual(["modelo_nao_atualizado"]);
+    expect(r.status).toBe(503);
   });
 
   it("update que não casa linha NENHUMA volta sem erro — e também não abre aviso", async () => {
@@ -417,6 +419,7 @@ describe("o aviso na Central, pelo webhook do canal oficial direto", () => {
           eq: () => q,
           or: () => q,
           in: () => q,
+          is: () => q,
           limit: () => q,
           maybeSingle: async () => ({ data: null, error: null }),
           then: (ok: (r: unknown) => unknown) => ok({ data: [], error: null }),
@@ -429,7 +432,7 @@ describe("o aviso na Central, pelo webhook do canal oficial direto", () => {
     const r = await entregar(corpoDoModelo({ evento: "REJECTED", motivo: "INCORRECT_CATEGORY" }));
 
     expect(r.status).toBe(200);
-    expect(r.body.outcomes).toEqual(["modelo_nao_atualizado"]);
+    expect(r.body.outcomes).toEqual(["modelo_fora_do_espelho"]);
     expect(avisos).toHaveLength(0);
   });
 });

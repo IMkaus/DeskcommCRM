@@ -299,7 +299,23 @@ export async function gravarAvisoDoModelo(
         erro: erroDaConsulta.message,
       });
     }
-    if (jaAberto) return "aviso_repetido";
+    if (jaAberto) {
+      // O mesmo assunto pode chegar com outro conteúdo — a segunda recusa traz outro
+      // motivo. O aviso aberto passa a dizer o mais recente, sem virar dois itens.
+      const { error: erroDaTroca } = await admin
+        .from("agent_inbox_items")
+        .update({ body: aviso.body, severity: aviso.severity })
+        .eq("organization_id", alvo.organizationId)
+        .eq("id", (jaAberto as { id: string }).id);
+      if (erroDaTroca) {
+        logger.error("[aviso-do-modelo] aviso aberto não atualizado", {
+          organization_id: alvo.organizationId,
+          channel_session_id: alvo.channelSessionId,
+          erro: erroDaTroca.message,
+        });
+      }
+      return "aviso_repetido";
+    }
 
     const { error } = await admin.from("agent_inbox_items").insert({
       organization_id: alvo.organizationId,

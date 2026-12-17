@@ -41,11 +41,14 @@ export function farejarArquivoDoCabecalho(bytes: Uint8Array): MimeDoCabecalho | 
   const imagem = farejarTipo(bytes);
   if (imagem) return imagem;
   if (texto(bytes, 0, 5) === "%PDF-") return "application/pdf";
-  // `ftyp` é a caixa de toda a família ISO: QuickTime e áudio M4A também a têm,
-  // e a Meta recusa os dois. A marca, nos 4 bytes seguintes, separa.
-  if (texto(bytes, 4, 8) === "ftyp" && !/^(qt|M4A|M4B)/.test(texto(bytes, 8, 12))) return "video/mp4";
+  // `ftyp` é a caixa de toda a família ISO: QuickTime, áudio M4A, foto HEIC/AVIF
+  // e 3GP também a têm, e a Meta recusa todos. A marca, nos 4 bytes seguintes,
+  // separa — por lista do que se ACEITA, para a marca nova não passar calada.
+  if (texto(bytes, 4, 8) === "ftyp" && MARCAS_DE_MP4.has(texto(bytes, 8, 12))) return "video/mp4";
   return null;
 }
+
+const MARCAS_DE_MP4 = new Set(["isom", "iso2", "iso4", "iso5", "iso6", "mp41", "mp42", "avc1", "M4V ", "dash"]);
 
 /** O caminho no bucket, quando o link é um link assinado do NOSSO storage. */
 export function caminhoNoStorage(link: string): string | null {

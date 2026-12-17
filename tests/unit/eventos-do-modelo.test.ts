@@ -1,6 +1,8 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { aplicarEventoDoModelo } from "@/lib/channels/meta/eventos-do-modelo";
+import { motivoLegivel } from "@/lib/channels/meta/aviso-do-modelo";
+import { aplicarEventoDoModelo, MODELO_REENTREGAR } from "@/lib/channels/meta/eventos-do-modelo";
+import { logger } from "@/lib/logger";
 import { parseMetaWebhook, type TemplateEvent } from "@/lib/channels/meta/webhook";
 
 /**
@@ -17,8 +19,11 @@ function banco(tabelas: Record<string, Linha[]>, opcoes: { falhar?: string } = {
     const filtros: ((l: Linha) => boolean)[] = [];
     let patch: Linha | null = null;
     let novo: Linha | null = null;
+    // O PostgREST não interpreta `in.(...)` com aspas dentro do valor: devolve erro.
+    let filtroQuebrado = false;
     const executar = () => {
       if (opcoes.falhar === tabela) return { data: null, error: { message: "banco fora" } };
+      if (filtroQuebrado) return { data: null, error: { message: "failed to parse filter (in)" } };
       const linhas = (tabelas[tabela] ??= []);
       if (novo) {
         linhas.push({ status: "open", ...novo });
@@ -35,7 +40,12 @@ function banco(tabelas: Record<string, Linha[]>, opcoes: { falhar?: string } = {
       update: (p: Linha) => ((patch = p), q),
       insert: (p: Linha) => ((novo = p), q),
       eq: (c: string, v: unknown) => (filtros.push((l) => l[c] === v), q),
-      in: (c: string, v: unknown[]) => (filtros.push((l) => v.includes(l[c])), q),
+      in: (c: string, v: unknown[]) => {
+        if (v.some((x) => typeof x === "string" && x.includes('"'))) filtroQuebrado = true;
+        filtros.push((l) => v.includes(l[c]));
+        return q;
+      },
+      is: (c: string, v: unknown) => (filtros.push((l) => (l[c] ?? null) === v), q),
       or: (expressao: string) => {
         const [, iso] = /^status_event_at\.is\.null,status_event_at\.lte\.(.+)$/.exec(expressao) ?? [];
         if (!iso) throw new Error(`filtro inesperado: ${expressao}`);
@@ -174,6 +184,19 @@ describe("situação do modelo", () => {
     expect(avisos()[0]!.body).not.toContain("Placeholder");
   });
 
+  it("segunda recusa com outro motivo atualiza o aviso aberto, sem abrir outro", async () => {
+    await aplicarEventoDoModelo(
+      banco(tabelas), ALVO, evento("message_template_status_update", { event: "REJECTED", reason: "INVALID_FORMAT" }, T1),
+    );
+    await aplicarEventoDoModelo(
+      banco(tabelas), ALVO,
+      evento("message_template_status_update", { event: "REJECTED", reason: "INCORRECT_CATEGORY" }, T1 + 60),
+    );
+    expect(avisos()).toHaveLength(1);
+    expect(avisos()[0]!.body).toContain(motivoLegivel("INCORRECT_CATEGORY")!);
+    expect(avisos()[0]!.body).not.toContain(motivoLegivel("INVALID_FORMAT")!);
+  });
+
   it("sinalizado avisa sem tirar o modelo do ar; desarquivado volta a valer", async () => {
     linha().status = "APPROVED";
     await aplicarEventoDoModelo(
@@ -232,13 +255,72 @@ describe("qualidade", () => {
   });
 });
 
-it("banco fora não vira 'tudo certo'", async () => {
+it("banco fora pede reentrega em vez de 'tudo certo'", async () => {
   for (const e of [
     evento("message_template_status_update", { event: "APPROVED" }, T1),
     evento("template_category_update", { previous_category: "UTILITY", new_category: "MARKETING" }, T1),
     evento("message_template_quality_update", { new_quality_score: "RED" }, T1),
   ]) {
     const r = await aplicarEventoDoModelo(banco(tabelas, { falhar: "meta_templates" }), ALVO, e);
-    expect(r).toBe("modelo_nao_atualizado");
+    expect(r).toBe(MODELO_REENTREGAR);
   }
+});
+
+describe("modelo fora do espelho", () => {
+  it("situação de modelo que o espelho não tem deixa rastro e não avisa", async () => {
+    const aviso = vi.spyOn(logger, "warn");
+    tabelas.meta_templates = [];
+    const r = await aplicarEventoDoModelo(
+      banco(tabelas), ALVO, evento("message_template_status_update", { event: "REJECTED" }, T1),
+    );
+    expect(r).toBe("modelo_fora_do_espelho");
+    expect(avisos()).toHaveLength(0);
+    expect(aviso).toHaveBeenCalledWith(expect.stringContaining("fora do espelho"), expect.anything());
+    aviso.mockRestore();
+  });
+
+  it("aviso prévio de categoria de modelo que o espelho não tem não abre aviso", async () => {
+    tabelas.meta_templates = [];
+    const r = await aplicarEventoDoModelo(
+      banco(tabelas), ALVO,
+      evento("template_category_update", { correct_category: "MARKETING", new_category: "UTILITY" }, T1),
+    );
+    expect(r).toBe("modelo_fora_do_espelho");
+    expect(avisos()).toHaveLength(0);
+  });
+
+  it("linha de outro canal (parceiro) com o mesmo nome não é tocada", async () => {
+    linha().channel_session_id = "sessao-de-parceiro";
+    const r = await aplicarEventoDoModelo(
+      banco(tabelas), ALVO, evento("message_template_status_update", { event: "APPROVED" }, T1),
+    );
+    expect(linha().status).toBe("PENDING");
+    expect(r).toBe("modelo_fora_do_espelho");
+  });
+});
+
+describe("situação que o produto não conhece", () => {
+  it("não vai crua para a coluna, e deixa rastro", async () => {
+    const erro = vi.spyOn(logger, "warn");
+    const r = await aplicarEventoDoModelo(
+      banco(tabelas), ALVO, evento("message_template_status_update", { event: "SOMETHING_NEW" }, T1),
+    );
+    expect(linha().status).toBe("PENDING");
+    expect(erro).toHaveBeenCalledWith(expect.stringContaining("situação desconhecida"), expect.anything());
+    expect(r).not.toBe(MODELO_REENTREGAR);
+    erro.mockRestore();
+  });
+
+  it("evento sem situação não grava UNKNOWN", async () => {
+    await aplicarEventoDoModelo(banco(tabelas), ALVO, evento("message_template_status_update", {}, T1));
+    expect(linha().status).toBe("PENDING");
+  });
+
+  it("restabelecido volta a valer", async () => {
+    linha().status = "DISABLED";
+    await aplicarEventoDoModelo(
+      banco(tabelas), ALVO, evento("message_template_status_update", { event: "REINSTATED" }, T1),
+    );
+    expect(linha().status).toBe("APPROVED");
+  });
 });
