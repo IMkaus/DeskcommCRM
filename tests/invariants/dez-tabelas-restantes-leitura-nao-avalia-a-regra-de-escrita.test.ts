@@ -271,16 +271,20 @@ describe("o alcance é o de antes — expressão por expressão", () => {
   it.each(FATIA.filter((f) => f.comparavel))(
     "$tabela: leitura e escrita com o MESMO texto de antes",
     ({ tabela, leitura, escrita, papeis }) => {
+      // Só a PERMISSIVA: a trava restritiva de suporte (`support_write_update`) também
+      // é UPDATE, e sem o filtro a ordem do catálogo decidia qual das duas vinha.
       const nomeBase = noBanco(`
         select policyname
           from pg_policies
-         where schemaname = 'public' and tablename = '${tabela}' and cmd = 'UPDATE';
+         where schemaname = 'public' and tablename = '${tabela}' and cmd = 'UPDATE'
+           and permissive = 'PERMISSIVE';
       `);
       const semWrite = nomeBase.replace(/_write$/, "");
       const nomeLeitura = noBanco(`
         select policyname
           from pg_policies
-         where schemaname = 'public' and tablename = '${tabela}' and cmd = 'SELECT';
+         where schemaname = 'public' and tablename = '${tabela}' and cmd = 'SELECT'
+           and permissive = 'PERMISSIVE';
       `);
 
       // SELECT: a policy de leitura não foi tocada.
