@@ -39,6 +39,8 @@ const metaChangeSchema = z.looseObject({
 
 const metaEntrySchema = z.looseObject({
   id: texto,
+  // Hora do evento, em segundos. Quem lê valida; formato novo não derruba o lote.
+  time: z.unknown().optional(),
   changes: z.array(metaChangeSchema).nullish(),
 });
 

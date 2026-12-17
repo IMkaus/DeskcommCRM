@@ -31,8 +31,8 @@ import { NextResponse, type NextRequest } from "next/server";
 
 import { comIdDaRequisicao, fail } from "@/lib/api/wrappers";
 import { appDaMeta } from "@/lib/channels/meta/app";
-import { avisarStatusDoModelo, desfechoDoAviso } from "@/lib/channels/meta/aviso-do-modelo";
 import { lerEnvelopeMeta } from "@/lib/channels/meta/envelope";
+import { aplicarEventoDoModelo } from "@/lib/channels/meta/eventos-do-modelo";
 import {
   arquivarEntregaAceita,
   arquivarEntregaDaMeta,
@@ -361,43 +361,16 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<NextRespons
       continue;
     }
 
-    if (e.kind === "template_status") {
-      // A revisão da plataforma decide DEPOIS da criação: sem este update o
-      // espelho ficava em PENDING até alguém clicar em Sincronizar.
-      const { data: espelhados, error: erroDoEspelho } = await admin
-        .from("meta_templates")
-        .update({ status: e.event, rejected_reason: e.reason, updated_at: now })
-        .eq("organization_id", session.organizationId)
-        .eq("waba_id", e.wabaId)
-        .eq("name", e.templateName)
-        .eq("language", e.templateLanguage)
-        .select("id");
-
-      // ── O empurrão para olhar (#3635, fatia 3) ─────────────────────────
-      //
-      // O espelho atualizado é o que a tela mostra; ninguém abre a tela de
-      // modelos por acaso. O aviso é o que faz o operador saber que a Meta
-      // mexeu no modelo ANTES de a campanha falhar.
-      //
-      // DEPOIS do update, nunca antes: aviso que chega com o espelho velho
-      // contradiz a tela que ele manda abrir. E `avisarStatusDoModelo` não
-      // lança — falha dela não pode virar 5xx (a Meta re-entregaria o mesmo
-      // evento para sempre) nem desfazer o espelho já gravado.
-      //
-      // E só quando o update CASOU linha: update de zero linhas volta sem erro,
-      // e o aviso de um modelo que este CRM não espelha mandaria abrir uma
-      // lista onde ele não aparece.
-      let desfecho = "modelo_nao_atualizado";
-      if (!erroDoEspelho && (espelhados?.length ?? 0) > 0) {
-        desfecho = desfechoDoAviso(
-          await avisarStatusDoModelo(
-            admin,
-            { organizationId: session.organizationId, channelSessionId: session.id },
-            e,
-          ),
-        );
-      }
-      desfechos.push(desfecho);
+    if (e.kind === "template_status" || e.kind === "template_category" || e.kind === "template_quality") {
+      // A revisão da plataforma decide DEPOIS da criação: o espelho e o aviso na Central
+      // saem daqui. Nunca lança — ver `lib/channels/meta/eventos-do-modelo.ts`.
+      desfechos.push(
+        await aplicarEventoDoModelo(
+          admin,
+          { organizationId: session.organizationId, wabaId: e.wabaId, channelSessionId: session.id },
+          e,
+        ),
+      );
       continue;
     }
 

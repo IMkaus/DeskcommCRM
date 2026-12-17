@@ -116,6 +116,23 @@ const DESFECHOS: Record<string, Desfecho> = {
     severity: "warn",
     frase: "A Meta está excluindo o modelo: ele sai do ar em breve.",
   },
+  ARCHIVED: {
+    rotulo: "arquivado",
+    severity: "warn",
+    frase:
+      "A Meta arquivou o modelo por falta de uso: ele não pode ser enviado e será apagado em 28 dias se ninguém o recuperar no Gerenciador do WhatsApp.",
+  },
+  UNARCHIVED: {
+    rotulo: "desarquivado",
+    severity: "info",
+    frase: "O modelo saiu do arquivo e voltou a valer.",
+  },
+  FLAGGED: {
+    rotulo: "sinalizado",
+    severity: "warn",
+    frase:
+      "A Meta sinalizou o modelo por qualidade baixa. Ele ainda pode ser enviado, mas será desativado se a qualidade não melhorar.",
+  },
 };
 
 /**
@@ -148,7 +165,8 @@ export function motivoLegivel(reason: string | null): string | null {
   // `NONE` é como a Meta diz "sem motivo" — repassá-lo seria ruído no lugar onde
   // o operador procura a explicação.
   if (cru.toUpperCase() === "NONE") return null;
-  return MOTIVOS[cru.trim().toUpperCase()] ?? null;
+  // "CODIGO: explicação em inglês" — só o código tem tradução.
+  return MOTIVOS[(cru.split(":")[0] ?? "").trim().toUpperCase()] ?? null;
 }
 
 /**
@@ -182,8 +200,51 @@ export function avisoDoStatusDoModelo(status: StatusDoModelo): AvisoDoModelo | n
     // Título curto com o que identifica o assunto na lista: nome + idioma +
     // desfecho. É ele que o dedup usa, então precisa conter o EVENTO — um
     // aprovado depois de um reprovado é notícia nova, não repetição.
-    title: `Modelo "${nome}" (${idioma}): ${desfecho.rotulo}`,
+    title: titulo(nome, idioma, desfecho.rotulo),
     body: corpo,
+  };
+}
+
+const titulo = (nome: string, idioma: string, rotulo: string) => `Modelo "${nome}" (${idioma}): ${rotulo}`;
+
+/** Os títulos que os OUTROS desfechos deste modelo usariam — os avisos que este evento supera. */
+export function titulosSuperados(status: StatusDoModelo): string[] {
+  const atual = status.event?.toUpperCase() ?? "";
+  if (!DESFECHOS[atual]) return [];
+  return Object.entries(DESFECHOS)
+    .filter(([evento]) => evento !== atual)
+    .map(([, d]) => titulo(status.templateName, status.templateLanguage, d.rotulo));
+}
+
+/** O nome que a própria Meta usa em português para cada categoria. */
+export const NOME_DA_CATEGORIA: Record<string, string> = {
+  MARKETING: "Marketing",
+  UTILITY: "Utilidade",
+  AUTHENTICATION: "Autenticação",
+};
+
+/** Aviso da troca de categoria: feita (`feita`) ou só anunciada pela Meta. */
+export function avisoDaCategoria(troca: {
+  templateName: string;
+  templateLanguage: string;
+  de: string | null;
+  para: string;
+  feita: boolean;
+}): AvisoDoModelo {
+  const nomeDe = troca.de ? (NOME_DA_CATEGORIA[troca.de] ?? troca.de) : null;
+  const nomePara = NOME_DA_CATEGORIA[troca.para] ?? troca.para;
+  const caminho = `${nomeDe ? `de ${nomeDe} ` : ""}para ${nomePara}`;
+  return {
+    kind: KIND_DO_AVISO_DO_MODELO,
+    severity: "warn",
+    title: titulo(
+      troca.templateName,
+      troca.templateLanguage,
+      `categoria ${troca.feita ? "mudou" : "vai mudar"} para ${nomePara}`,
+    ),
+    body: troca.feita
+      ? `A Meta mudou a categoria do modelo ${caminho}. A cobrança da Meta por mensagem muda junto.`
+      : `A Meta avisou que vai mudar a categoria do modelo ${caminho}. Quando mudar, a cobrança da Meta por mensagem muda junto.`,
   };
 }
 
@@ -227,7 +288,15 @@ export async function avisarStatusDoModelo(
 ): Promise<DesfechoDoAviso> {
   const aviso = avisoDoStatusDoModelo(status);
   if (!aviso) return "sem_aviso";
+  return gravarAvisoDoModelo(admin, alvo, aviso);
+}
 
+/** Grava um aviso de modelo já montado, uma vez por assunto aberto. NUNCA lança. */
+export async function gravarAvisoDoModelo(
+  admin: SupabaseClient,
+  alvo: AlvoDoAviso,
+  aviso: AvisoDoModelo,
+): Promise<DesfechoDoAviso> {
   try {
     // `ref_kind`+`ref_id` são o escopo: o dedup do canal de parceiro é por
     // título, e título igual em duas conexões da mesma empresa é o caso normal
@@ -270,8 +339,7 @@ export async function avisarStatusDoModelo(
       logger.error("[aviso-do-modelo] aviso não gravado", {
         organization_id: alvo.organizationId,
         channel_session_id: alvo.channelSessionId,
-        model: status.templateName,
-        event: status.event,
+        title: aviso.title,
         erro: error.message,
       });
       return "aviso_falhou";
@@ -282,8 +350,7 @@ export async function avisarStatusDoModelo(
     logger.error("[aviso-do-modelo] aviso não gravado", {
       organization_id: alvo.organizationId,
       channel_session_id: alvo.channelSessionId,
-      model: status.templateName,
-      event: status.event,
+      title: aviso.title,
       erro: erro instanceof Error ? erro.message : String(erro),
     });
     return "aviso_falhou";

@@ -88,7 +88,35 @@ export interface TemplateStatusEvent {
   templateLanguage: string;
   event: string;
   reason: string | null;
+  /** `entry.time` em ISO. Ausente quando a Meta não manda: o evento vale, sem ordem. */
+  eventAt?: string;
+  /** A categoria em que a Meta deixou o modelo — pode não ser a pedida. */
+  category?: string;
 }
+
+/**
+ * A Meta trocou, ou avisou que vai trocar, a categoria do modelo (muda a cobrança).
+ * `previous` só vem depois da troca feita; sem ele é aviso prévio.
+ */
+export interface TemplateCategoryEvent {
+  kind: "template_category";
+  wabaId: string;
+  templateName: string;
+  templateLanguage: string;
+  category: string;
+  previous: string | null;
+}
+
+/** A nota de qualidade do modelo mudou (GREEN, YELLOW, RED, UNKNOWN). */
+export interface TemplateQualityEvent {
+  kind: "template_quality";
+  wabaId: string;
+  templateName: string;
+  templateLanguage: string;
+  quality: string;
+}
+
+export type TemplateEvent = TemplateStatusEvent | TemplateCategoryEvent | TemplateQualityEvent;
 
 /**
  * Mensagem ENVIADA PELO CONTATO. A metade que faltava do canal: sem ela o oficial
@@ -253,7 +281,7 @@ export interface ReactionEvent {
 }
 
 export type MetaWebhookEvent =
-  | TemplateStatusEvent
+  | TemplateEvent
   | MessageStatusEvent
   | InboundMessageEvent
   | OutboundEchoEvent
@@ -343,6 +371,61 @@ function noVocabularioDoCrm(tipo: string): { tipoCrm: string; rawType?: string }
   return tipoCrm !== undefined ? { tipoCrm } : { tipoCrm: "text", rawType: tipo };
 }
 
+const CAMPOS_DE_MODELO: ReadonlySet<string> = new Set([
+  "message_template_status_update",
+  "template_category_update",
+  "message_template_quality_update",
+]);
+
+/** `entry.time` vem em segundos; guardado em ISO para comparar com a coluna. */
+function horaDoEvento(time: unknown): string | undefined {
+  const n = typeof time === "string" ? Number(time) : time;
+  if (typeof n !== "number" || !Number.isFinite(n) || n <= 0) return undefined;
+  const data = new Date(n > 1e11 ? n : n * 1000);
+  return Number.isNaN(data.getTime()) ? undefined : data.toISOString();
+}
+
+/** O código da recusa, seguido do que a Meta explicou. A tela traduz o código. */
+function motivoDaRecusa(v: Record<string, unknown>): string | null {
+  const info = objetoSimples(v.rejection_info);
+  const detalhe = [str(info?.reason), str(info?.recommendation)].filter(Boolean).join(". ");
+  const codigo = normalizeRejectedReason(v.reason);
+  return codigo && detalhe ? `${codigo}: ${detalhe}` : (codigo ?? (detalhe || null));
+}
+
+function eventoDoModelo(
+  field: string,
+  v: Record<string, unknown>,
+  wabaId: string,
+  time: unknown,
+): TemplateEvent | null {
+  const templateName = str(v.message_template_name);
+  const templateLanguage = str(v.message_template_language);
+  if (!templateName || !templateLanguage) return null; // payload capenga não vira linha meia-boca
+  const alvo = { wabaId, templateName, templateLanguage };
+
+  if (field === "message_template_quality_update") {
+    const quality = str(v.new_quality_score);
+    return quality ? { kind: "template_quality", ...alvo, quality } : null;
+  }
+  if (field === "template_category_update") {
+    const previous = str(v.previous_category);
+    // No aviso prévio, `correct_category` é para onde vai e `new_category` é a ATUAL.
+    const category = previous ? str(v.new_category) : (str(v.correct_category) ?? str(v.new_category));
+    return category ? { kind: "template_category", ...alvo, category, previous } : null;
+  }
+  const eventAt = horaDoEvento(time);
+  const category = str(v.message_template_category);
+  return {
+    kind: "template_status",
+    ...alvo,
+    event: str(v.event) ?? "UNKNOWN",
+    reason: motivoDaRecusa(v),
+    ...(eventAt ? { eventAt } : {}),
+    ...(category ? { category } : {}),
+  };
+}
+
 /**
  * Extrai os eventos que nos interessam. **Evento desconhecido é IGNORADO, não erro** —
  * a Meta re-entrega tudo que não recebe 2xx, então devolver falha para um evento que
@@ -357,18 +440,9 @@ export function parseMetaWebhook(envelope: MetaWebhookEnvelope): MetaWebhookEven
     for (const change of entry.changes ?? []) {
       const v = change.value ?? {};
 
-      if (change.field === "message_template_status_update") {
-        const name = str(v.message_template_name);
-        const language = str(v.message_template_language);
-        if (!name || !language) continue; // payload capenga não vira linha meia-boca
-        out.push({
-          kind: "template_status",
-          wabaId,
-          templateName: name,
-          templateLanguage: language,
-          event: str(v.event) ?? "UNKNOWN",
-          reason: normalizeRejectedReason(v.reason),
-        });
+      if (CAMPOS_DE_MODELO.has(change.field ?? "")) {
+        const evento = eventoDoModelo(change.field ?? "", v, wabaId, entry.time);
+        if (evento) out.push(evento);
         continue;
       }
 

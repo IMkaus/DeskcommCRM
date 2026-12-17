@@ -88,6 +88,8 @@ function bancoFalso(opcoes: { falharInsert?: boolean } = {}) {
         filtros.push([coluna, valor]);
         return q;
       },
+      or: () => q,
+      in: () => q,
       limit: () => q,
       maybeSingle: async () => {
         if (tabela !== "agent_inbox_items") return { data: null, error: null };
@@ -379,6 +381,8 @@ describe("o aviso na Central, pelo webhook do canal oficial direto", () => {
           select: () => q,
           insert: () => q,
           eq: () => q,
+          or: () => q,
+          in: () => q,
           limit: () => q,
           maybeSingle: async () => ({ data: null, error: null }),
           then: (ok: (r: unknown) => unknown) =>
@@ -411,6 +415,8 @@ describe("o aviso na Central, pelo webhook do canal oficial direto", () => {
             return q;
           },
           eq: () => q,
+          or: () => q,
+          in: () => q,
           limit: () => q,
           maybeSingle: async () => ({ data: null, error: null }),
           then: (ok: (r: unknown) => unknown) => ok({ data: [], error: null }),
