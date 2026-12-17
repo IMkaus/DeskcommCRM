@@ -44,6 +44,16 @@ describe("destinos da Central", () => {
     const [sumida] = await resolverDestinosDosAvisos(leitor([]).client, ORG, "admin", [aviso("other", "number_health")]);
     expect(sumida?.destination.estado).toBe("indisponivel");
   });
+  it("modelo do canal oficial leva à lista de modelos, para quem atende, mesmo com a conexão na referência", async () => {
+    // O produtor grava ref_kind channel_session só para separar números; o botão
+    // não leva à conexão (só admin abre), e sim à lista que diz o que fazer.
+    const l = leitor();
+    const [agente] = await resolverDestinosDosAvisos(l.client, ORG, "agent", [aviso("channel_template_review_direct", "channel_session")]);
+    expect(agente?.destination).toMatchObject({ estado: "disponivel", href: "/app/modelos", rotulo: "Ver modelos de mensagem" });
+    expect(l.queries).toEqual([]);
+    const [viewer] = await resolverDestinosDosAvisos(leitor().client, ORG, "viewer", [aviso("channel_template_review_direct", "channel_session")]);
+    expect(viewer?.destination.estado).toBe("sem_permissao");
+  });
   it("aviso Meet abre só compromisso visível ao agente e mantém os vetos do resolvedor", async () => {
     for (const [role, rows, failure, state] of [
       ["agent", [ID], false, "disponivel"],

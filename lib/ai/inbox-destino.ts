@@ -89,7 +89,13 @@ export const REFERENCIAS_DE_AVISO = {
 
 export type InboxRefKind = keyof typeof REFERENCIAS_DE_AVISO | "organization" | "ai_budget" | "plano" | "job_queue" | "cron_jobs";
 type ContextoGeral = { papel: Role; href: string; rotulo: string };
-interface Politica { refs: readonly InboxRefKind[]; orientacao: string; geral?: ContextoGeral }
+/**
+ * `refSoEscopo`: a referência só diz A QUAL item o aviso pertence (dedup e
+ * escopo do produtor); o botão vai sempre para `geral`. É o caso do modelo do
+ * canal oficial: a conexão separa dois números com modelos homônimos, mas quem
+ * lê o aviso precisa da lista de modelos, não da tela da conexão.
+ */
+interface Politica { refs: readonly InboxRefKind[]; orientacao: string; geral?: ContextoGeral; refSoEscopo?: true }
 const EVOLUCAO: ContextoGeral = { papel: "manager", href: "/app/ai/evolution", rotulo: "Abrir evolução do assistente" };
 const CONEXOES: ContextoGeral = { papel: "admin", href: "/app/connections", rotulo: "Revisar conexões" };
 
@@ -134,9 +140,9 @@ export const POLITICAS_DE_AVISO = {
   // (migration 9327, issue #3635) O mesmo evento no canal OFICIAL DIRETO. O
   // `ref_kind='channel_session'` do produtor é o que responde "QUAL conexão" —
   // a empresa pode ter dois números com modelos homônimos —, e o destino geral
-  // é a sub-aba de modelos da aba oficial, não a do parceiro: o modelo reprovado
-  // se conserta lá, e mandar para a outra aba é um aviso que leva ao lugar errado.
-  channel_template_review_direct: { refs: ["channel_session"], orientacao: "Abra Conexões › Modelos do canal oficial: o modelo reprovado precisa de correção no texto antes de voltar para revisão.", geral: { papel: "admin", href: "/app/connections?aba=oficial&sub=templates", rotulo: "Revisar modelos do canal oficial" } },
+  // é a lista de modelos do canal oficial, não a aba do parceiro. `agent`: quem
+  // atende também precisa saber que o modelo que usa saiu do ar.
+  channel_template_review_direct: { refs: ["channel_session"], orientacao: "Abra Modelos de mensagem: ali está o que a Meta respondeu e o que fazer agora.", geral: { papel: "agent", href: "/app/modelos", rotulo: "Ver modelos de mensagem" }, refSoEscopo: true },
   channel_number_alert: { refs: ["channel_session"], orientacao: "Peça a quem administra para revisar a situação do número nas conexões.", geral: CONEXOES },
   // Sem `geral`, ao contrário do vizinho acima: o `canal-mudo-watcher` SEMPRE
   // nasce apontando para a conexão que ficou muda (`ref_kind: channel_session`),
@@ -470,7 +476,7 @@ export async function resolverDestinosDosAvisos<T extends ReferenciaDoAviso>(
       : [];
     let destination: DestinoDoAviso = SEM_DESTINO;
     if (p) {
-      if (item.ref_kind === null && item.ref_id === null) {
+      if ((item.ref_kind === null && item.ref_id === null) || (p.refSoEscopo && p.geral)) {
         destination = p.geral
           ? permite(papel, p.geral.papel) ? { estado: "disponivel", href: p.geral.href, rotulo: p.geral.rotulo, orientacao: p.orientacao } : semPermissao(p.geral.papel)
           : { estado: "sem_destino", orientacao: p.orientacao };

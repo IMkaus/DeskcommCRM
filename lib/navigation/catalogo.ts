@@ -455,6 +455,18 @@ export const NAV_CATALOG = [
     capacidade: "servicos",
   },
   {
+    // Modelo aprovado pela Meta, para falar fora da janela de 24 horas. No CRM e
+    // não em Canais: quem escolhe o modelo é quem atende, e Canais é um grupo que
+    // o atendente não vê. No hub, sem `sidebar`: cria-se uma vez, usa-se no inbox.
+    href: "/app/modelos",
+    label: "Modelos de mensagem",
+    description: "Mensagens aprovadas pela Meta, para falar com quem não escreveu nas últimas 24 horas.",
+    icon: "ClipboardText",
+    group: "crm",
+    section: "Preparar a venda",
+    minRole: "agent",
+  },
+  {
     href: "/app/imports",
     label: "Importações",
     description: "Lotes CSV/XLSX de empresas, pessoas e telefones.",

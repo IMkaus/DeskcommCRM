@@ -37,6 +37,8 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { logger } from "@/lib/logger";
 
+import { codigoDaRecusa, MOTIVOS_DA_RECUSA } from "./apresentacao-do-modelo";
+
 /**
  * O kind deste aviso. Existe separado de `channel_template_review` (o do canal
  * de parceiro) pelo destino e pelo rótulo — ver o cabeçalho.
@@ -135,38 +137,12 @@ const DESFECHOS: Record<string, Desfecho> = {
   },
 };
 
-/**
- * Motivo da recusa em português, a partir do que a Meta manda.
- *
- * O vocabulário dela é aberto e muda sem aviso; o que não está aqui vira texto
- * genérico, e é o comportamento certo: inventar tradução para um código
- * desconhecido seria adivinhar o problema do cliente.
- */
-const MOTIVOS: Record<string, string> = {
-  ABUSIVE_CONTENT: "O texto foi considerado abusivo pela Meta.",
-  INVALID_FORMAT:
-    "O formato não segue o que a Meta aceita — confira variáveis, exemplos, cabeçalho e botões.",
-  INVALID_MEDIA: "A imagem ou o arquivo do cabeçalho não foi aceito.",
-  INVALID_PARAMETER: "Um dos campos do modelo está inválido.",
-  INVALID_PARAMETERS: "Um dos campos do modelo está inválido.",
-  PROMOTIONAL:
-    "O texto parece promoção, e a categoria escolhida não permite conteúdo promocional.",
-  TAG_MISMATCH: "A categoria escolhida não combina com o conteúdo do texto.",
-  INCORRECT_CATEGORY: "A categoria do modelo não corresponde ao conteúdo do texto.",
-  SCAM: "O texto foi classificado como golpe pela Meta.",
-};
-
 const STR = (v: unknown): string | null => (typeof v === "string" && v.length > 0 ? v : null);
 
 /** Motivo legível; `null` quando a Meta não mandou detalhe ou mandou um que não traduzimos. */
 export function motivoLegivel(reason: string | null): string | null {
-  const cru = STR(reason);
-  if (!cru) return null;
-  // `NONE` é como a Meta diz "sem motivo" — repassá-lo seria ruído no lugar onde
-  // o operador procura a explicação.
-  if (cru.toUpperCase() === "NONE") return null;
-  // "CODIGO: explicação em inglês" — só o código tem tradução.
-  return MOTIVOS[(cru.split(":")[0] ?? "").trim().toUpperCase()] ?? null;
+  const codigo = codigoDaRecusa(reason);
+  return codigo ? MOTIVOS_DA_RECUSA[codigo] : null;
 }
 
 /**
@@ -189,7 +165,7 @@ export function avisoDoStatusDoModelo(status: StatusDoModelo): AvisoDoModelo | n
   const corpo = [
     desfecho.frase,
     motivo ?? (status.event.toUpperCase() === "REJECTED" ? "A Meta não detalhou o motivo." : null),
-    `Modelo "${nome}", idioma ${idioma}. Confira em Conexões › Modelos.`,
+    `Modelo "${nome}", idioma ${idioma}. Confira em Modelos de mensagem.`,
   ]
     .filter((linha): linha is string => !!linha)
     .join(" ");

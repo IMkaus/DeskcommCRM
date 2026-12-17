@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { showApiError } from "@/components/feedback/ApiErrorToast";
 import { apiClient } from "@/lib/api/client";
+import type { CamposDoModelo } from "@/lib/channels/meta/campos-do-modelo";
 
 export interface TemplateSlotView {
   key: string;
@@ -41,6 +42,13 @@ export interface TemplateView {
   savedValues: Record<string, string>;
   /** Da conta oficial desta conexão: só estes têm Editar/Apagar (o espelho é da organização). */
   daConexao: boolean;
+  /** Número da variável → campo do passo a passo. `null` = modelo feito fora dele. */
+  campos: CamposDoModelo | null;
+  /** A categoria que se pediu, quando a Meta a trocou. */
+  categoriaAnterior: string | null;
+  categoriaMudouEm: string | null;
+  /** O arquivo do cabeçalho guardado aqui, com link temporário. */
+  midia: { url: string; mime: string } | null;
 }
 
 export interface TemplatesPayload {

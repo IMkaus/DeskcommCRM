@@ -15,7 +15,7 @@ import type { Json } from "@/lib/database.types";
 import { numerosDoCorpo } from "../limites-do-modelo";
 import { arquivoDoCabecalho, caminhoNoStorage } from "../arquivo-do-modelo";
 import { lerConteudo } from "../template-conteudo";
-import { camposDoModelo, type CamposDoModelo } from "./campos-do-modelo";
+import { camposBatemComOCorpo, camposDoModelo, type CamposDoModelo } from "./campos-do-modelo";
 import { hashContract } from "./contract-hash";
 
 interface Alvo {
@@ -26,15 +26,6 @@ interface Alvo {
 }
 
 const numeros = (corpo: string | null) => numerosDoCorpo(corpo ?? "").join(",");
-
-/** O mapa cobre exatamente as variáveis do texto? */
-export function camposBatemComOCorpo(components: unknown, campos: CamposDoModelo): boolean {
-  const doMapa = Object.keys(campos)
-    .map(Number)
-    .sort((a, b) => a - b)
-    .join(",");
-  return doMapa === numeros(lerConteudo(components).body);
-}
 
 /**
  * `undefined` = não mexer na coluna. O link da própria Meta volta na edição de

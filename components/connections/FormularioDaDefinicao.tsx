@@ -73,6 +73,7 @@ export function FormularioDaDefinicao({
   salvando = false,
   rotaDeMidia = "/api/v1/channels/partner/templates/media",
   midias = "imagem",
+  inicial: partida = null,
   onEnviar,
 }: {
   /** `null` = criação. Preenchido = edição daquela variante. */
@@ -86,6 +87,8 @@ export function FormularioDaDefinicao({
   rotaDeMidia?: string;
   /** Vídeo MP4 e PDF só no canal oficial. O parceiro segue só com imagem. */
   midias?: "imagem" | "todas";
+  /** O que já foi digitado no passo a passo, quando se troca para esta página no meio. */
+  inicial?: { nome: string; idioma: string; categoria: string; components: unknown[] } | null;
   onEnviar: (corpo: CorpoDoModelo) => void;
 }) {
   const t = useT();
@@ -93,12 +96,15 @@ export function FormularioDaDefinicao({
 
   // O texto aprovado vira o formulário: quem edita uma vírgula não redigita a
   // definição inteira.
-  const inicial = editando ? paraFormulario(lerConteudo(editando.components)) : null;
+  const componentsDePartida = editando?.components ?? partida?.components;
+  const inicial = componentsDePartida ? paraFormulario(lerConteudo(componentsDePartida)) : null;
 
-  const [nome, setNome] = useState(editando?.name ?? "");
+  const [nome, setNome] = useState(editando?.name ?? partida?.nome ?? "");
   const localeDaOrg = useLocaleDaOrgAtiva();
-  const [idioma, setIdioma] = useState(editando?.language ?? idiomaInicialDaDefinicao(localeDaOrg));
-  const [categoria, setCategoria] = useState(editando?.category ?? "UTILITY");
+  const [idioma, setIdioma] = useState(
+    editando?.language ?? partida?.idioma ?? idiomaInicialDaDefinicao(localeDaOrg),
+  );
+  const [categoria, setCategoria] = useState(editando?.category ?? partida?.categoria ?? "UTILITY");
   const [corpo, setCorpo] = useState(inicial?.corpo ?? "");
   const [rodape, setRodape] = useState(inicial?.rodape ?? "");
   const [exemplos, setExemplos] = useState<string[]>(inicial?.exemplos ?? []);

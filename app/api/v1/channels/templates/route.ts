@@ -48,8 +48,8 @@ import { deriveTemplateContract, describeAddress } from "@/lib/channels/meta/tem
 import { slotKey } from "@/lib/channels/meta/build-components";
 import { syncTemplates, type SyncCounts } from "@/lib/channels/meta/template-sync";
 import { BUCKET_DOS_MODELOS, midiaGuardada } from "@/lib/channels/arquivo-do-modelo";
-import { CAMPOS_DO_MODELO, camposDoModelo, type CampoId, type CamposDoModelo } from "@/lib/channels/meta/campos-do-modelo";
-import { camposBatemComOCorpo, gravarModeloCriado, gravarModeloEditado } from "@/lib/channels/meta/modelo-no-espelho";
+import { CAMPOS_DO_MODELO, camposBatemComOCorpo, camposDoModelo, type CampoId, type CamposDoModelo } from "@/lib/channels/meta/campos-do-modelo";
+import { gravarModeloCriado, gravarModeloEditado } from "@/lib/channels/meta/modelo-no-espelho";
 import { mesclarValoresSalvos } from "@/lib/channels/meta/valores-salvos";
 import { erroDePermissaoDeGestao, recusaDeConteudoDoModelo } from "@/lib/channels/templates-graph";
 import { problemasDoModelo, textoDoProblema } from "@/lib/channels/limites-do-modelo";

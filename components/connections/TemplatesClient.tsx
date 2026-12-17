@@ -1,6 +1,6 @@
 "use client";
 import { useRef, useState } from "react";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import Link from "next/link";
 import { toast } from "sonner";
 
 import { Badge } from "@/components/ui/badge";
@@ -17,8 +17,13 @@ import {
   type TemplateSlotView,
   type TemplateView,
 } from "@/hooks/channels/useTemplates";
+import {
+  motivoDaPlataforma,
+  useApagarModelo,
+  useSalvarModelo,
+  usosDoModelo,
+} from "@/hooks/channels/useGestaoDeModelos";
 import { useT } from "@/hooks/i18n/useT";
-import { apiClient } from "@/lib/api/client";
 import { ApiError } from "@/lib/api/types";
 import { PencilSimple, Trash } from "@/lib/ui/icons";
 
@@ -148,7 +153,6 @@ export function TemplatesClient() {
   const t = useT();
   const { data, isPending } = useTemplates();
   const sync = useSyncTemplates();
-  const qc = useQueryClient();
 
   // ─── Criar, editar e apagar pela TELA (#3635) ─────────────────────────────
   //
@@ -165,64 +169,49 @@ export function TemplatesClient() {
   const waba = data?.data.waba ?? null;
   const templates = data?.data.templates ?? null;
 
-  /** As duas listas que leem o espelho: o seletor do inbox e o construtor de fluxo. */
-  function invalidarEspelho() {
-    qc.invalidateQueries({ queryKey: ["channel-templates"] });
-    qc.invalidateQueries({ queryKey: ["templates-da-conversa"] });
-    qc.invalidateQueries({ queryKey: ["followup-modelos-aprovados"] });
-  }
+  const gestao = useSalvarModelo();
+  const apagar = useApagarModelo();
 
-  const gestao = useMutation({
-    mutationFn: (corpo: CorpoDoModelo) =>
-      apiClient.post<{ data: Record<string, number> }>("/api/v1/channels/templates", corpo),
-    onSuccess: (_r, corpo) => {
-      invalidarEspelho();
-      toast.success(
-        corpo.acao === "editar"
-          ? t("Modelo atualizado e enviado para revisão.")
-          : t("Modelo criado e enviado para revisão."),
-      );
-      setCriando(false);
-      setEditando(null);
-    },
-    // A mensagem da ROTA chega ao operador: é ela que distingue "sem permissão
-    // na conta" de "nome inválido" de "não deu". E, quando a plataforma recusou
-    // o modelo, o MOTIVO dela vai junto (`details.motivo`) — sem ele a frase
-    // genérica não diz qual campo corrigir (#6177). O motivo é da plataforma e
-    // não se traduz.
-    onError: (e: unknown) => {
-      if (!(e instanceof Error)) return toast.error(t("Não consegui falar com a plataforma."));
-      const motivo = e instanceof ApiError && typeof e.details?.motivo === "string" ? e.details.motivo.trim() : "";
-      toast.error(motivo ? `${t(e.message)} ${t("Motivo:")} ${motivo}` : t(e.message));
-    },
-  });
+  const salvar = (corpo: CorpoDoModelo) =>
+    gestao.mutate(corpo, {
+      onSuccess: () => {
+        toast.success(
+          corpo.acao === "editar"
+            ? t("Modelo atualizado e enviado para revisão.")
+            : t("Modelo criado e enviado para revisão."),
+        );
+        setCriando(false);
+        setEditando(null);
+      },
+      // A mensagem da ROTA chega ao operador: é ela que distingue "sem permissão
+      // na conta" de "nome inválido" de "não deu". E, quando a plataforma recusou
+      // o modelo, o MOTIVO dela vai junto — sem ele a frase genérica não diz qual
+      // campo corrigir (#6177).
+      onError: (e) => {
+        const motivo = motivoDaPlataforma(e);
+        toast.error(motivo ? `${t(e.message)} ${t("Motivo:")} ${motivo}` : t(e.message));
+      },
+    });
 
-  const apagar = useMutation({
-    mutationFn: (v: { alvo: AlvoDoApagamento; confirmado: boolean }) =>
-      apiClient.post<{ data: Record<string, number> }>("/api/v1/channels/templates", {
-        acao: "apagar",
-        name: v.alvo.name,
-        language: v.alvo.language,
-        confirmado: v.confirmado,
-      }),
-    onSuccess: () => {
-      invalidarEspelho();
-      toast.success(t("Modelo apagado."));
-      setApagando(null);
-    },
-    onError: (e: unknown, v) => {
-      // Modelo em uso: a rota devolve ONDE (follow-up, agente) e a caixa
-      // continua aberta com a lista à vista.
-      if (e instanceof ApiError && e.code === "template_in_use") {
-        const usos = Array.isArray(e.details?.usos) ? (e.details.usos as string[]) : [];
-        setApagando({ ...v.alvo, usos });
-        return;
-      }
-      // Campanha ativa não se confirma: a caixa fecha, e o aviso diz qual campanha.
-      if (e instanceof ApiError && e.code === "template_in_use_by_campaign") setApagando(null);
-      toast.error(e instanceof Error ? t(e.message) : t("Não consegui falar com a plataforma."));
-    },
-  });
+  const confirmarApagar = (alvo: AlvoDoApagamento, confirmado: boolean) =>
+    apagar.mutate(
+      { name: alvo.name, language: alvo.language, confirmado },
+      {
+        onSuccess: () => {
+          toast.success(t("Modelo apagado."));
+          setApagando(null);
+        },
+        onError: (e) => {
+          // Modelo em uso: a rota devolve ONDE (follow-up, agente) e a caixa
+          // continua aberta com a lista à vista.
+          const usos = usosDoModelo(e);
+          if (usos) return setApagando({ ...alvo, usos });
+          // Campanha ativa não se confirma: a caixa fecha, e o aviso diz qual campanha.
+          if (e instanceof ApiError && e.code === "template_in_use_by_campaign") setApagando(null);
+          toast.error(t(e.message));
+        },
+      },
+    );
 
   const abrirEdicao = (tpl: TemplateView) => {
     setEditando({
@@ -266,7 +255,10 @@ export function TemplatesClient() {
       <div className="flex flex-wrap items-center justify-between gap-4">
         <p className="min-w-0 break-words text-sm text-muted-foreground">
           {t("Espelho da conta")} <span className="font-mono text-xs">{waba}</span> ·{" "}
-          {templates.length} {t("template(s)")}
+          {templates.length} {t("template(s)")} ·{" "}
+          <Link href="/app/modelos" className="underline underline-offset-2 hover:text-foreground">
+            {t("Abrir em Modelos de mensagem")}
+          </Link>
         </p>
         <div className="flex flex-wrap gap-2">
           <Button onClick={sincronizar} disabled={sync.isPending} data-testid="btn-sync">
@@ -296,7 +288,7 @@ export function TemplatesClient() {
             // mesma para qualquer canal, com o caminho desta fonte.
             rotaDeMidia="/api/v1/channels/templates/media"
             midias="todas"
-            onEnviar={(corpo) => gestao.mutate(corpo)}
+            onEnviar={salvar}
           />
         </div>
       )}
@@ -401,7 +393,7 @@ export function TemplatesClient() {
         alvo={apagando}
         apagando={apagar.isPending}
         onCancelar={() => setApagando(null)}
-        onConfirmar={(confirmado) => apagando && apagar.mutate({ alvo: apagando, confirmado })}
+        onConfirmar={(confirmado) => apagando && confirmarApagar(apagando, confirmado)}
       />
     </div>
   );

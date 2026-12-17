@@ -88,6 +88,15 @@ export function camposDoModelo(components: unknown, fieldMap: unknown): CamposDo
   return Object.fromEntries(entradas) as CamposDoModelo;
 }
 
+/** O mapa cobre exatamente as variáveis do texto? */
+export function camposBatemComOCorpo(components: unknown, campos: CamposDoModelo): boolean {
+  const doMapa = Object.keys(campos)
+    .map(Number)
+    .sort((a, b) => a - b)
+    .join(",");
+  return doMapa === numerosDoCorpo(lerConteudo(components).body).join(",");
+}
+
 /** Data e horário só existem no envio de uma pessoa para uma pessoa. */
 export function soEnvioIndividual(campos: CamposDoModelo): boolean {
   return Object.values(campos).some((id) => porId(id)?.fonte === null);

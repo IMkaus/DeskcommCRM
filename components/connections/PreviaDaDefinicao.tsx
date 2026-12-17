@@ -3,6 +3,7 @@ import Image from "next/image";
 
 import { contarVariaveis, type BotaoDaDefinicao, type FormatoDeMidia } from "@/lib/channels/template-conteudo";
 import { ArrowBendUpLeft, ArrowSquareOut, Checks, FileText, Phone } from "@/lib/ui/icons";
+import { TextoComCampos } from "@/components/modelos/TextoComCampos";
 import { useT } from "@/hooks/i18n/useT";
 
 /**
@@ -31,6 +32,7 @@ export function PreviaDaDefinicao({
   corpo,
   rodape,
   botoes,
+  etiquetas = false,
 }: {
   cabecalho: string;
   midiaUrl: string;
@@ -38,6 +40,8 @@ export function PreviaDaDefinicao({
   corpo: string;
   rodape: string;
   botoes: BotaoDaDefinicao[];
+  /** O texto vem com `[Nome do cliente]`: cada campo aparece como etiqueta. */
+  etiquetas?: boolean;
 }) {
   const t = useT();
   const vazia = !cabecalho && !midiaUrl && !corpo && !rodape && botoes.length === 0;
@@ -84,7 +88,7 @@ export function PreviaDaDefinicao({
                 />
               )}
               {cabecalho && <p className="mb-1 break-words text-sm font-semibold">{cabecalho}</p>}
-              {corpo && <p className="whitespace-pre-wrap break-words text-sm leading-snug">{corpo}</p>}
+              {corpo && <p className="whitespace-pre-wrap break-words text-sm leading-snug">{etiquetas ? <TextoComCampos texto={corpo} /> : corpo}</p>}
               {rodape && <p className="mt-1 break-words text-[11px] text-muted-foreground">{rodape}</p>}
               <p className="mt-1 flex items-center justify-end gap-0.5 text-[10px] text-muted-foreground">
                 12:00 <Checks size={12} aria-hidden />

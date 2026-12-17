@@ -188,7 +188,7 @@ describe("o texto do aviso", () => {
     expect(a?.title).toContain("boas_vindas");
     expect(a?.title).toContain("pt_BR");
     expect(a?.title).toContain("aprovado");
-    expect(a?.body).toContain("Conexões › Modelos");
+    expect(a?.body).toContain("Modelos de mensagem");
   });
 
   it("reprovado é CRÍTICO — a campanha que dependia dele não sai", () => {
