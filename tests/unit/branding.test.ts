@@ -868,6 +868,11 @@ const HOSTS_DECLARADOS: Record<string, EntradaDeHost> = {
     motivo:
       "exemplo de LINK na prévia de variável (`lib/variaveis/previa.ts`): mostra a quem opera o formato do valor que entra no texto. O produto nunca faz requisição para este host — é amostra, no mesmo sentido do `wa.me` da tela de Conversões.",
   },
+  "developers.facebook.com": {
+    categoria: "CONSOLE",
+    motivo:
+      "tabela de preços do WhatsApp na documentação da Meta: o link que a confirmação da campanha oficial e a tela de custos do super-admin dão para a pessoa conferir quanto a Meta cobra. O produto não fala com este host, e o cliente não vê valor nosso (D4) — quem cobra e publica o preço é a Meta.",
+  },
   "chatgpt.com": {
     categoria: "CONSOLE",
     motivo:
@@ -1509,6 +1514,10 @@ describe("catraca de host de terceiro no código que embarca", () => {
       // CONSOLE — o link "Onde pegar a chave" da tela de Credenciais.
       "console.typesafe.ai",
       "deskcomm.app",
+      // Decisão escrita (F3.4b/F3.6, WhatsApp oficial): a tabela de preços da
+      // Meta. O cliente não vê dinheiro da Meta na tela (D4); o link manda para
+      // quem cobra. Documento do fornecedor, não destino de chamada.
+      "developers.facebook.com",
       // Decisão escrita: painel de chaves do ElevenLabs, o mesmo caso dos outros
       // CONSOLE — o link "Onde pegar a chave" da tela de Credenciais.
       "elevenlabs.io",

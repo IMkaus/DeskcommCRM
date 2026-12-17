@@ -29,6 +29,7 @@ import {
   useCampanha,
   useDestinatarios,
   useEditarCampanha,
+  useEstimativaDaCampanha,
   useMetricasDaCampanha,
   useModelosDaCampanha,
   type AcaoDeCampanha,
@@ -45,6 +46,7 @@ import { TEXTO_DA_EXCLUSAO } from "@/lib/campanhas/tipos";
 import { oQueSegura } from "@/lib/campanhas/o-que-segura";
 
 import { AvisoDeModoDeTeste } from "../_components/AvisoDeModoDeTeste";
+import { AvisoDeCobrancaDaMeta, TempoDaCampanha, duracaoLegivel } from "../_components/TempoDaCampanha";
 import { ModeloDaCampanhaNoDetalhe } from "../_components/ModeloDaCampanhaNoDetalhe";
 import { VendasDaCampanha } from "../_components/VendasDaCampanha";
 import {
@@ -62,6 +64,7 @@ export function DetalheDaCampanha({ id }: { id: string }) {
   const t = useT();
   const campanha = useCampanha(id);
   const metricas = useMetricasDaCampanha(id, campanha.data?.status);
+  const estimativa = useEstimativaDaCampanha(id, campanha.data?.status);
   const [filtroDeStatus, setFiltroDeStatus] = useState("");
   const destinatarios = useDestinatarios(id, { status: filtroDeStatus || undefined });
   const acao = useAcaoDeCampanha(id);
@@ -98,6 +101,7 @@ export function DetalheDaCampanha({ id }: { id: string }) {
   const c = campanha.data;
   const m = metricas.data;
   const linhas = destinatarios.data?.pages.flatMap((p) => p.data) ?? [];
+  const e = estimativa.data;
   // Campanha de e-mail não tem número (`channel_session_id` nulo, baseline
   // `campaigns_numero_ou_email_check`): o nome só existe quando há número, e o
   // `.slice` no nulo derrubava o detalhe de toda campanha de e-mail.
@@ -191,17 +195,24 @@ export function DetalheDaCampanha({ id }: { id: string }) {
               ? `${t("Começar a enviar para")} ${c.snapshot_eligible} ${c.snapshot_eligible === 1 ? t("pessoa?") : t("pessoas?")} ${
                   c.velocidade === "transmissao"
                     ? t("Broadcast: a lista inteira vai para o provedor de uma vez e sai em poucos minutos.")
-                    : c.velocidade === "rapida"
-                      ? t("Envio rápido: sai tudo em cerca de {n} min.").replace(
-                          "{n}",
-                          String(minutosParaEnviar(c.snapshot_eligible ?? 0, "rapida", c.ritmo_por_minuto)),
-                        )
-                      : t("O envio segue o ritmo do número e pode levar horas.")
+                    : e?.tipo === "estimado"
+                      ? t("Leva cerca de {tempo}.").replace("{tempo}", duracaoLegivel(e.minutos, t))
+                      : e?.tipo === "aguardando_limite"
+                        ? t("Aguardando o limite diário da Meta. O envio volta sozinho quando o limite liberar.")
+                        : c.velocidade === "rapida"
+                          ? t("Envio rápido: sai tudo em cerca de {n} min.").replace(
+                              "{n}",
+                              String(minutosParaEnviar(c.snapshot_eligible ?? 0, "rapida", c.ritmo_por_minuto)),
+                            )
+                          : t("O envio segue o ritmo do número e pode levar horas.")
                 }`
               : t(
                   "Cancelar é definitivo: quem ainda não recebeu não recebe mais, e a campanha não volta a rodar.",
                 )}
           </p>
+          {confirmando === "iniciar" && c.message_mode === "template" && (
+            <CobrancaDaCampanha campanha={c} quantas={c.snapshot_eligible ?? 0} />
+          )}
           <div className="flex gap-2">
             <Button
               disabled={acao.isPending}
@@ -265,6 +276,13 @@ export function DetalheDaCampanha({ id }: { id: string }) {
               aria-label={t("Progresso do envio")}
             />
           </div>
+          {(c.status === "running" || c.status === "scheduled" || c.status === "paused") && (
+            <TempoDaCampanha
+              estimativa={c.status === "paused" ? undefined : e}
+              faltam={m.contagem.pendentes + m.contagem.naFila + m.contagem.enviando}
+              total={m.contagem.elegiveis}
+            />
+          )}
           <p className="text-sm text-muted-foreground">
             {m.contagem.pendentes} {t("ainda não enviadas")} · {m.contagem.falharam} {t("falharam")}{" "}
             · {m.contagem.optOut} {t("pediram para parar")}
@@ -834,4 +852,16 @@ const ROTULO_DO_DESTINATARIO: Record<string, string> = {
 function rotuloDoMotivo(motivo: string | null): string {
   if (!motivo) return "Fora da lista";
   return (TEXTO_DA_EXCLUSAO as Record<string, string>)[motivo] ?? motivo;
+}
+
+/**
+ * O aviso de cobrança da confirmação, com a categoria do modelo que a campanha
+ * usa. Sem o modelo carregado, a frase não inventa categoria.
+ */
+function CobrancaDaCampanha({ campanha, quantas }: { campanha: CampanhaDetalhada; quantas: number }) {
+  const doCanal = useModelosDaCampanha(campanha.channel_session_id ?? "");
+  const modelo = doCanal.data?.modelos.find(
+    (m) => m.name === campanha.provider_template_name && m.language === campanha.provider_template_language,
+  );
+  return <AvisoDeCobrancaDaMeta quantas={quantas} categoria={modelo?.category ?? null} />;
 }

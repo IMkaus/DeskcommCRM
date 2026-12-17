@@ -169,6 +169,29 @@ export function useMetricasDaCampanha(id: string, status?: StatusDaCampanha) {
   });
 }
 
+/** O que `/api/v1/campaigns/:id/estimativa` devolve (F3.4b). */
+export type EstimativaNaApi =
+  | { tipo: "nada" | "sem_previsao" | "aguardando_limite" }
+  | {
+      tipo: "estimado";
+      minutos: number;
+      termina_em: string;
+      fora_da_janela_agora: boolean;
+      esbarra_no_limite_meta: boolean;
+    };
+
+/** Quanto falta para a campanha terminar. Atualiza com a campanha em movimento. */
+export function useEstimativaDaCampanha(id: string, status?: StatusDaCampanha) {
+  return useQuery({
+    queryKey: ["campanha-estimativa", id],
+    enabled: status === "ready" || status === "scheduled" || status === "running",
+    queryFn: async () =>
+      (await apiClient.get<{ data: { estimativa: EstimativaNaApi } }>(`/api/v1/campaigns/${id}/estimativa`)).data
+        .estimativa,
+    refetchInterval: status && EM_MOVIMENTO.has(status) ? 30_000 : false,
+  });
+}
+
 /** Vendas atribuídas à campanha, por moeda (F3.5). Valor em centavos. */
 export interface VendasDaCampanha {
   atribuicao_dias: number;

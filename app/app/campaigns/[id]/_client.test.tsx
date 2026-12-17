@@ -41,6 +41,7 @@ const estado = vi.hoisted(() => ({
   metricas: undefined as unknown,
   erroDeMetricas: false,
   tentarMetricas: vi.fn(),
+  estimativa: undefined as unknown,
 }));
 
 const campanha = vi.hoisted(() => ({
@@ -105,6 +106,7 @@ vi.mock("@/hooks/campanhas/useCampanhas", () => ({
   useEditarCampanha: () => ({ mutate: vi.fn(), mutateAsync: vi.fn(), isPending: false }),
   useModelosDaCampanha: () => ({ data: undefined, isLoading: false }),
   useVendasDaCampanha: () => ({ isPending: true, isError: false }),
+  useEstimativaDaCampanha: () => ({ data: estado.estimativa }),
 }));
 vi.mock("@/hooks/channels/useChannelSessions", () => ({
   useChannelSessions: () => ({ data: [], isLoading: false }),
@@ -146,6 +148,7 @@ afterEach(() => {
   estado.metricas = undefined;
   estado.erroDeMetricas = false;
   estado.tentarMetricas.mockClear();
+  estado.estimativa = undefined;
 });
 
 const ORG = "22222222-2222-4222-8222-222222222222";
@@ -305,5 +308,58 @@ describe("campaign delivery metrics", () => {
     const sent = screen.getByText("Enviadas", { selector: "p" }).parentElement!;
     expect(within(sent).getByText("4")).toBeInTheDocument();
     expect(screen.getByRole("status")).toHaveTextContent("Não foi possível atualizar as métricas da campanha.");
+  });
+});
+
+describe("F3.4b: tempo e cobrança da campanha oficial", () => {
+  const original = campanha.data;
+  afterEach(() => {
+    campanha.data = original;
+  });
+  const oficial = () => {
+    campanha.data = {
+      ...original,
+      status: "ready",
+      message_mode: "template",
+      channel_session_id: "s1",
+      email_subject: null,
+      snapshot_eligible: 500,
+    } as typeof original;
+  };
+
+  it("a confirmação diz quantas saem, quem cobra e quanto leva, sem valor", () => {
+    oficial();
+    estado.estimativa = {
+      tipo: "estimado",
+      minutos: 25,
+      termina_em: "2026-12-17T13:25:00.000Z",
+      fora_da_janela_agora: false,
+      esbarra_no_limite_meta: false,
+    };
+    render(<DetalheDaCampanha id="c1" />);
+    fireEvent.click(screen.getByRole("button", { name: "Iniciar envio" }));
+    const aviso = screen.getByTestId("aviso-de-cobranca");
+    expect(aviso).toHaveTextContent("Vão sair 500 mensagens pelo número oficial.");
+    expect(aviso).toHaveTextContent("A Meta cobra cada mensagem direto no cartão cadastrado na conta do WhatsApp.");
+    expect(aviso.textContent).not.toMatch(/R\$|US\$|\$|€/);
+    expect(screen.getByText(/Leva cerca de 25 min\./)).toBeInTheDocument();
+  });
+
+  it("campanha de texto não mostra aviso de cobrança da Meta", () => {
+    campanha.data = { ...original, status: "ready", message_mode: "text", email_subject: null } as typeof original;
+    render(<DetalheDaCampanha id="c1" />);
+    fireEvent.click(screen.getByRole("button", { name: "Iniciar envio" }));
+    expect(screen.queryByTestId("aviso-de-cobranca")).toBeNull();
+  });
+
+  it("rodando, o progresso diz quanto falta e quanto leva", () => {
+    oficial();
+    estado.status = "running";
+    estado.metricas = { ...PARADA, contagem: { ...PARADA.contagem, elegiveis: 500, pendentes: 280, naFila: 20, enviando: 0 } };
+    estado.estimativa = { tipo: "aguardando_limite" };
+    render(<DetalheDaCampanha id="c1" />);
+    const tempo = screen.getByTestId("tempo-da-campanha");
+    expect(tempo).toHaveTextContent("Faltam 300 de 500.");
+    expect(tempo).toHaveTextContent("Aguardando o limite diário da Meta.");
   });
 });
