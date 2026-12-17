@@ -1,112 +1,30 @@
 {
-  "plan": "docs/superpowers/plans/2026-12-14-whatsapp-oficial-templates-campanhas.md",
   "spec": "docs/specs/whatsapp-oficial-templates-campanhas.md",
-  "rules": "Uma feature por vez, na ordem. passes:true só com PASS do verificador (agente separado, sem Edit/Write) e evidence preenchida. Fim de fase = reviewer + ui-reviewer (se tela) + aprovação do dono. Cliente nunca vê valor em dinheiro da Meta (D4); não há teto de gasto (D5). Migrations a partir da 0665, uma por item que toca schema, na ordem de execução.",
+  "rules": "Na ordem. passes:true só com saída de teste vista e anotada em evidence. Fim de fase: reviewer + silent-failure-hunter (e ui-reviewer se houver tela). Cliente nunca vê dinheiro da Meta.",
   "features": [
-    {
-      "id": "F0.1",
-      "phase": 0,
-      "title": "Pesquisa na doc da Meta registrada",
-      "acceptance": [
-        "docs/research/meta-cloud-api-2026-12.md existe com link e data para: criar/editar/excluir template, template_category_update, pricing em statuses, quality_rating, messaging limit, webhooks de qualidade/capacidade/alertas",
-        "cada afirmação sem fonte marcada 'NÃO CONFIRMADO'"
-      ],
-      "passes": false,
-      "evidence": null
-    },
-    {
-      "id": "F0.2",
-      "phase": 0,
-      "title": "Medição real na v22.0 (BLOQUEADO: nenhum número oficial conectado em 14/12)",
-      "acceptance": [
-        "com o número oficial conectado pelo CRM: resultado de GET quality_rating e whatsapp_business_manager_messaging_limit na v22.0 anotado em docs/research/meta-cloud-api-2026-12.md (sem token no texto)",
-        "moeda da WABA medida e nome do campo anotado",
-        "expires_at do debug_token anotado e decisão da Fase 6 registrada",
-        "uma resposta real de pricing_analytics (formato e moeda de cost) e um payload real de status com pricing anotados"
-      ],
-      "passes": false,
-      "evidence": null,
-      "notes": [
-        "14/12: o dono decidiu conectar pelo botão do Facebook (D9), não por token; ver §10.1 da spec"
-      ]
-    },
-    {
-      "id": "F0.3",
-      "phase": 0,
-      "title": "Decisões fechadas e spec técnica aprovada",
-      "acceptance": [
-        "decisões D1-D6 e P1-P3 registradas em docs/specs/whatsapp-oficial-templates-campanhas.md",
-        "plan-critic sem objeção bloqueante (≤2 rodadas)",
-        "dono aprovou no chat"
-      ],
-      "passes": false,
-      "evidence": null
-    },
-    {
-      "id": "F1.0",
-      "phase": 1,
-      "title": "Base integrada com a integra/agenda-seguranca",
-      "acceptance": [
-        "git rev-list --count feat/meta-embedded-signup..integra/agenda-seguranca = 0",
-        "supabase/migrations contém a 0663 e a 0664",
-        "pnpm typecheck e pnpm test:unit com exit 0 na base integrada"
-      ],
-      "passes": false,
-      "evidence": null
-    },
     {
       "id": "F1.1",
       "phase": 1,
-      "title": "Schema de templates (0665): categoria pedida, mudança de categoria, id da Meta, exclusão lógica, índice de aviso único",
+      "title": "Colunas de categoria, campos e mídia em meta_templates (9800)",
       "acceptance": [
-        "migration + apêndice idempotente no baseline + linha no MANIFEST, com as colunas (inclui status_event_at) e índices do §3.1 da spec",
-        "install (ON_ERROR_STOP=1) e update passam em pgvector/pgvector:pg15",
-        "pnpm test:db exit 0",
-        "teste: segundo aviso open/ack com mesmos (org, kind, ref_kind, ref_id) dá 23505, inclusive com organization_id nulo"
+        "migration + apêndice idempotente no baseline; install e update passam",
+        "sync não apaga field_map, category_requested nem header_media_* (teste)",
+        "sync que lê categoria diferente grava previous_category e category_changed_at (teste)",
+        "camposDoModelo devolve null quando o corpo mudou (teste)"
       ],
       "passes": false,
       "evidence": null
     },
     {
-      "id": "F1.2a",
+      "id": "F1.2",
       "phase": 1,
-      "title": "Rascunho de template: Zod e toGraphPayload (puros)",
+      "title": "Webhook de status, categoria e qualidade do modelo",
       "acceptance": [
-        "testes unitários (TDD) de templateRascunhoSchema: limites de header/body/footer/botões, variável sem exemplo recusada, AUTHENTICATION e cabeçalho de mídia recusados",
-        "toGraphPayload gera o payload NAMED com exemplos, testado"
-      ],
-      "passes": false,
-      "evidence": null
-    },
-    {
-      "id": "F1.2b",
-      "phase": 1,
-      "title": "metaGraphBase (a existente, em lib/channels/meta/credentials.ts), graphFetch, traduzirErroDaMeta e helpers da Central",
-      "acceptance": [
-        "todos os fetch da Graph (lib/channels/** e as rotas app/api/v1/channels/official/**) usam metaGraphBase() de lib/channels/meta/credentials.ts; pnpm lint:channels exit 0",
-        "META_GRAPH_BASE_URL só aceita localhost/127.0.0.1 (teste com host externo cai no padrão)",
-        "variável em .env.example e lib/env.ts",
-        "traduzirErroDaMeta cobre a tabela do §11 da pesquisa (teste)",
-        "abrirAvisoNaCentral captura 23505 e atualiza o aviso aberto; resolverAvisoNaCentral marca resolved (testes)",
-        "handler remove metadata reservado (source, campaign_*) quando o chamador é usuário (teste)",
-        "frases-de-falha resolve meta_<code> por traduzirErroDaMeta"
-      ],
-      "passes": false,
-      "evidence": null
-    },
-    {
-      "id": "F1.2c",
-      "phase": 1,
-      "title": "Rotas POST/PUT/DELETE de template e syncUmNome",
-      "acceptance": [
-        "testes (TDD) com Graph mockada: sucesso, erro traduzido em 502 com frase em pt-BR, papel abaixo do decidido na P1 = 403, Zod recusa corpo inválido = 422",
-        "PUT e DELETE recusam com 409 antes de chamar a Meta quando há campanha preparing/ready/scheduled/running/paused usando o modelo",
-        "DELETE faz exclusão lógica (deleted_at, status DELETED); a linha continua no banco",
-        "PUT/DELETE usam a WABA e a credencial da linha; linha de outra organização = 404",
-        "syncUmNome não desativa outros modelos (teste com 2 modelos)",
-        "audit meta.template_created/updated/deleted em AUDIT_ACTIONS e emitido",
-        "organization_id nunca vem do corpo",
-        "syncUmNome: filtro name= da Graph conferido; sem ele, paginação com filtro local"
+        "evento mais antigo que status_event_at é ignorado pelo WHERE do update (teste)",
+        "template_category_update: aviso prévio não troca categoria; mudança feita troca e avisa (testes)",
+        "message_template_quality_update grava quality_score (teste)",
+        "APPROVED fecha os avisos abertos daquele modelo (teste)",
+        "modelo homônimo de outra organização não é tocado (teste)"
       ],
       "passes": false,
       "evidence": null
@@ -114,19 +32,10 @@
     {
       "id": "F1.3",
       "phase": 1,
-      "title": "Webhook de status, categoria e qualidade de template",
+      "title": "Modelo em uso por campanha não se edita nem apaga",
       "acceptance": [
-        "status_update grava status, category, previous_category/category_changed_at quando muda e rejected_reason com rejection_info",
-        "template_category_update: aviso prévio não grava category; mudança efetivada grava só se diferente da atual",
-        "quality_update grava quality_score",
-        "abre aviso em REJECTED/PAUSED/DISABLED/mudança/RED e resolve em APPROVED/UNPAUSE/GREEN",
-        "reentrega do mesmo evento não muda nada nem abre segundo aviso (teste)",
-        "sync completo grava meta_template_id e channel_session_id e registra mudança de categoria",
-        "inbox-destino leva channel_template_review com ref_kind meta_template para a aba Oficial",
-        "lista de campos de webhook a assinar no app entregue ao dono (inscrição é ato dele)",
-        "ref_kind por motivo (meta_template_status/categoria/qualidade): um evento não resolve aviso de outro motivo (teste)",
-        "evento de status mais velho que status_event_at é ignorado (teste)",
-        "sync ignora linhas com deleted_at; upsert do nome recriado zera deleted_at"
+        "409 template_in_use com o nome da campanha para preparing, ready, scheduled, running e paused; rascunho e concluída não bloqueiam (testes)",
+        "erro ao ler usos recusa (teste)"
       ],
       "passes": false,
       "evidence": null
@@ -134,15 +43,35 @@
     {
       "id": "F1.4",
       "phase": 1,
-      "title": "Tela de templates (lista + editor com prévia do WhatsApp)",
+      "title": "Vídeo e PDF no cabeçalho; sync baixa a mídia de exemplo",
       "acceptance": [
-        "ui-reviewer Fase A antes do código",
-        "editor em /app/connections/templates/[id] com porta pela lista; navegacao-completude verde",
-        "nenhum valor em dinheiro na tela; categoria em linguagem simples com link da tabela de preços da Meta",
-        "spec Playwright com receptor local da Graph cria modelo ponta a ponta com prévia ao vivo, variáveis com exemplo e erro da Meta em pt-BR",
-        "impeccable + 21st check aplicados",
-        "ui-reviewer B e C sem bloqueante",
-        "screenshots em .superpowers/evidence/"
+        "upload aceita MP4 e PDF até 16 MB pelos bytes; recusa tipo disfarçado (testes)",
+        "montarComponents e lerConteudo com VIDEO e DOCUMENT (testes)",
+        "download só de https em host da lista, sem redirecionar para fora, com teto de 16 MB; falha não derruba o sync (testes)"
+      ],
+      "passes": false,
+      "evidence": null
+    },
+    {
+      "id": "F1.5",
+      "phase": 1,
+      "title": "Campos e modelos prontos (puros)",
+      "acceptance": [
+        "paraPosicional e volta; campo repetido reusa número; campo desconhecido é erro (testes)",
+        "os 5 modelos passam em problemasDoModelo e têm exemplo para toda variável (teste)"
+      ],
+      "passes": false,
+      "evidence": null
+    },
+    {
+      "id": "F1.6",
+      "phase": 1,
+      "title": "Telas /app/modelos e passo a passo",
+      "acceptance": [
+        "GET da lista para agent+; escrita só admin (testes)",
+        "porta no NAV_CATALOG; navegacao-completude verde",
+        "e2e pela tela: cria pelo passo a passo contra o receptor local e o modelo aparece em análise; agente vê sem botões de escrita",
+        "ui-reviewer A e B sem bloqueante"
       ],
       "passes": false,
       "evidence": null
@@ -150,15 +79,10 @@
     {
       "id": "F2.1",
       "phase": 2,
-      "title": "Servidor grava o texto renderizado e o template_id (0666)",
+      "title": "O servidor escreve o texto do modelo",
       "acceptance": [
-        "migration com FK composta (organization_id, template_id) on delete set null (template_id) + índice",
-        "no ramo template (oficial), a linha é carregada por org + waba_id da sessão + nome + língua, sem deleted_at, e renderizada ANTES do insert; body do cliente ignorado",
-        "modelo não espelhado: syncUmNome e, se faltar, 422 modelo_nao_encontrado (sem caminho silencioso)",
-        "conferirDefinicao usa a chave por waba_id no oficial e não engole erro de leitura nesse ramo",
-        "last_message_preview usa o texto renderizado",
-        "testes para envio manual, IA e campanha",
-        "pnpm test:db exit 0"
+        "body gravado é o renderizado mesmo com body falso do cliente (teste)",
+        "template_name e template_language presentes também na falha (teste)"
       ],
       "passes": false,
       "evidence": null
@@ -166,13 +90,11 @@
     {
       "id": "F2.2",
       "phase": 2,
-      "title": "Composer: 'Começar com modelo' e nova conversa",
+      "title": "Mídia do cabeçalho assinada na hora do envio",
       "acceptance": [
-        "janela fechada ou contato sem conversa oferece o seletor com busca e categoria em linguagem simples, sem valor em dinheiro",
-        "variáveis pré-preenchidas pelo mapa de prefill e prévia final",
-        "cabeçalho mostra o estado da janela de 24h (estadoDaJanela testada)",
-        "nova conversa sem histórico usa ensureConversation",
-        "spec Playwright + ui-reviewer A/B/C"
+        "sem valor no slot e com arquivo guardado, o payload leva URL assinada (teste em conversa, IA e campanha)",
+        "caminho de outra organização é recusado (teste)",
+        "a bolha mostra a mídia"
       ],
       "passes": false,
       "evidence": null
@@ -180,23 +102,63 @@
     {
       "id": "F2.3",
       "phase": 2,
-      "title": "Roteiro e gravação dos vídeos do App Review",
+      "title": "Janela fechada barra a pessoa no servidor",
       "acceptance": [
-        "docs/runbooks/meta-app-review.md com os 2 roteiros",
-        "dono gravou e enviou (ato dele)"
+        "422 janela_fechada para user com texto; modelo passa; automação e QR inalterados (testes)"
       ],
       "passes": false,
       "evidence": null
     },
     {
-      "id": "F3.0",
-      "phase": 3,
-      "title": "Qualidade do número antes e durante o envio (depende do F0.2: limite medido na v22.0)",
+      "id": "F2.4",
+      "phase": 2,
+      "title": "Modelo fora do espelho: sincroniza e, se ausente, 422",
       "acceptance": [
-        "colunas meta_quality_rating/meta_messaging_limit/meta_quality_checked_at (migration)",
-        "conferirQualidade com cache de 1h (teste)",
-        "iniciar/retomar com todos os números RED = 409; agendada com todos RED vai para paused com aviso; número RED é pulado no tique (testes)",
-        "NA/UNKNOWN/falha de rede não bloqueiam"
+        "422 modelo_nao_encontrado sem linha em messages (teste)",
+        "rede fora não barra (teste)"
+      ],
+      "passes": false,
+      "evidence": null
+    },
+    {
+      "id": "F2.5",
+      "phase": 2,
+      "title": "Nova conversa no número oficial começa com modelo",
+      "acceptance": [
+        "e2e: contato que nunca falou recebe modelo pelo painel; texto livre não é oferecido"
+      ],
+      "passes": false,
+      "evidence": null
+    },
+    {
+      "id": "F2.6",
+      "phase": 2,
+      "title": "Seletor único de modelo com busca e campos preenchidos",
+      "acceptance": [
+        "nome do contato preenchido pelo field_map (teste)",
+        "mesmo componente na janela fechada, no menu do composer e na nova conversa"
+      ],
+      "passes": false,
+      "evidence": null
+    },
+    {
+      "id": "F2.7",
+      "phase": 2,
+      "title": "Histórico do celular na coexistência",
+      "acceptance": [
+        "cada tipo é pedido uma vez, com repetição até 24 h e aviso no vencimento (testes)",
+        "mensagem histórica não abre janela, não gera event_log, não dispara IA nem conta como não lida (teste de banco)",
+        "reentrega não duplica (teste)"
+      ],
+      "passes": false,
+      "evidence": null
+    },
+    {
+      "id": "F2.8",
+      "phase": 2,
+      "title": "account_update desliga e religa o número",
+      "acceptance": [
+        "PARTNER_REMOVED, ACCOUNT_OFFBOARDED e ACCOUNT_RECONNECTED idempotentes (testes)"
       ],
       "passes": false,
       "evidence": null
@@ -204,15 +166,11 @@
     {
       "id": "F3.1",
       "phase": 3,
-      "title": "Preço por mensagem e status antes da mensagem (depende do F0.2: payload real com pricing)",
+      "title": "Velocidade por campanha até 600 por minuto",
       "acceptance": [
-        "colunas pricing_* e tabela meta_status_pendente (migration tripla)",
-        "pricing gravado uma vez (pricing_at is null), teste com payload da doc",
-        "status que chega antes do external_id é aplicado quando o id é gravado (teste)",
-        "cron meta-status-pendente registrado no entrypoint e em dev-crons; audita só quando apagou",
-        "pnpm test:db exit 0",
-        "webhook busca de novo depois de inserir o pendente; ramo approvedReply aplica pendentes (teste da intercalação)",
-        "meta_status_pendente com revoke all de anon e authenticated"
+        "1.200 destinatários a 600/min terminam em até 2min30 contra o receptor a 100 ms, sem repetição",
+        "20/min manda no máximo 20 em um minuto, inclusive com rodadas sobrepostas (teste)",
+        "duas campanhas em números diferentes correm em paralelo (teste)"
       ],
       "passes": false,
       "evidence": null
@@ -220,66 +178,20 @@
     {
       "id": "F3.2",
       "phase": 3,
-      "title": "Campanha com modelo: schema, preparo e congelamento",
+      "title": "Qualidade e limite do número",
       "acceptance": [
-        "colunas de campanha com FK composta e CHECKs (migration tripla)",
-        "preparo congela variables e rendered_body; recusa sem modelo aprovado, sem mapeamento, canais misturados e modelo de outra WABA (testes)",
-        "envio de teste usa o modelo no oficial",
-        "isolamento entre 2 orgs provado",
-        "pnpm test:db exit 0"
+        "RED sai do rodízio; todos RED recusa iniciar e pausa a agendada (testes)",
+        "limite de 24 h segura sem pausar; desconhecido = 250 com aviso na tela (testes)"
       ],
       "passes": false,
       "evidence": null
     },
     {
-      "id": "F3.2c",
+      "id": "F3.3",
       "phase": 3,
-      "title": "Rodada no oficial: type template e freio do portfólio",
+      "title": "Entregue e lida nunca se perdem",
       "acceptance": [
-        "rodada (e o laço do F3.2e) manda type:'template' com template_values congelados no meta_cloud, sem renderizar",
-        "freio: usadosEm24h >= limiteDoPortfolio para o envio daquele número e mantém o destinatário na fila sem pausar; tier desconhecido = 250 (testes)",
-        "cron campaign-worker não envia por número meta_cloud (o laço é o único remetente) (teste)",
-        "WAHA inalterado (testes existentes verdes)"
-      ],
-      "passes": false,
-      "evidence": null
-    },
-    {
-      "id": "F3.2e",
-      "phase": 3,
-      "title": "Laço de envio do oficial no worker: velocidade por campanha até 600/min (D7)",
-      "acceptance": [
-        "campaigns.ritmo_por_minuto (null no WAHA; padrão 20 no oficial; check 1..600) em migration + apêndice do baseline + MANIFEST; install e update do baseline em pg15",
-        "laço envio-oficial em workers/agent-worker: balde de fichas por número a cada 1 s, claim com for update skip locked, até 10 envios em paralelo por número, para o número em 132015/132016/131048",
-        "prova de vazão contra o receptor local com 100 ms por envio: 6.000 destinatários a 600/min terminam em ≤ 11 min, zero envio em dobro (contagem por campaign_recipient_id), freio respeitado",
-        "dois workers rodando ao mesmo tempo não duplicam envio (teste)",
-        "mudar a velocidade com a campanha rodando vale no próximo envio e grava campaign.updated no audit",
-        "pnpm typecheck, lint, test:unit (exit 0) e test:db"
-      ],
-      "passes": false,
-      "evidence": null
-    },
-    {
-      "id": "F3.2d",
-      "phase": 3,
-      "title": "Erros da Meta e pausa automática da campanha",
-      "acceptance": [
-        "códigos meta_<code> chegam a messages.error_code e campaign_recipients.last_error_code nos caminhos síncrono e webhook",
-        "132015/132016/131048 param o lote e pausam a campanha pela máquina de estados, com failure_code, audit e aviso (testes nos dois caminhos)",
-        "131049/131050 marcam failed sem nova tentativa"
-      ],
-      "passes": false,
-      "evidence": null
-    },
-    {
-      "id": "F3.2b",
-      "phase": 3,
-      "title": "Entregue e lida chegam ao destinatário da campanha",
-      "acceptance": [
-        "gatilho reage a delivered_at/read_at e localiza o destinatário por message_id ou metadata.campaign_recipient_id com organization_id e conversation_id (migration)",
-        "gatilho grava message_id = coalesce(r.message_id, new.id); rodada grava message_id sem guarda de status; teste na ordem real (handler marca sent antes da rodada gravar) com message_id preenchido",
-        "teste com payload real de status: entregue, lida, lida antes de entregue, ack antes do message_id",
-        "pnpm test:db exit 0"
+        "ack antes do message_id chega ao destinatário e o vínculo é gravado (teste de banco na ordem real)"
       ],
       "passes": false,
       "evidence": null
@@ -287,25 +199,10 @@
     {
       "id": "F3.4",
       "phase": 3,
-      "title": "Assistente de campanha com modelo (UX)",
+      "title": "Tempo estimado antes e durante",
       "acceptance": [
-        "passo Mensagem: escolher modelo aprovado, mapear variáveis, prévia com 3 contatos reais",
-        "confirmação com número de mensagens, categoria do modelo, 'a Meta cobra direto no cartão', link da tabela, limite do portfólio, velocidade (20/60/300/600 por minuto, 20 marcado) e tempo estimado (F3.4b); nenhum valor em dinheiro",
-        "aviso de qualidade YELLOW/NA na confirmação",
-        "spec Playwright + ui-reviewer A/B/C"
-      ],
-      "passes": false,
-      "evidence": null
-    },
-    {
-      "id": "F3.4b",
-      "phase": 3,
-      "title": "Tempo estimado de término na confirmação e na campanha rodando (D8, WAHA e oficial)",
-      "acceptance": [
-        "estimarTermino em lib/campanhas/estimativa.ts com testes: ritmo fixo, ritmo medido (≥20 envios em 10 min), travessia de noite pela janela, limite de 24h, WAHA com intervalo aleatório, lista vazia",
-        "confirmação mostra 'Leva cerca de X (termina por volta de HH:MM)' ou, acima de um dia, os dias e o limite diário",
-        "campanha rodando mostra 'Faltam N de M · termina por volta de HH:MM' e os estados 'Aguardando o limite diário da Meta — volta às HH:MM' e 'Pausada pela janela de horário — volta às HH:MM'",
-        "provado pela tela com Playwright em banco fresco, com screenshot em .superpowers/evidence/"
+        "estimarTermino: ritmo fixo, medido, noite, limite de 24 h, QR com intervalo aleatório, lista vazia (testes)",
+        "aparece na confirmação e na campanha rodando"
       ],
       "passes": false,
       "evidence": null
@@ -313,48 +210,23 @@
     {
       "id": "F3.5",
       "phase": 3,
-      "title": "Métricas e atribuição",
+      "title": "Vendas da campanha",
       "acceptance": [
-        "fn_vendas_da_campanha com os testes do §5.6 (janela, borda, último toque, sem valor, moedas, 2 orgs)",
-        "tela mostra enviadas→entregues→lidas→respondidas→vendas (respondeu e sem resposta), cobradas, mensagens por resposta e por venda, erros da Meta por motivo em pt-BR; nenhum valor em dinheiro da Meta",
-        "dataviz aplicada; spec Playwright"
+        "dentro, fora e na borda da janela; último toque; sem valor; moedas; duas organizações (testes de banco)",
+        "tela mostra respondeu e não respondeu separados"
       ],
       "passes": false,
       "evidence": null
     },
     {
-      "id": "F3.6a",
+      "id": "F3.6",
       "phase": 3,
-      "title": "Dados do custo da plataforma",
+      "title": "Custo da Meta para o super-admin",
       "acceptance": [
-        "platform_meta_precos, platform_cotacoes, channel_sessions.meta_currency, platform_meta_app.margem_cambio (migration tripla)",
-        "RLS ligada sem policy; anon/authenticated sem acesso (teste)"
-      ],
-      "passes": false,
-      "evidence": null
-    },
-    {
-      "id": "F3.6b",
-      "phase": 3,
-      "title": "Cron de conferência de custo (depende do F0.2)",
-      "acceptance": [
-        "parser testado com a resposta real anotada no F0.2",
-        "dia UTC, país pelo prefixo, piso de R$ 20 e 10% (testes)",
-        "aviso de plataforma ref_kind meta_custo idempotente",
-        "registrado no entrypoint e em dev-crons; pnpm test:shell exit 0"
-      ],
-      "passes": false,
-      "evidence": null
-    },
-    {
-      "id": "F3.6c",
-      "phase": 3,
-      "title": "Tela /admin/meta/custos",
-      "acceptance": [
-        "requirePlatformAdmin; porta no menu do admin",
-        "custo real por dia e número, estimativa por campanha rotulada, tabela de preços editável, cotações",
-        "lista e resolve os avisos meta_custo, com 'aplicar preço sugerido'",
-        "spec Playwright"
+        "pricing gravado uma vez, venha em sent ou delivered (teste)",
+        "tabela de preços inacessível a anon e authenticated (teste de banco)",
+        "categoria sem preço não vira zero (teste)",
+        "admin de organização recebe 403/redirect; nenhuma tela de cliente mostra dinheiro"
       ],
       "passes": false,
       "evidence": null
@@ -362,11 +234,9 @@
     {
       "id": "F3.7",
       "phase": 3,
-      "title": "Cron PTAX (só se a P2 e o F0.2 indicarem conta não BRL)",
+      "title": "Código 80007 devolve à fila",
       "acceptance": [
-        "fim de semana/feriado usa o último dia útil sem registrar falha (teste)",
-        "falha de rede mantém a última cotação",
-        "registrado no entrypoint e em dev-crons"
+        "teste ao lado do 130429"
       ],
       "passes": false,
       "evidence": null
@@ -374,12 +244,10 @@
     {
       "id": "F4.1",
       "phase": 4,
-      "title": "Abertura outbound entra no histórico do agente",
+      "title": "Relógio do banco nas mensagens de saída",
       "acceptance": [
-        "teste em tests/invariants que chama getLeadContext com sent_at 2s atrás do banco e falha antes da correção",
-        "todo insert outbound (lista por grep, inclui _handler.ts e workers/ai-response-worker.ts) usa o DEFAULT now() do banco para sent_at; leitores do retorno conferidos",
-        "teste verde nos dois sentidos (abertura entra; atendimento anterior fora)",
-        "pnpm test:db exit 0"
+        "teste de invariante vermelho antes e verde depois",
+        "mensagem do atendimento anterior continua fora"
       ],
       "passes": false,
       "evidence": null
@@ -387,60 +255,41 @@
     {
       "id": "F4.2",
       "phase": 4,
-      "title": "Contexto 'conversa nasceu da campanha X'",
+      "title": "Objetivo da campanha no contexto do agente",
       "acceptance": [
-        "campo 'Objetivo para o agente' na campanha (tela)",
-        "linha de contexto quando messages.service_revision da abertura = conversations.service_revision; teste de presença, ausência e atendimento seguinte",
-        "prova em conversa real com o número de teste"
+        "presença, sem objetivo e atendimento seguinte (testes)",
+        "campo na tela da campanha"
       ],
       "passes": false,
       "evidence": null
     },
     {
-      "id": "F5.1",
-      "phase": 5,
-      "title": "Modelo portfólio → conta de mensagens → números",
+      "id": "E2E",
+      "phase": 4,
+      "title": "Jornada completa pela tela",
       "acceptance": [
-        "spec revisada com o detalhe da fase antes de começar",
-        "tabelas com organization_id + RLS tenant_isolation_*",
-        "teste de isolamento 2 orgs",
-        "migration tripla + pg15 install/update",
-        "vários números por org (sem maybeSingle)"
+        "spec Playwright com banco fresco e Graph local percorre a jornada do §7 com evidência"
       ],
       "passes": false,
       "evidence": null
     },
     {
-      "id": "F5.2",
-      "phase": 5,
-      "title": "Qualidade e limite ao vivo",
+      "id": "F0.2",
+      "phase": 0,
+      "title": "Medição com número real",
       "acceptance": [
-        "cron de reconciliação reusa conferirQualidade (audita só quando houve efeito)",
-        "webhooks phone_number_quality_update/business_capability_update/account_alerts tratados com teste (aceita tier como string ou inteiro)",
-        "vermelho pausa campanhas do número e avisa na Central"
+        "depende do dono: número conectado pelo botão do Facebook"
       ],
       "passes": false,
-      "evidence": null
+      "evidence": null,
+      "blocked": "dono"
     },
     {
-      "id": "F5.3",
-      "phase": 5,
-      "title": "Tela Números e contas",
+      "id": "F2.9",
+      "phase": 2,
+      "title": "Roteiro dos vídeos da App Review",
       "acceptance": [
-        "árvore portfólio→conta→números com selo de qualidade, limite e contagem de modelos",
-        "modelos filtrados por conta",
-        "spec Playwright + ui-reviewer A/B/C"
-      ],
-      "passes": false,
-      "evidence": null
-    },
-    {
-      "id": "F6.1",
-      "phase": 6,
-      "title": "Renovação de token (só se F0.2 mandar)",
-      "acceptance": [
-        "expires_at guardado; cron renova antes; falha abre aviso e e-mail ao admin",
-        "token nunca em log nem query string; teste"
+        "docs/runbooks/meta-app-review.md com os roteiros e os campos de webhook a assinar; a gravação é do dono"
       ],
       "passes": false,
       "evidence": null
