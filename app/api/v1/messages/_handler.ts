@@ -1508,8 +1508,19 @@ export async function sendMessageHandler(
     // O arquivo do modelo (F2.2) é do SERVIDOR: a rota de mídia assina este
     // caminho, então um valor forjado seria uma porta para outro arquivo.
     [CHAVE_DA_MIDIA_NA_MENSAGEM]: _midiaDoModeloDoCliente,
+    // O destinatário da campanha (F3.3): o gatilho de ack (9801) liga a mensagem
+    // a ele por este campo. Lista de PERMISSÃO — só a rodada da PRÓPRIA campanha
+    // o grava; de qualquer outro ator, o ack de uma mensagem alheia contaria como
+    // entrega daquela campanha.
+    campaign_recipient_id: destinatarioDaCampanha,
     ...metadataDeEntrada
   } = input.metadata ?? {};
+  const destinatarioDaRodada =
+    destinatarioDaCampanha !== undefined &&
+    ctx.actor.type === "webhook_source" &&
+    ctx.actor.id === `campaign:${String(metadataDeEntrada.campaign_id)}`
+      ? { campaign_recipient_id: destinatarioDaCampanha }
+      : {};
   // O nome que a PESSOA deu ao arquivo (#4457). O caminho no bucket nasce
   // `out-<uuid>.<ext>`, então não há nome legível nele; este é o único que
   // sobra. Passa pela guarda da ingestão porque vem do multipart, e é gravado
@@ -1597,6 +1608,7 @@ export async function sendMessageHandler(
       // são do servidor: o dreno converte a âncora em data e o cron pede visão
       // paga pela marca. O cliente não as forja — ver `CHAVES_DA_DERIVACAO`.
       ...semChavesDaDerivacao(metadataDeEntrada),
+      ...destinatarioDaRodada,
       // Depois do `metadata` do cliente de propósito: o nome do arquivo é dado
       // do ENVIO (#4457), e o cliente da API não o sobrescreve por metadata.
       ...(nomeOriginalDoAnexo ? { [CHAVE_DO_NOME_NA_METADATA]: nomeOriginalDoAnexo } : {}),

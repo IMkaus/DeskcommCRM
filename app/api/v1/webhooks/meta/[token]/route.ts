@@ -543,6 +543,17 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<NextRespons
         .eq("external_id", e.externalId)
         .maybeSingle();
       if (erroDosCarimbos) return fail("internal_error", "status_read_unavailable", 500, { requestId });
+      // Sem linha, o UPDATE abaixo é no-op e o carimbo sumiria sem rastro. Segue
+      // 200: reentrega não traz a linha de volta. O ramo `failed` não avisa —
+      // lá "nenhuma linha" também é a reentrega de uma falha já gravada.
+      if (!carimbos) {
+        logger.warn("[meta.webhook] status sem mensagem", {
+          evento: "meta.status.sem_mensagem",
+          organization_id: session.organizationId,
+          status: e.status,
+          external_id: e.externalId,
+        });
+      }
       const { error: erroDoStatus } = await admin
         .from("messages")
         .update(statusUpdate(e, now, carimbos ?? {}))

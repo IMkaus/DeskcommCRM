@@ -53,6 +53,7 @@ import { OrgNaoOperanteError, STATUS_OPERANTE, ehOperante, statusDaOrgEmbutida }
 
 import { baloesDaCampanha, enviarEmBaloes, pausaEntreBaloes } from "./baloes";
 import { motivoParaExcluir, recusouMarketing, statusDaSaida } from "./elegibilidade";
+import { gravarDesfechoDoEnvio } from "./desfecho-do-envio";
 import { estadoDeEnvio } from "./estado-de-envio";
 import { hashDoEndereco } from "./exclusoes";
 import {
@@ -945,29 +946,24 @@ async function rodarUmaCampanha(
           last_error_detail: (erro.error_message ?? "").slice(0, 300) || null,
         })
         .eq("id", alvo.id)
-        .eq("status", "sending");
+        .eq("status", "sending")
+        // A reserva é desta rodada: se o resgate a devolveu e outra a tomou,
+        // esta volta à fila apagaria a reserva nova (F3.3, r2-M1).
+        .eq("sending_at", agora.toISOString());
       return { enviadas: 0, pulados: 0, concluidas: 0, detalhe: `limite:${codigoDaFalha ?? "429"}` };
     }
-    // `.eq("status","sending")` porque o ack pode ter chegado ANTES desta linha:
-    // o trigger já teria avançado o destinatário para `sent`/`delivered`, e
-    // escrever por cima o rebaixaria.
-    await admin
-      .from("campaign_recipients")
-      .update({
-        status: falhou ? "failed" : "sent",
-        sent_at: falhou ? null : agora.toISOString(),
-        // O código da PLATAFORMA quando há (131050, 132015…): é ele que a tela
-        // traduz em motivo e que decide se a campanha para.
-        last_error_code: falhou ? (codigoDaFalha ?? "send_failed") : null,
-        last_error_detail: falhou ? (erro.error_message ?? null) : null,
-        // O `message_id` só pode ser gravado AQUI: a coluna tem FK para
-        // `messages`, e a linha da mensagem só existe depois do envio. Gravá-lo
-        // antes — que era o desenho original, para o trigger de ack sempre achar
-        // o destinatário — viola a FK e a reserva falha inteira.
-        message_id: primeira.id ?? messageId,
-      })
-      .eq("id", alvo.id)
-      .eq("status", "sending");
+    // O código da PLATAFORMA quando há (131050, 132015…): é ele que a tela
+    // traduz em motivo e que decide se a campanha para. A guarda (status e
+    // reserva) e o porquê de o `message_id` só nascer aqui estão no módulo.
+    await gravarDesfechoDoEnvio(admin, {
+      destinatarioId: alvo.id,
+      reservadoEm: agora.toISOString(),
+      messageId: primeira.id ?? messageId,
+      falhou,
+      codigo: codigoDaFalha,
+      detalhe: erro.error_message ?? null,
+      agora,
+    });
 
     if (falhou && falhaDoEnvioInteiro(codigoDaFalha)) {
       await pausarPorFalha(
@@ -993,7 +989,7 @@ async function rodarUmaCampanha(
       enviadas: 0,
       pulados: 0,
       concluidas: 0,
-      detalhe: await registrarExcecaoDoEnvio(admin, alvo.id, err),
+      detalhe: await registrarExcecaoDoEnvio(admin, alvo.id, err, agora.toISOString()),
       numero: sessionEscolhida,
     };
   }
@@ -1013,25 +1009,33 @@ export async function registrarExcecaoDoEnvio(
   admin: SupabaseClient,
   destinatarioId: string,
   err: unknown,
+  /** O `sending_at` da reserva: uma exceção de rodada velha não mexe na reserva nova (r2-M1). */
+  reservadoEm?: string,
 ): Promise<string> {
+  const daReserva = <Q extends { eq(c: string, v: unknown): Q }>(q: Q): Q =>
+    reservadoEm ? q.eq("sending_at", reservadoEm) : q;
   if (err instanceof OrgNaoOperanteError) {
-    await admin
-      .from("campaign_recipients")
-      .update({ status: "pending", sending_at: null })
-      .eq("id", destinatarioId)
-      .eq("status", "sending");
+    await daReserva(
+      admin
+        .from("campaign_recipients")
+        .update({ status: "pending", sending_at: null })
+        .eq("id", destinatarioId)
+        .eq("status", "sending"),
+    );
     return "org_nao_operante";
   }
   const motivoErro = err instanceof Error ? err.message : String(err);
-  await admin
-    .from("campaign_recipients")
-    .update({
-      status: "failed",
-      last_error_code: "send_exception",
-      last_error_detail: motivoErro.slice(0, 300),
-    })
-    .eq("id", destinatarioId)
-    .eq("status", "sending");
+  await daReserva(
+    admin
+      .from("campaign_recipients")
+      .update({
+        status: "failed",
+        last_error_code: "send_exception",
+        last_error_detail: motivoErro.slice(0, 300),
+      })
+      .eq("id", destinatarioId)
+      .eq("status", "sending"),
+  );
   return "falhou";
 }
 
