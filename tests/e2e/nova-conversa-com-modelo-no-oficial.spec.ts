@@ -91,7 +91,9 @@ async function limparContato(orgId: string): Promise<void> {
     .from("contacts")
     .select("id")
     .eq("organization_id", orgId)
-    .like("phone_number", "+55319%01");
+    // Exatamente o formato de TELEFONE (6 dígitos de sufixo): `%` casaria
+    // qualquer celular de BH terminado em 01 da organização.
+    .like("phone_number", "+55319______01");
   const ids = (contatos.data ?? []).map((c) => c.id as string);
   if (ids.length === 0) return;
   const conversas = await admin.from("conversations").select("id").eq("organization_id", orgId).in("contact_id", ids);
@@ -113,7 +115,11 @@ test.describe("nova conversa no número oficial começa com modelo", () => {
     }
     await limparContato(creds.org_id);
     // Uma rodada interrompida deixa a conexão com o mesmo número: sai antes.
-    await admin.from("channel_sessions").delete().eq("meta_phone_number_id", NUMERO_DA_CONEXAO);
+    await admin
+      .from("channel_sessions")
+      .delete()
+      .eq("organization_id", creds.org_id)
+      .eq("meta_phone_number_id", NUMERO_DA_CONEXAO);
     const sessao = await admin.from("channel_sessions").insert({
       id: SESSAO,
       organization_id: creds.org_id,
@@ -129,7 +135,9 @@ test.describe("nova conversa no número oficial começa com modelo", () => {
     const modelo = await admin.from("meta_templates").insert({
       id: MODELO,
       organization_id: creds.org_id,
-      channel_session_id: SESSAO,
+      // Como o sync grava: modelo é da CONTA (waba_id), não da conexão. Semear
+      // `channel_session_id` passaria pelo ramo que a produção nunca usa.
+      channel_session_id: null,
       waba_id: `e2e-conta-nova-${SUFIXO}`,
       name: NOME_DO_MODELO,
       language: "pt_BR",
@@ -144,8 +152,8 @@ test.describe("nova conversa no número oficial começa com modelo", () => {
 
   test.afterAll(async () => {
     await limparContato(creds.org_id);
-    await admin.from("meta_templates").delete().eq("id", MODELO);
-    await admin.from("channel_sessions").delete().eq("id", SESSAO);
+    await admin.from("meta_templates").delete().eq("organization_id", creds.org_id).eq("id", MODELO);
+    await admin.from("channel_sessions").delete().eq("organization_id", creds.org_id).eq("id", SESSAO);
     if (receptor) await new Promise<void>((ok) => receptor!.close(() => ok()));
   });
 
