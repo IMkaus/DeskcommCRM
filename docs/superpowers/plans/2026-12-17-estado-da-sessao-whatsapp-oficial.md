@@ -1,0 +1,113 @@
+# Estado da sessão — WhatsApp oficial (17/12/2026, noite)
+
+Arquivo de passagem: se a sessão cair, a próxima começa por aqui. Atualizado a
+cada marco. A fonte das features é
+`docs/superpowers/plans/2026-12-14-whatsapp-oficial.features.json`; a spec é
+`docs/specs/whatsapp-oficial-templates-campanhas.md` (v6, §0 tem as decisões
+D1–D17 do dono); o plano da fase 3 é
+`docs/superpowers/plans/2026-12-17-whatsapp-oficial-fase-3.md` (v2.1).
+
+## Onde o código vive
+
+- Worktree: `C:\CRM-Scalium-meta-dez`, branch `feat/meta-oficial-dez`, já no
+  GitHub (`origin` = IMkaus/DeskcommCRM; o `gh` foi trocado para IMkaus a pedido
+  do dono). `node_modules` é junção: nunca `pnpm install` ali.
+- Bancada de tela: `C:\CRM-Scalium-e2e-meta` (pilha Supabase local
+  `supabase_*_deskcomm-crm`; em 17/12 à noite estava "unhealthy" e o Docker
+  travou uma vez por memória — teto de 2 GB, não empilhar pilhas).
+- Não escrever em `C:\CRM-Scalium-meta`, `-worker-deploy`, `-release` nem em
+  `C:\CRM - Scalium`.
+
+## O que está feito (commits na branch)
+
+| Feature | Commit | Situação |
+|---|---|---|
+| F3.1 ritmo por campanha | 698867acea, 46a4cd6a64 | testes verdes; falta teste de carga e e2e |
+| F3.2 qualidade e limite 24 h | 449e503414 | testes verdes; falta prova pela tela |
+| F3.3 entregue/lida com ack antes do vínculo | b4980a209b | rever evidência |
+| F3.4 tempo estimado + aviso de cobrança | 573d2e7d4f | testes verdes; falta prova pela tela |
+| F3.5 vendas por último toque | ef1ce26f1e | testes verdes; falta prova pela tela |
+| F3.6 custo da Meta (só super-admin) | 81c7ca9511 | testes verdes; falta prova pela tela |
+| F4.1 relógio do banco na saída | fc242577d5 | unidade vermelho→verde 2/2; invariante no banco PENDENTE |
+| F4.2 objetivo da campanha no contexto | 0d85dfc97b | unidade 4/4, tela 8/8, rotas 14 arquivos/229; invariante no banco PENDENTE |
+
+Todas com `passes: false`. `passes: true` só com saída de teste vista e
+anotada em `evidence`, e com verificador separado.
+
+### F4.2 em uma frase
+
+Migration 9806 (`campaigns.objetivo_para_agente`, até 500). Quando o
+atendimento corrente tem mensagem de campanha (`metadata.source='campaign'`),
+o contexto ganha `campaign_origin` e a projeção `origem_da_campanha`:
+`Esta conversa começou pela campanha "<nome>". Objetivo: <objetivo>.`
+Código: `lib/agent-engine/edge/crm/origem-da-campanha.ts`. Campo na criação
+(`app/app/campaigns/new/_client.tsx`); a API troca o objetivo em qualquer estado.
+
+## Próximos passos, na ordem
+
+1. **Prova no banco do F4.1 e F4.2** (estava rodando quando este arquivo foi
+   escrito; log em `$SP/db42.log`):
+   `CONFERENCIA_KIT_RELEASE=v1.149.0 pnpm test:db tests/invariants/relogio-do-banco-na-saida.test.ts tests/invariants/objetivo-da-campanha-no-contexto.test.ts tests/invariants/agente-ve-o-ultimo-modelo-enviado.test.ts`.
+   Se o tempo estourar, é a máquina: rode sem nada pesado em paralelo e
+   remova o contêiner `deskcomm-test-db-*` que sobrar (é nosso).
+   Verde → anotar evidência de F4.1/F4.2 no features.json (passes segue false).
+2. **Suíte completa** `pnpm test:unit` sem editar nada durante a rodada (a de
+   17/12 foi descartada porque pegou edição no meio). O exit code manda; ler as
+   linhas `Test Files`, `Tests` e `Errors`. Falha por tempo de 15 s sob carga:
+   rodar o arquivo sozinho com `--testTimeout=120000` antes de concluir. Olhar
+   com atenção `graph-host-configuravel` (46 s na rodada descartada).
+3. `pnpm typecheck` e `pnpm lint` inteiros.
+4. **Bancada** (`C:\CRM-Scalium-e2e-meta` ou worktree limpo nesta branch,
+   aplicar 9801–9806, `next build` + `next start`): e2e
+   `campanha-com-modelo-aprovado.spec.ts`; teste de carga do F3.1 (1.200 a
+   600/min em ≤ 2 min 30, receptor a 100 ms, recusar banco não local); provas
+   pela tela de `/admin/meta/custos`, vendas (F3.5), cartão de qualidade
+   (F3.2), confirmação e campanha rodando (F3.4b), campo de objetivo (F4.2);
+   jornada E2E da spec §7.
+5. Fim de fase: `reviewer` (opus high) + `silent-failure-hunter` (sonnet high)
+   + `ui-reviewer`, depois verificador separado antes de qualquer `passes:true`.
+6. Relatório da manhã para o dono (lista abaixo).
+
+## Para o relatório ao dono
+
+- Ordem da virada: migrations 9801 → 9806 ANTES do app (o app lê
+  `ritmo_por_minuto`, colunas de qualidade e `objetivo_para_agente`); imagem do
+  agendador (`-m 58`) antes da do app. A virada é marcada com o dono; André
+  fica fora do ar durante ela (avisar antes, D7).
+- Do dono: configurar o app da Meta, vídeos do App Review, número real.
+- Sem número real não dá para verificar: semântica do limite de 24 h, PTAX,
+  moeda da conta, pricing_analytics (fora da fase 3, assim como D3).
+- Pontos conhecidos: colisão H6 9720–9722; A2 `fn_vendas_da_campanha` é
+  invoker; `atribuicao_dias`; tenants leem `pricing_type`; alerta amarelo pode
+  ser fechado por episódio de saúde; pausa vermelha = todo número do pool
+  vermelho; o freio pode passar até 24 em rodadas sobrepostas e o teto do
+  parceiro não vale entre rodadas sobrepostas; RTT VPS→Supabase desconhecido;
+  fetch do send-template sem AbortSignal; sem pré-checagem do limite da Meta
+  na fase sequencial; destinatário `sem_desfecho` fica `sending` até o
+  resgate; rodada no pior caso (53 + 15 s) pode passar do `-m 58`; campanha
+  oficial nova nasce rápida/20; a estimativa usa o limite gravado (sem chamada
+  ao Graph); falhas de audit-fence e test:shell no Windows já existiam.
+
+## Regras que valem (resumo)
+
+Segredo nunca no chat nem em arquivo; o dono digita chave só na tela do CRM.
+Não usar o MCP meta-devtools nem o Supabase claude_ai (são de outras contas).
+Banco de produção só leitura (`mcp__supabase-scalium__execute_sql`); migration
+em produção só com prova em banco descartável e confirmação do dono. Nada de
+deploy, `apply_migration`, compose de produção, push na main/upstream,
+`--no-verify`, `reset --hard`, force-push ou `git add -A` sem olhar o status.
+Não religar worker, WAHA nem ngrok no PC. Parar só processo/contêiner nosso.
+Trailer de commit: `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`.
+
+## Comandos úteis
+
+`SP=C:/Users/DELL/AppData/Local/Temp/claude/s/665553792018/scratchpad`
+(pode sumir num reboot).
+- Tipos parciais: `bash $SP/tc-meta.sh <arquivos>` (erros de matcher jest-dom
+  e `tests/e2e/utils/totp.ts` são falso positivo).
+- Unidade: `NODE_OPTIONS=--max-old-space-size=4096 npx vitest run --maxWorkers=1 --testTimeout=60000 <arquivos ou pastas>`
+  (centenas de arquivos como argumento dão exit 126; passe pastas).
+- `pnpm -s release:conferir`, `pnpm -s lint:channels`,
+  `pnpm -s checar:colisao-de-migration`.
+- Migrations do fork: números 98xx (última: 9806), primeira linha
+  `-- manifest: ...`, bloco do baseline antes do bloco final da 9651.

@@ -205,7 +205,7 @@
         "aparece na confirmação e na campanha rodando"
       ],
       "passes": false,
-      "evidence": null
+      "evidence": "573d2e7d4f. Vitest visto em 17/12: lib/campanhas/estimativa-da-campanha.test.ts 8/8 (sabotagem: 2 falham, restaurado); estimativa/route.test.ts 4/4; TempoDaCampanha.test.tsx 17/17 (vermelho antes: módulo ausente); app/app/campaigns/[id]/_client.test.tsx 9/9 com 3 casos F3.4b (sabotagem do aviso: 1 falha, restaurado); branding.test + detalhe 45/45; tc_exit=0; eslint limpo; release:conferir ok. PENDENTE para passes: prova pela tela na bancada (confirmação e campanha rodando) e verificador separado."
     },
     {
       "id": "F3.5",
