@@ -18,6 +18,7 @@ import { useT } from "@/hooks/i18n/useT";
 import { ChannelAiAccess } from "./ChannelAiAccess";
 import { ConectarPeloFacebook } from "./ConectarPeloFacebook";
 import { ParaIntegrar } from "./ParaIntegrar";
+import { QualidadeDoNumero } from "./QualidadeDoNumero";
 
 /** Campo somente-leitura com botão de copiar — o que o operador cola na Meta. */
 function ParaColar({
@@ -113,6 +114,7 @@ export function CanalOficialClient() {
             WABA <span className="font-mono">{estado.wabaId}</span> · {t("número")}{" "}
             <span className="font-mono">{estado.phoneNumberId}</span>
           </p>
+          {estado.qualidade ? <QualidadeDoNumero {...estado.qualidade} /> : null}
         </Card>
       ) : null}
       {estado?.channel_session_id && <ChannelAiAccess channelId={estado.channel_session_id} />}

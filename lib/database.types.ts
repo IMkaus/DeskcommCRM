@@ -5788,6 +5788,9 @@ export type Database = {
           last_health_check_at: string | null;
           last_status_change_at: string;
           meta_phone_number_id: string | null;
+          meta_messaging_limit: string | null;
+          meta_quality_checked_at: string | null;
+          meta_quality_rating: string | null;
           meta_token_encrypted: string | null;
           meta_waba_id: string | null;
           meta_webhook_override_em: string | null;
@@ -5836,6 +5839,9 @@ export type Database = {
           last_health_check_at?: string | null;
           last_status_change_at?: string;
           meta_phone_number_id?: string | null;
+          meta_messaging_limit?: string | null;
+          meta_quality_checked_at?: string | null;
+          meta_quality_rating?: string | null;
           meta_token_encrypted?: string | null;
           meta_waba_id?: string | null;
           meta_webhook_override_em?: string | null;
@@ -5883,6 +5889,9 @@ export type Database = {
           last_health_check_at?: string | null;
           last_status_change_at?: string;
           meta_phone_number_id?: string | null;
+          meta_messaging_limit?: string | null;
+          meta_quality_checked_at?: string | null;
+          meta_quality_rating?: string | null;
           meta_token_encrypted?: string | null;
           meta_waba_id?: string | null;
           meta_webhook_override_em?: string | null;

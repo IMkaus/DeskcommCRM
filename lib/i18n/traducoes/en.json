@@ -15523,5 +15523,18 @@
   "Preço por mensagem": "Price per message",
   "Salvar preço": "Save price",
   "Total do período (estimativa)": "Period total (estimate)",
-  "{m} mensagens, {c} cobradas": "{m} messages, {c} billable"
+  "{m} mensagens, {c} cobradas": "{m} messages, {c} billable",
+  "Qualidade na Meta:": "Quality at Meta:",
+  "verde": "green",
+  "amarela": "yellow",
+  "vermelha": "red",
+  "ainda não classificada": "not rated yet",
+  "sem limite de contatos por 24 h": "no limit on contacts per 24 h",
+  "{n} contatos novos por 24 h": "{n} new contacts per 24 h",
+  "A Meta ainda não informou o limite deste número. As campanhas contam {n} contatos por 24 h até o valor real chegar.": "Meta has not reported this number's limit yet. Campaigns count {n} contacts per 24 h until the real value arrives.",
+  "Este número sai das campanhas até a qualidade se recuperar.": "This number is left out of campaigns until its quality recovers.",
+  "Todos os números desta campanha estão com qualidade vermelha na Meta. Ela fica parada até a qualidade de um deles se recuperar.": "Every number in this campaign has red quality at Meta. It stays paused until one of them recovers.",
+  "Todos os números desta campanha estão com qualidade vermelha na Meta. Espere a qualidade de um deles se recuperar ou adicione outro número.": "Every number in this campaign has red quality at Meta. Wait for one of them to recover or add another number.",
+  "A qualidade do seu número oficial caiu para amarelo na Meta": "Your official number's quality dropped to yellow at Meta",
+  "A campanha continua enviando, mas a Meta está recebendo bloqueios ou denúncias deste número. Reveja a mensagem e o público da campanha; se cair para vermelho, o número sai das campanhas até se recuperar.": "The campaign keeps sending, but Meta is receiving blocks or reports for this number. Review the campaign message and audience; if it drops to red, the number leaves campaigns until it recovers."
 }

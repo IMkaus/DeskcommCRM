@@ -379,6 +379,24 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<NextRespons
       continue;
     }
 
+    if (e.kind === "number_quality_changed") {
+      // F3.2: a próxima leitura da qualidade vai à Graph. O aviso é da WABA, e ela
+      // pode ter vários números nesta org: zera todos. Sem WABA conhecida, só o do TOKEN.
+      const alvo = admin
+        .from("channel_sessions")
+        .update({ meta_quality_checked_at: null })
+        .eq("organization_id", session.organizationId);
+      const { error } = await (session.wabaId
+        ? alvo.eq("meta_waba_id", session.wabaId)
+        : alvo.eq("id", session.id));
+      if (error) {
+        // Não pede reentrega: o cache vence sozinho em 1 h.
+        logger.warn("meta.qualidade.cache_nao_zerado", { sessao: session.id, motivo: error.message });
+      }
+      desfechos.push(error ? "qualidade:cache_nao_zerado" : "qualidade:cache_zerado");
+      continue;
+    }
+
     if (e.kind === "history_declined") {
       // O dono recusou compartilhar o histórico no app: aviso informativo, nada a importar.
       const recusa = await registrarRecusaDoHistorico(

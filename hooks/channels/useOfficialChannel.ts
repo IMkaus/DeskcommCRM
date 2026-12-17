@@ -33,6 +33,15 @@ export interface OfficialChannelState {
     rotulo: string;
     inferida: boolean;
   } | null;
+  /**
+   * F3.2: o que a Meta disse da qualidade e do limite na última leitura (a tela
+   * não chama a Graph). `null` = banco sem a migration 9804 ou sem conexão.
+   */
+  qualidade?: {
+    nota: "GREEN" | "YELLOW" | "RED" | "desconhecida";
+    limite: number | null;
+    ilimitado: boolean;
+  } | null;
   webhook: {
     callbackUrl: string;
     verifyToken: string | null;

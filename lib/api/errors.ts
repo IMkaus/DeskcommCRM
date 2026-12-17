@@ -436,6 +436,7 @@ export const ApiErrorCodes = {
   // 422: achou gente, e nenhuma pode receber (todos bloqueados/sem telefone). É
   // diferente de audiência vazia: o filtro está certo e a lista é que não presta.
   campanha_sem_elegiveis: "campanha_sem_elegiveis",
+  qualidade_do_numero_baixa: "qualidade_do_numero_baixa",
   campanha_canal_indisponivel: "campanha_canal_indisponivel", // 409: conexão fora do ar ou de outra org
   campanha_agenda_invalida: "campanha_agenda_invalida", // 422: data no passado
   campanha_conteudo_invalido: "campanha_conteudo_invalido", // 422: texto vazio ou variável que não existe

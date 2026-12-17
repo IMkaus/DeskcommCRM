@@ -36,6 +36,9 @@ import {
   variaveisDaCampanhaSchema,
 } from "./modelo";
 import { logger } from "@/lib/logger";
+import { todosOsNumerosVermelhos } from "@/lib/channels/meta/qualidade-do-numero";
+import { lerPoolExtra } from "./pool-de-numeros";
+import { poolDaCampanha } from "./rodizio";
 import { conferirModeloDaCampanha } from "./modelo-da-conexao";
 import type { ModeloPreparado } from "./preparacao";
 import { renderizar } from "./renderizador";
@@ -365,6 +368,7 @@ export async function iniciarAcao(
   admin: SupabaseClient,
   c: CampanhaCarregada,
   agora: Date,
+  deps: { vermelhos?: typeof todosOsNumerosVermelhos } = {},
 ): Promise<Desfecho<{ retomada: boolean }>> {
   const recusa = recusaDeTransicao(c.status, "running") ?? faltaParaEnviar(c);
   if (recusa) return recusa;
@@ -385,6 +389,29 @@ export async function iniciarAcao(
       mensagem: "Nenhum destinatário elegível. Prepare a campanha antes de iniciar.",
       status: 422,
     };
+  }
+
+  // F3.2: todos os números da campanha oficiais e VERMELHOS na Meta — iniciar
+  // só faria a rodada pausar de novo no primeiro tique. Falha de leitura não
+  // trava: a rodada confere de novo antes de cada envio.
+  if (c.channel_session_id) {
+    try {
+      const numeros = poolDaCampanha(c.channel_session_id, await lerPoolExtra(admin, c.organization_id, c.id));
+      if (await (deps.vermelhos ?? todosOsNumerosVermelhos)(admin, c.organization_id, numeros, agora)) {
+        return {
+          ok: false,
+          codigo: "qualidade_do_numero_baixa",
+          mensagem:
+            "Todos os números desta campanha estão com qualidade vermelha na Meta. Espere a qualidade de um deles se recuperar ou adicione outro número.",
+          status: 409,
+        };
+      }
+    } catch (err) {
+      logger.warn("[campanha] conferência da qualidade ao iniciar falhou; seguindo", {
+        campanha: c.id,
+        motivo: err instanceof Error ? err.message : String(err),
+      });
+    }
   }
 
   const retomada = c.status === "paused";

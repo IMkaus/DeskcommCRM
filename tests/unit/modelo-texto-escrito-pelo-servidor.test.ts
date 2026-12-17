@@ -104,6 +104,20 @@ describe("F2.1 — o texto do modelo sai do servidor", () => {
     expect(previa?.last_message_preview).toContain("Olá Rafael");
   });
 
+  it("⭐ F3.2/F3.6: a linha do modelo tem o que o freio de 24 h e o custo da Meta contam", async () => {
+    // `fn_meta_contatos_abordados_24h` conta type='template', outbound, não
+    // falhada, com sent_at e pelo número da conversa; `fn_custo_meta_por_dia`
+    // agrupa por sent_at. Se o insert mudar qualquer um, os dois param de
+    // enxergar o envio — e os testes de banco seguiriam verdes com linhas à mão.
+    metaAceita();
+    const { supabase, capturas } = criarDubleDoHandler({ conversation: conversa(), templateRow: ESPELHO });
+    await sendMessageHandler(supabase, ctxToken, envio({}));
+    const linha = capturas.inserts.messages![0]!;
+    expect(linha).toMatchObject({ type: "template", direction: "outbound", channel_session_id: SESSION });
+    expect(typeof linha.sent_at).toBe("string");
+    expect(linha.status).not.toBe("failed");
+  });
+
   it("quem digita na tela não precisa mandar o texto", async () => {
     metaAceita();
     const { supabase, capturas } = criarDubleDoHandler({ conversation: conversa(), templateRow: ESPELHO });

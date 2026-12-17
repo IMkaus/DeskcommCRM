@@ -592,6 +592,15 @@ export function canalTemRiscoDeBanimento(provider: string | null | undefined): b
 }
 
 /**
+ * O número tem qualidade e limite de 24 h classificados pela Meta (F3.2)? Só o
+ * oficial: é ele que a campanha confere antes de enviar, e por ele que o freio
+ * do limite conta contatos. Desconhecido responde `false`.
+ */
+export function canalTemQualidadeDaMeta(provider: string | null | undefined): boolean {
+  return provider === CHANNEL_PROVIDER_META;
+}
+
+/**
  * O provedor deste número faz a transmissão (a lista inteira de uma vez, com o
  * relatório por destinatário)? Liga a terceira velocidade da campanha.
  * Desconhecido responde `false`: sem a certeza, a campanha fica no envio que o

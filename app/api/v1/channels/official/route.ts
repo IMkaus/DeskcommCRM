@@ -34,6 +34,7 @@ import { metaGraphBase } from "@/lib/channels/meta/credentials";
 import { graphBaseUrl } from "@/lib/channels/meta/graph-base";
 import { gravarCanalOficial } from "@/lib/channels/meta/gravar-canal-oficial";
 import { ORIGEM_DO_TOKEN_MANUAL, lerOrigemDaConexao } from "@/lib/channels/meta/origem-da-conexao";
+import { qualidadeParaATela } from "@/lib/channels/meta/qualidade-do-numero";
 import { CAMPOS_DO_WEBHOOK_DA_META } from "@/lib/channels/meta/campos-do-webhook";
 import { COLUNAS_DO_DESFECHO_DO_WEBHOOK } from "@/lib/channels/meta/webhook-da-sessao";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -145,8 +146,11 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
   const origem = data?.id
     ? await lerOrigemDaConexao(admin, { organizationId: orgId, channelSessionId: data.id })
     : null;
+  // F3.2, em consulta própria pelo mesmo motivo: banco anterior à 9804.
+  const qualidade = data?.id ? await qualidadeParaATela(admin, orgId, data.id) : null;
   const embedded = await embeddedSignupDaInstalacao();
   return ok({
+    qualidade,
     /**
      * A janela da Meta (Embedded Signup, #4074) — `null` quando a instalação não
      * cadastrou App ID, Configuration ID e App Secret em `/admin/meta`. Os dois

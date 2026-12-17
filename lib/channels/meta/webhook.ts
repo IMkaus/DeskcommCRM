@@ -306,6 +306,16 @@ export interface AccountUpdateEvent {
   phoneNumber: string | null;
 }
 
+/**
+ * F3.2: a Meta mudou a qualidade ou o limite de envio (`phone_number_quality_update`,
+ * `business_capability_update`). O corpo não decide nada — só faz a próxima
+ * leitura da qualidade ir à Graph em vez do cache.
+ */
+export interface NumberQualityChangedEvent {
+  kind: "number_quality_changed";
+  wabaId: string;
+}
+
 /** Uma mensagem do histórico do app, já reduzida ao que o importador grava. */
 export interface MensagemDoHistorico {
   /** `wamid` — o mesmo `external_id` do webhook ao vivo. */
@@ -344,6 +354,7 @@ export const ERRO_HISTORICO_RECUSADO = 2593109;
 
 export type MetaWebhookEvent =
   | AccountUpdateEvent
+  | NumberQualityChangedEvent
   | HistoryChunkEvent
   | HistoryDeclinedEvent
   | TemplateEvent
@@ -760,6 +771,10 @@ export function parseMetaWebhook(envelope: MetaWebhookEnvelope): MetaWebhookEven
         } else {
           logger.warn("meta.account_update.sem_evento", { chaves: Object.keys(v) });
         }
+        continue;
+      }
+      if (change.field === "phone_number_quality_update" || change.field === "business_capability_update") {
+        out.push({ kind: "number_quality_changed", wabaId });
         continue;
       }
       // Qualquer outro `field` cai fora de propósito — ver o comentário acima.

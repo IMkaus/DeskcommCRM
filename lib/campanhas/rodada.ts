@@ -41,7 +41,8 @@ import { getRequestPool } from "@/lib/agent-engine/db/request-pool";
 import { decidePacing } from "@/lib/agent-engine/pacing/engine";
 import { loadChannelKnobs, loadPacingState, recordSend } from "@/lib/agent-engine/pacing/store";
 import { beginServiceAtOrigin } from "@/lib/atendimento/origem";
-import { canalTemRiscoDeBanimento } from "@/lib/channels/capabilities";
+import { canalTemQualidadeDaMeta, canalTemRiscoDeBanimento } from "@/lib/channels/capabilities";
+import { avisarQualidadeAmarela } from "@/lib/channels/meta/qualidade-do-numero";
 import {
   codigoDaPlataforma,
   ehLimiteDeVelocidade,
@@ -52,6 +53,7 @@ import { logger } from "@/lib/logger";
 import { OrgNaoOperanteError, STATUS_OPERANTE, ehOperante, statusDaOrgEmbutida } from "@/lib/organizacao/operante";
 
 import { baloesDaCampanha, enviarEmBaloes, pausaEntreBaloes } from "./baloes";
+import { criarContextoDaRodada, reservarNoFreio, type ContextoDaRodada } from "./contexto-da-rodada";
 import { motivoParaExcluir, recusouMarketing, statusDaSaida } from "./elegibilidade";
 import { gravarDesfechoDoEnvio } from "./desfecho-do-envio";
 import { estadoDeEnvio } from "./estado-de-envio";
@@ -250,7 +252,10 @@ async function gravarCursorDaVarredura(
 export async function rodarUmaRodadaDeCampanha(
   admin: SupabaseClient,
   agora: Date = new Date(),
+  /** Qualidade e freio do limite da Meta (F3.2), um por rodada; o teste injeta. */
+  opcoes: { contexto?: ContextoDaRodada } = {},
 ): Promise<ResultadoDaRodada> {
+  const contexto = opcoes.contexto ?? criarContextoDaRodada(admin, agora);
   // Organização que não OPERA (suspensa, redigida ou arquivada) não dispara
   // campanha: disparo em massa custa ao dono da instalação e sai para fora. A
   // régua é a única do produto, `lib/organizacao/operante.ts`. O comentário que
@@ -348,8 +353,8 @@ export async function rodarUmaRodadaDeCampanha(
         const r = emTransmissao(campanha)
           ? await rodarCampanhaEmTransmissao(admin, campanha, agora)
           : emRajada(campanha)
-            ? await rodarCampanhaEmRajada(admin, campanha, numerosQueFalaram)
-            : await rodarUmaCampanha(admin, campanha, agora, numerosQueFalaram);
+            ? await rodarCampanhaEmRajada(admin, campanha, numerosQueFalaram, contexto)
+            : await rodarUmaCampanha(admin, campanha, agora, numerosQueFalaram, contexto);
         total.enviadas += r.enviadas;
         total.pulados += r.pulados;
         total.concluidas += r.concluidas;
@@ -530,16 +535,17 @@ async function rodarCampanhaEmRajada(
   admin: SupabaseClient,
   campanha: CampanhaRow,
   numerosJaUsados: ReadonlySet<string>,
+  contexto: ContextoDaRodada,
 ): Promise<{ enviadas: number; pulados: number; concluidas: number; detalhe: string; numeros: string[] }> {
   return rodarEmRajada<DestinatarioRow>(
     {
       buscarLote: (quantos) => pendentesDaCampanha(admin, campanha.id, new Date(), quantos),
-      enviarUm: (alvo) => rodarUmaCampanha(admin, campanha, new Date(), numerosJaUsados, alvo),
+      enviarUm: (alvo) => rodarUmaCampanha(admin, campanha, new Date(), numerosJaUsados, contexto, alvo),
       aindaEmAndamento: async () => {
         const { data } = await admin.from("campaigns").select("status").eq("id", campanha.id).maybeSingle();
         return (data as { status?: string } | null)?.status === "running";
       },
-      concluirSeAcabou: () => rodarUmaCampanha(admin, campanha, new Date(), numerosJaUsados),
+      concluirSeAcabou: () => rodarUmaCampanha(admin, campanha, new Date(), numerosJaUsados, contexto),
       agora: () => Date.now(),
       esperar: (ms) => new Promise((ok) => setTimeout(ok, ms)),
     },
@@ -552,6 +558,7 @@ async function rodarUmaCampanha(
   campanha: CampanhaRow,
   agora: Date,
   numerosJaUsados: ReadonlySet<string>,
+  contexto: ContextoDaRodada,
   /** A rajada escolhe o destinatário do lote; sem ele, o primeiro da fila. */
   escolhido?: DestinatarioRow,
 ): Promise<{ enviadas: number; pulados: number; concluidas: number; detalhe: string; numero?: string }> {
@@ -702,6 +709,12 @@ async function rodarUmaCampanha(
 
   // ─── O RODÍZIO: qual número fala com esta pessoa ───
   const disponiveis: NumeroDisponivel[] = [];
+  // F3.2: número oficial VERMELHO na Meta sai do rodízio. Se TODOS os que estão
+  // da campanha são vermelhos, ela pausa com o motivo (mais abaixo): esperar não
+  // adianta, e cada envio pioraria a nota do número. Número fora do ar não conta
+  // como vermelho — ele pode voltar, e a campanha só espera.
+  let vermelhos = 0;
+  const oficiais = new Set<string>();
   const knobsPorNumero = new Map<string, Awaited<ReturnType<typeof loadChannelKnobs>>>();
   for (const sessionId of numeros) {
     const k =
@@ -720,6 +733,23 @@ async function rodarUmaCampanha(
     // Número fora do ar não entra no rodízio: mandar por ele seria fabricar uma
     // mensagem presa em `sending` que o recovery depois marca como falha.
     if (!linha || linha.status !== "WORKING") continue;
+    if (canalTemQualidadeDaMeta(linha.provider)) {
+      const q = await contexto.qualidade(campanha.organization_id, sessionId);
+      if (q.oficial && q.qualidade === "RED") {
+        vermelhos += 1;
+        continue;
+      }
+      // Só na leitura fresca: o cache de 1 h não repete o aviso a cada tique.
+      if (q.oficial && q.qualidade === "YELLOW" && q.fonte === "graph") {
+        void avisarQualidadeAmarela(admin, campanha.organization_id, sessionId).catch((err: unknown) =>
+          logger.warn("[campanha] aviso de qualidade amarela falhou", {
+            sessao: sessionId,
+            motivo: err instanceof Error ? err.message : String(err),
+          }),
+        );
+      }
+      oficiais.add(sessionId);
+    }
 
     const estadoDoNumero = await loadPacingState(pool, campanha.organization_id, sessionId, {
       now: agora,
@@ -765,6 +795,15 @@ async function rodarUmaCampanha(
   }
 
   const escolha = escolherNumero(disponiveis, await numeroDoHistorico(admin, campanha, alvo.contact_id));
+  if (!escolha && vermelhos > 0 && vermelhos === numeros.length) {
+    await pausarPorFalha(
+      admin,
+      campanha.id,
+      { codigo: CODIGO_QUALIDADE_BAIXA, detalhe: DETALHE_QUALIDADE_BAIXA },
+      agora,
+    );
+    return { enviadas: 0, pulados: 0, concluidas: 0, detalhe: `pausada:${CODIGO_QUALIDADE_BAIXA}` };
+  }
   if (!escolha) {
     // Nenhum número pode agora. Não é falha do destinatário: é o ritmo dos
     // números. Volta para a fila e tenta no próximo tique.
@@ -772,6 +811,14 @@ async function rodarUmaCampanha(
   }
   const sessionEscolhida = escolha.sessionId;
   const knobs = knobsPorNumero.get(sessionEscolhida)!.knobs;
+
+  // F3.2: o limite de 24 h da Meta conta CONTATOS abordados com modelo pela
+  // organização inteira. Bateu: espera (não pausa) — o limite anda sozinho.
+  if (comModelo && oficiais.has(sessionEscolhida)) {
+    if (!reservarNoFreio(await contexto.freio(campanha.organization_id))) {
+      return { enviadas: 0, pulados: 0, concluidas: 0, detalhe: "ritmo:limite_meta" };
+    }
+  }
 
   // ─── O envio ───
   // O id da mensagem nasce AQUI, e não do insert: com ele, o destinatário já
@@ -1182,6 +1229,10 @@ export async function falhaQueParaACampanha(
  * — a tela de detalhe mostra a frase, e retomar é decisão de quem opera, depois
  * de corrigir (o modelo, o pagamento, a qualidade do número).
  */
+export const CODIGO_QUALIDADE_BAIXA = "qualidade_do_numero_baixa";
+export const DETALHE_QUALIDADE_BAIXA =
+  "Todos os números desta campanha estão com qualidade vermelha na Meta. Ela fica parada até a qualidade de um deles se recuperar.";
+
 async function pausarPorFalha(
   admin: SupabaseClient,
   campanhaId: string,

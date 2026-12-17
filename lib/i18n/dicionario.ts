@@ -36,6 +36,7 @@ import { TEXTOS_CADENCIAS_ORIGINAIS } from "./cadencias-originais";
 import { TEXTOS_HOTELARIA } from "./hotelaria";
 import { TEXTOS_MODELOS_OFICIAIS } from "./modelos-oficiais";
 import { TEXTOS_CUSTO_DA_META } from "./custo-da-meta";
+import { TEXTOS_QUALIDADE_DO_NUMERO } from "./qualidade-do-numero";
 import { TEXTOS_VENDAS_DA_CAMPANHA } from "./vendas-da-campanha";
 import { entradaDoCatalogo } from "./catalogos";
 import type { Idioma } from "./idiomas";
@@ -245,6 +246,7 @@ export const DICIONARIO: Traducoes = {
   ...TEXTOS_MODELOS_OFICIAIS,
   ...TEXTOS_VENDAS_DA_CAMPANHA,
   ...TEXTOS_CUSTO_DA_META,
+  ...TEXTOS_QUALIDADE_DO_NUMERO,
   // Operação do dia e relatório diário (lib/operacao, app/app/operacao).
   "não registrado": { es: "no registrado" },
   "outros": { es: "otros" },
