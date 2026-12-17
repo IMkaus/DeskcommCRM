@@ -23,15 +23,17 @@ import { executarGestao, usosDoModelo } from "@/lib/channels/gestao-de-modelos";
 import { lerConteudo, montarComponents, paraFormulario } from "@/lib/channels/template-conteudo";
 
 // ── Banco de mentira: responde por tabela, registra deletes ────────────────────
-function bancoFalso(tabelas: Record<string, unknown[]>) {
+function bancoFalso(tabelas: Record<string, unknown[]>, falhar?: string) {
   const deletes: string[] = [];
+  const filtros: Record<string, unknown[][]> = {};
   const cliente = {
     from(tabela: string) {
       let apagando = false;
       const q: Record<string, unknown> = {
         select: () => q,
-        eq: () => q,
-        in: () => q,
+        eq: (c: string, v: unknown) => ((filtros[tabela] ??= []).push(["eq", c, v]), q),
+        in: (c: string, v: unknown) => ((filtros[tabela] ??= []).push(["in", c, v]), q),
+        is: () => q,
         not: () => q,
         neq: () => q,
         order: () => q,
@@ -42,12 +44,13 @@ function bancoFalso(tabelas: Record<string, unknown[]>) {
         },
         upsert: async () => ({ error: null }),
         maybeSingle: async () => ({ data: (tabelas[tabela] ?? [])[0] ?? null, error: null }),
-        then: (ok: (r: unknown) => unknown) => ok({ data: apagando ? null : (tabelas[tabela] ?? []), error: null }),
+        then: (ok: (r: unknown) => unknown) =>
+          falhar === tabela ? ok({ data: null, error: { message: "banco fora" } }) : ok({ data: apagando ? null : (tabelas[tabela] ?? []), error: null }),
       };
       return q;
     },
   };
-  return { cliente: cliente as never, deletes };
+  return { cliente: cliente as never, deletes, filtros };
 }
 
 describe("ida e volta do conteúdo", () => {
@@ -121,6 +124,57 @@ describe("executarGestao", () => {
     expect(r).toEqual({ ok: true, acao: "apagar" });
     expect(o.remove).toHaveBeenCalledWith({ organizationId: "org", sessionRef: "ACC", name: "x", language: "es" });
     expect(deletes).toEqual(["meta_templates"]);
+  });
+
+  describe("⭐ campanha ativa trava editar E apagar, sem confirmação que fure", () => {
+    const campanha = (extra: Record<string, unknown> = {}) => ({ name: "Black Friday", channel_session_id: "sess", ...extra });
+    const editar = { acao: "editar" as const, name: "x", language: "es", components: [{ type: "BODY", text: "a" }] };
+    const apagar = { acao: "apagar" as const, name: "x", language: "es", confirmado: true };
+
+    it("devolve o nome da campanha e não toca a plataforma", async () => {
+      for (const corpo of [editar, apagar]) {
+        const { cliente, deletes } = bancoFalso({ campaigns: [campanha()], meta_templates: [{ id: "tpl-1" }] });
+        const o = ops();
+        const r = await executarGestao(o as never, cliente, escopo, corpo);
+        expect(r).toEqual({ ok: false, codigo: "em_campanha", campanhas: ["Black Friday"] });
+        expect(o.update).not.toHaveBeenCalled();
+        expect(o.remove).not.toHaveBeenCalled();
+        expect(deletes).toEqual([]);
+      }
+    });
+
+    it("pergunta só pelas campanhas que ainda vão enviar, e por este nome e idioma", async () => {
+      const { cliente, filtros } = bancoFalso({});
+      await executarGestao(ops() as never, cliente, escopo, editar);
+      expect(filtros.campaigns).toEqual([
+        ["eq", "organization_id", "org"],
+        ["eq", "provider_template_name", "x"],
+        ["eq", "provider_template_language", "es"],
+        ["in", "status", ["preparing", "ready", "scheduled", "running", "paused"]],
+      ]);
+    });
+
+    it("homônimo na campanha de OUTRA conexão não trava", async () => {
+      const { cliente } = bancoFalso({ campaigns: [campanha({ channel_session_id: "outra" })] });
+      const r = await executarGestao(ops() as never, cliente, escopo, editar);
+      expect(r).toEqual({ ok: true, acao: "editar" });
+    });
+
+    it("no canal oficial, vale a campanha de qualquer número da MESMA conta", async () => {
+      const oficial = { ...escopo, wabaOficial: "WABA" };
+      const tabelas = { campaigns: [campanha({ channel_session_id: "irmao" })], meta_templates: [{ id: "t" }] };
+      const irmao = bancoFalso({ ...tabelas, channel_sessions: [{ id: "irmao" }] });
+      expect(await executarGestao(ops() as never, irmao.cliente, oficial, editar)).toMatchObject({ codigo: "em_campanha" });
+      const outraConta = bancoFalso({ ...tabelas, channel_sessions: [{ id: "sess" }] });
+      expect(await executarGestao(ops() as never, outraConta.cliente, oficial, editar)).toMatchObject({ ok: true });
+    });
+
+    it("erro ao ler as campanhas recusa a operação", async () => {
+      const { cliente } = bancoFalso({}, "campaigns");
+      const o = ops();
+      await expect(executarGestao(o as never, cliente, escopo, editar)).rejects.toThrow(/usos_campanhas/);
+      expect(o.update).not.toHaveBeenCalled();
+    });
   });
 
   it("editar manda só os componentes, com nome e idioma do modelo", async () => {
@@ -202,6 +256,18 @@ describe("rota de modelos — editar e apagar", () => {
     expect(j.error.code).toBe("template_in_use");
     expect(j.error.details.usos).toEqual(["Follow-up «Remarketing»"]);
     expect(h.remove).not.toHaveBeenCalled();
+  });
+
+  it("⭐ modelo em campanha ativa responde 409 com código próprio e o nome da campanha", async () => {
+    h.tabelas.campaigns = [{ name: "Black Friday", channel_session_id: "sess-1" }];
+    const r = await post({ acao: "apagar", name: "x", language: "es", confirmado: true });
+    expect(r.status).toBe(409);
+    const j = (await r.json()) as { error: { code: string; message: string; details: { campanhas: string[] } } };
+    expect(j.error.code).toBe("template_in_use_by_campaign");
+    expect(j.error.details.campanhas).toEqual(["Black Friday"]);
+    expect(j.error.message).toContain("«Black Friday»");
+    expect(h.remove).not.toHaveBeenCalled();
+    expect(h.audit).not.toHaveBeenCalled();
   });
 
   it("apagar confirmado chama a plataforma e audita template.deleted", async () => {

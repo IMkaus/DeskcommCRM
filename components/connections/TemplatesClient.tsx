@@ -218,6 +218,8 @@ export function TemplatesClient() {
         setApagando({ ...v.alvo, usos });
         return;
       }
+      // Campanha ativa não se confirma: a caixa fecha, e o aviso diz qual campanha.
+      if (e instanceof ApiError && e.code === "template_in_use_by_campaign") setApagando(null);
       toast.error(e instanceof Error ? t(e.message) : t("Não consegui falar com a plataforma."));
     },
   });

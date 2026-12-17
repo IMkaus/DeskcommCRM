@@ -55,7 +55,7 @@ import {
 } from "@/lib/channels";
 import { canalGraphParceiroLigado } from "@/lib/channels/graph-parceiro/credentials";
 import { findGraphPartnerSession } from "@/lib/channels/graph-parceiro/session";
-import { acaoApagarSchema, acaoEditarSchema, executarGestao } from "@/lib/channels/gestao-de-modelos";
+import { acaoApagarSchema, acaoEditarSchema, executarGestao, recusaDaGestao } from "@/lib/channels/gestao-de-modelos";
 import { slotKey } from "@/lib/channels/meta/build-components";
 import { hashContract } from "@/lib/channels/meta/contract-hash";
 import { deriveTemplateContract, describeAddress } from "@/lib/channels/meta/template-contract";
@@ -230,14 +230,8 @@ export async function POST(req: NextRequest): Promise<Response> {
         corpo,
       );
       if (!gestao.ok) {
-        // Apagar um modelo em uso faria o passo do follow-up pular e o agente
-        // errar o envio, em silêncio. A tela mostra ONDE e pede a confirmação.
-        return fail("template_in_use", t("Este modelo está em uso. Confirme para apagar assim mesmo."), 409, {
-          requestId,
-          details: {
-            usos: gestao.usos.map((u) => `${u.tipo === "fluxo" ? t("Follow-up") : t("Agente")} «${u.nome}»`),
-          },
-        });
+        const recusa = recusaDaGestao(gestao, t);
+        return fail(recusa.code, recusa.message, 409, { requestId, details: recusa.details });
       }
       await audit({
         action: gestao.acao === "editar" ? "template.updated" : "template.deleted",

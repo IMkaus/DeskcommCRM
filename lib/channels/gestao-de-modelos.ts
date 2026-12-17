@@ -132,9 +132,70 @@ export async function usosDoModelo(
   return usos;
 }
 
+/** Campanha que ainda vai enviar. Rascunho escolhe outro modelo; a concluída já enviou. */
+const CAMPANHA_QUE_AINDA_ENVIA = ["preparing", "ready", "scheduled", "running", "paused"];
+
+/**
+ * Campanhas que ainda vão enviar com este modelo, nesta conexão (no oficial, em
+ * qualquer número da MESMA conta: o modelo é da conta). Editar devolve o modelo
+ * para análise e apagar o tira do ar; nos dois casos a campanha falharia inteira,
+ * então isto não é confirmável, ao contrário de `usosDoModelo`.
+ */
+async function campanhasQueUsamOModelo(
+  admin: SupabaseClient,
+  escopo: EscopoDaGestao,
+  alvo: { name: string; language: string },
+): Promise<string[]> {
+  const { data, error } = await admin
+    .from("campaigns")
+    .select("name, channel_session_id")
+    .eq("organization_id", escopo.orgId)
+    .eq("provider_template_name", alvo.name)
+    .eq("provider_template_language", alvo.language)
+    .in("status", CAMPANHA_QUE_AINDA_ENVIA);
+  if (error) throw new Error(`usos_campanhas: ${error.message}`);
+  const campanhas = (data ?? []) as { name: string; channel_session_id: string | null }[];
+  if (campanhas.length === 0) return [];
+
+  const conexoes = new Set([escopo.sessionId]);
+  if (escopo.wabaOficial) {
+    const { data: irmas, error: ei } = await admin
+      .from("channel_sessions")
+      .select("id")
+      .eq("organization_id", escopo.orgId)
+      .eq("meta_waba_id", escopo.wabaOficial);
+    if (ei) throw new Error(`usos_campanhas_conexoes: ${ei.message}`);
+    for (const s of (irmas ?? []) as { id: string }[]) conexoes.add(s.id);
+  }
+  return campanhas.filter((c) => conexoes.has(c.channel_session_id ?? "")).map((c) => c.name);
+}
+
 export type ResultadoDaGestao =
   | { ok: true; acao: "editar" | "apagar" }
-  | { ok: false; codigo: "em_uso"; usos: { tipo: "fluxo" | "agente"; nome: string }[] };
+  | { ok: false; codigo: "em_uso"; usos: { tipo: "fluxo" | "agente"; nome: string }[] }
+  | { ok: false; codigo: "em_campanha"; campanhas: string[] };
+
+/** A recusa pronta para o `fail()` das três rotas de modelos. `t` traduz para quem chamou. */
+export function recusaDaGestao(
+  r: Extract<ResultadoDaGestao, { ok: false }>,
+  t: (texto: string) => string,
+): { code: string; message: string; details: Record<string, unknown> } {
+  if (r.codigo === "em_campanha") {
+    const nomes = r.campanhas.map((n) => `«${n}»`).join(", ");
+    return {
+      code: "template_in_use_by_campaign",
+      message: `${t("Este modelo está em uma campanha que ainda vai enviar:")} ${nomes}. ${t("Cancele ou conclua a campanha antes.")}`,
+      details: { campanhas: r.campanhas },
+    };
+  }
+  // Apagar um modelo em uso faria o passo do follow-up pular e o agente errar o
+  // envio, em silêncio. A tela mostra ONDE e pede a confirmação.
+  return {
+    code: "template_in_use",
+    message: t("Este modelo está em uso. Confirme para apagar assim mesmo."),
+    details: { usos: r.usos.map((u) => `${u.tipo === "fluxo" ? t("Follow-up") : t("Agente")} «${u.nome}»`) },
+  };
+}
 
 /**
  * Executa a edição ou o apagamento. Erro da plataforma SOBE com o texto dela —
@@ -147,6 +208,9 @@ export async function executarGestao(
   escopo: EscopoDaGestao,
   corpo: AcaoDeGestao,
 ): Promise<ResultadoDaGestao> {
+  const campanhas = await campanhasQueUsamOModelo(admin, escopo, corpo);
+  if (campanhas.length > 0) return { ok: false, codigo: "em_campanha", campanhas };
+
   if (corpo.acao === "editar") {
     await ops.update({
       organizationId: escopo.orgId,

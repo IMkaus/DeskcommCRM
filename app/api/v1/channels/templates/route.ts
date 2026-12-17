@@ -36,6 +36,7 @@ import {
   acaoApagarSchema,
   acaoEditarSchema,
   executarGestao,
+  recusaDaGestao,
   linhasDoModeloNaConexao,
   type EscopoDaGestao,
 } from "@/lib/channels/gestao-de-modelos";
@@ -356,14 +357,8 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
       }
       const gestao = await executarGestao(metaCloudTemplateOps, createAdminClient(), escopo, corpo);
       if (!gestao.ok) {
-        // Apagar um modelo em uso faria o passo do follow-up pular e o agente
-        // errar o envio, em silêncio. A tela mostra ONDE e pede a confirmação.
-        return fail("template_in_use", t("Este modelo está em uso. Confirme para apagar assim mesmo."), 409, {
-          requestId,
-          details: {
-            usos: gestao.usos.map((u) => `${u.tipo === "fluxo" ? t("Follow-up") : t("Agente")} «${u.nome}»`),
-          },
-        });
+        const recusa = recusaDaGestao(gestao, t);
+        return fail(recusa.code, recusa.message, 409, { requestId, details: recusa.details });
       }
       await audit({
         action: gestao.acao === "editar" ? "template.updated" : "template.deleted",
