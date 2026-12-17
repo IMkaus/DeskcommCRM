@@ -172,6 +172,23 @@ describe("SeletorDeModelo — campos e prévia", () => {
     expect(screen.getByText("NATAL10", { exact: false })).toBeInTheDocument();
   });
 
+  it("'Salvar este link no modelo' só para quem administra — gravar o link exige admin", async () => {
+    const semArquivo = { ...PROMO, midia: undefined, savedValues: {} };
+    lista([semArquivo]);
+    seletor();
+    await userEvent.setup().click(screen.getByRole("button", { name: /Promo natal/ }));
+    expect(screen.getByLabelText(/Link da imagem/)).toBeInTheDocument();
+    expect(screen.queryByLabelText("Salvar este link no modelo")).toBeNull();
+  });
+
+  it("quem administra vê 'Salvar este link no modelo'", async () => {
+    estado.admin = true;
+    lista([{ ...PROMO, midia: undefined, savedValues: {} }]);
+    seletor();
+    await userEvent.setup().click(screen.getByRole("button", { name: /Promo natal/ }));
+    expect(screen.getByLabelText("Salvar este link no modelo")).toBeInTheDocument();
+  });
+
   it("'Trocar modelo' volta à lista e zera a escolha", async () => {
     const aoMudar = seletor();
     const user = userEvent.setup();

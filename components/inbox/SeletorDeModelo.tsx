@@ -277,7 +277,8 @@ export function SeletorDeModelo({
                     {t("Exemplo:")} {campo.dica}
                   </span>
                 )}
-                {campo.podeSalvar && (
+                {/* Gravar o link no modelo é escrita do catálogo: só admin (PATCH da rota). */}
+                {campo.podeSalvar && podeCriar && (
                   <label className="flex items-center gap-1.5 text-xs text-muted-foreground">
                     <input
                       type="checkbox"
