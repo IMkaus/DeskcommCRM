@@ -161,7 +161,9 @@ Rascunho não bloqueia. Erro na leitura recusa a operação. `usosDoModelo` (con
   ela termina com motivo legível). A regra de automação e o envio institucional seguem como estão.
 - **F2.4 Modelo fora do espelho.** Só para `user` e `api_token`, e só no canal oficial direto: uma
   sincronização e, se continuar ausente, 422 `modelo_nao_encontrado` antes do insert. Erro de rede na
-  sincronização não barra (segue como hoje). Nome que continuou ausente fica 60 s sem nova sincronização.
+  sincronização não barra (segue como hoje). Depois de uma sincronização, a CONEXÃO fica 60 s sem outra
+  (não o nome: o espelho daquela conta está fresco para todos, e um token com nomes inventados não faz uma
+  chamada à Meta por nome); sincronização ou releitura que falhou também espera, e nunca vira recusa.
   Campanha, IA e follow-up seguem como hoje; na campanha, `template_missing` entra em `CODIGO_DO_PRE_VOO`
   e `DO_ENVIO_INTEIRO`, para pausar o envio em vez de falhar destinatário por destinatário.
 - **F2.5 Nova conversa no número oficial.** Um painel só, nesta ordem: para quem → por qual número (só

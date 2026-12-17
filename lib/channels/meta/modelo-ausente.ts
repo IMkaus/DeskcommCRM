@@ -54,10 +54,14 @@ export async function buscarModeloAusente(
     ultimas.set(conexao, { em: agora, falhou: true });
     return { tipo: "sem_conferir", erro: err instanceof Error ? err.message : String(err) };
   }
-  ultimas.set(conexao, { em: agora, falhou: false });
   try {
-    return (await passos.reler()) ? { tipo: "presente" } : { tipo: "ausente" };
+    const presente = await passos.reler();
+    ultimas.set(conexao, { em: agora, falhou: false });
+    return presente ? { tipo: "presente" } : { tipo: "ausente" };
   } catch (err) {
+    // Releitura que falhou não conferiu nada: lembrar "fresco" faria o próximo
+    // envio da espera virar 422 para um modelo que talvez exista.
+    ultimas.set(conexao, { em: agora, falhou: true });
     return { tipo: "sem_conferir", erro: err instanceof Error ? err.message : String(err) };
   }
 }

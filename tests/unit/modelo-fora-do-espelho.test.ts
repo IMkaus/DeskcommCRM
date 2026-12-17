@@ -15,7 +15,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { sendMessageHandler } from "@/app/api/v1/messages/_handler";
 import type { HandlerCtx } from "@/lib/api/handlers/types";
 import { ApiError } from "@/lib/api/types";
-import { esquecerSincronizacoesDeModelo } from "@/lib/channels/meta/modelo-ausente";
+import { buscarModeloAusente, esquecerSincronizacoesDeModelo } from "@/lib/channels/meta/modelo-ausente";
 import type * as ModeloAusente from "@/lib/channels/meta/modelo-ausente";
 import { criarDubleDoHandler, type OpcoesDoDubleDoHandler } from "@/tests/helpers/duble-do-handler";
 import type { SendMessageInput } from "@/lib/schemas";
@@ -173,6 +173,19 @@ describe("F2.4 — modelo que o espelho não tem", () => {
 
     expect(erro?.code).not.toBe("modelo_nao_encontrado");
     expect(capturas.inserts.messages).toHaveLength(1);
+  });
+
+  it("a releitura falhou: sem conferir agora E na próxima vez — nunca vira 'ausente'", async () => {
+    const passos = {
+      sincronizar: vi.fn(async () => {}),
+      reler: vi.fn(async (): Promise<boolean> => {
+        throw new Error("banco fora");
+      }),
+    };
+    expect(await buscarModeloAusente("conexao-x", passos)).toEqual({ tipo: "sem_conferir", erro: "banco fora" });
+    // Dentro da espera, a lembrança tem de ser "não deu para conferir", e não
+    // "o espelho está fresco e o modelo não estava lá" — isso viraria 422.
+    expect(await buscarModeloAusente("conexao-x", passos)).toEqual({ tipo: "sem_conferir", erro: null });
   });
 
   it("campanha (webhook_source) segue como hoje: nenhuma sincronização no caminho", async () => {
