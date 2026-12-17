@@ -33,6 +33,7 @@ import { cabecalhoDeDownload, urlAssinadaParaDownload } from "@/lib/messaging/me
 import { VALIDADE_DO_LINK_DE_MIDIA_S } from "@/lib/messaging/media/link-temporario";
 import { nomeOriginalDaMensagem } from "@/lib/messaging/media/nome-de-arquivo";
 import { isMediaPathInOrganization } from "@/lib/messaging/media/upload-validation";
+import { arquivoDoModeloNaMensagem } from "@/lib/channels/arquivo-do-modelo";
 import { ConversorOcupado, TETO_REPRODUCAO_BYTES, paraReproducaoAac } from "@/lib/messaging/media/voice-transcode";
 import {
   CHANNEL_SESSION_REF_COLUMNS,
@@ -180,6 +181,16 @@ async function responder(
   }
   if (!msg) {
     return fail("not_found", t("Mensagem sem mídia."), 404, { requestId });
+  }
+  // A mensagem de modelo com mídia no cabeçalho (F2.2) não tem anexo próprio:
+  // ela aponta o arquivo do MODELO em `metadata.template_media`, que só vale
+  // com a régua de caminho de modelo desta organização.
+  if (!msg.media_storage_path) {
+    const doModelo = arquivoDoModeloNaMensagem(msg.metadata, organizationId);
+    if (doModelo) {
+      msg.media_storage_path = doModelo.path;
+      msg.media_mime = msg.media_mime ?? doModelo.mime;
+    }
   }
 
   // O nome do arquivo SÓ no pedido de download — o preview abre como sempre.

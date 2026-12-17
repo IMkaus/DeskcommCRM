@@ -103,6 +103,19 @@ describe("1. resolução das variáveis", () => {
     });
   });
 
+  it("F2.2 — com arquivo guardado no modelo, a mídia do cabeçalho não é pedida ao fluxo", () => {
+    const r = resolverVariaveisDoModelo(
+      contrato([
+        { address: { kind: "header" }, key: "1", expects: "image", contextBefore: "", contextAfter: "" },
+        corpo("1"),
+      ]),
+      { "1": { kind: "contact_first_name" } },
+      DADOS,
+      { midiaGuardada: true },
+    );
+    expect(r).toEqual({ ok: true, values: { "1": "Maria" } });
+  });
+
   it("nome que é só telefone não vira saudação", () => {
     const r = resolverVariaveisDoModelo(
       contrato([corpo("1")]),

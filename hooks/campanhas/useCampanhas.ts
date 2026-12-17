@@ -259,6 +259,8 @@ export interface VariavelDoModelo {
   rotulo: string;
   tipo: "texto" | "midia" | "sufixo_de_link" | "cupom" | "nao_suportada";
   origens: FonteDaCampanha["kind"][];
+  /** O cabeçalho de mídia que o arquivo guardado no modelo já preenche (F2.2). */
+  arquivo_guardado?: boolean;
   contexto_antes: string;
   contexto_depois: string;
 }

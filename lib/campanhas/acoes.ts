@@ -659,10 +659,15 @@ export async function testarAcao(
   let conteudo: ConteudoDoEnvio;
   if (modelo) {
     // O MESMO resolvedor da preparação: o teste manda o que o despacho mandaria.
-    const r = resolverValoresDaCampanha(modelo.contrato, modelo.variaveis, {
-      nomeDoContato: nomeDoContato(linha),
-      camposDoNegocio: (campos.lead ?? {}) as Record<string, unknown>,
-    });
+    const r = resolverValoresDaCampanha(
+      modelo.contrato,
+      modelo.variaveis,
+      {
+        nomeDoContato: nomeDoContato(linha),
+        camposDoNegocio: (campos.lead ?? {}) as Record<string, unknown>,
+      },
+      { midiaGuardada: modelo.definicao.midiaGuardada !== null },
+    );
     if (!r.ok) {
       return {
         ok: false,

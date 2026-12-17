@@ -85,3 +85,36 @@ describe("o que a conversa guarda", () => {
     expect(camposDoNegocioUsados({ "1": { kind: "contact_name" } })).toEqual([]);
   });
 });
+
+describe("F2.2 — cabeçalho com arquivo guardado no modelo", () => {
+  const { "header:1": _link, ...semCabecalho } = MAPA;
+  void _link;
+
+  it("sem origem no cabeçalho e com arquivo guardado: o mapa serve", () => {
+    expect(problemasDoMapa(CONTRATO, semCabecalho, { midiaGuardada: true })).toEqual([]);
+  });
+
+  it("sem arquivo guardado, o cabeçalho continua exigindo origem", () => {
+    expect(problemasDoMapa(CONTRATO, semCabecalho)).toHaveLength(1);
+  });
+
+  it("o contato resolve sem valor no cabeçalho: o envio põe o arquivo", () => {
+    const r = resolverValoresDaCampanha(
+      CONTRATO,
+      semCabecalho,
+      { nomeDoContato: "Maria", camposDoNegocio: { produto: "Cafeteira" } },
+      { midiaGuardada: true },
+    );
+    expect(r).toEqual({ ok: true, values: { "1": "Maria", "2": "Cafeteira", "3": "R$ 189,90" } });
+  });
+
+  it("quem escolheu um link continua mandando o link", () => {
+    const r = resolverValoresDaCampanha(
+      CONTRATO,
+      MAPA,
+      { nomeDoContato: "Maria", camposDoNegocio: { produto: "Cafeteira" } },
+      { midiaGuardada: true },
+    );
+    expect(r.ok && r.values["header:1"]).toBe("https://cdn.x/cafeteira.jpg");
+  });
+});

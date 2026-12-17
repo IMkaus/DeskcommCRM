@@ -115,3 +115,26 @@ describe("o modelo que o lembrete não tem como preencher", () => {
     expect(modeloServeAoLembrete(modelo("Oi {{1}}", { status: "PAUSED" }))).toBe(false);
   });
 });
+
+describe("F2.2 — cabeçalho de mídia com arquivo guardado no modelo", () => {
+  const ORG = "11111111-1111-4111-8111-111111111111";
+  const comImagem = (extra: Partial<ModeloDoLembrete> = {}) =>
+    modelo("Oi {{1}}, sua consulta: {{2}}.", {
+      components: [{ type: "HEADER", format: "IMAGE" }, { type: "BODY", text: "Oi {{1}}, sua consulta: {{2}}." }],
+      header_media_path: `${ORG}/templates/3f2b8c1e-0d4a-4c6b-9e1f-7a8b9c0d1e2f.jpg`,
+      header_media_mime: "image/jpeg",
+      ...extra,
+    });
+
+  it("serve ao lembrete: o envio põe o arquivo no cabeçalho", () => {
+    expect(modeloServeAoLembrete(comImagem())).toBe(true);
+    expect(valoresDoModeloDoLembrete(comImagem(), pecas)?.valores).toEqual({
+      "1": "Ana",
+      "2": "quinta-feira, 30/10 às 15:00",
+    });
+  });
+
+  it("sem arquivo guardado, continua de fora (não há de onde tirar a imagem)", () => {
+    expect(modeloServeAoLembrete(comImagem({ header_media_path: null, header_media_mime: null }))).toBe(false);
+  });
+});

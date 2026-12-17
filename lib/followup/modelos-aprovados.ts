@@ -11,7 +11,9 @@
  * tela não oferece o que o motor depois pula:
  *   - status que não dispara (pendente, rejeitado, pausado);
  *   - variável que não é texto (imagem do cabeçalho, sufixo de link de botão):
- *     contato e negócio não têm de onde tirar.
+ *     contato e negócio não têm de onde tirar. A exceção é a mídia do cabeçalho
+ *     com o arquivo GUARDADO no modelo (F2.2): o handler de mensagens a completa
+ *     no envio, e ela não vira variável do passo.
  *
  * Variável de TEXTO entra, com a lista das variáveis: o passo escolhe de onde
  * sai cada uma (`lib/channels/meta/variaveis-do-fluxo.ts`). O plano B da
@@ -23,6 +25,7 @@ import { renderTemplateBody } from "@/lib/channels/meta/render-template";
 import { isStatusSendable } from "@/lib/channels/meta/template-binding";
 import { deriveTemplateContract } from "@/lib/channels/meta/template-contract";
 import { variavelPreenchivelPeloFluxo } from "@/lib/channels/meta/variaveis-do-fluxo";
+import { midiaGuardada, slotDoArquivoGuardado } from "@/lib/channels/arquivo-do-modelo";
 
 export interface LinhaDeModeloDoCanal {
   id: string;
@@ -31,6 +34,9 @@ export interface LinhaDeModeloDoCanal {
   status: string;
   parameter_format: string | null;
   components: unknown;
+  /** F2.2 — o arquivo do cabeçalho guardado no modelo; ausente = sem arquivo. */
+  header_media_path?: string | null;
+  header_media_mime?: string | null;
 }
 
 export interface ModeloAprovadoDoFluxo {
@@ -65,7 +71,14 @@ export function modelosQueOFluxoEnvia(linhas: LinhaDeModeloDoCanal[]): ModeloApr
       ...(l.parameter_format ? { parameter_format: l.parameter_format } : {}),
       components: l.components as never,
     });
-    if (contrato.slots.some((slot) => !variavelPreenchivelPeloFluxo(slot))) continue;
+    const guardada =
+      midiaGuardada({
+        components: l.components,
+        header_media_path: l.header_media_path ?? null,
+        header_media_mime: l.header_media_mime ?? null,
+      }) !== null;
+    const slots = contrato.slots.filter((slot) => !(guardada && slotDoArquivoGuardado(slot)));
+    if (slots.some((slot) => !variavelPreenchivelPeloFluxo(slot))) continue;
     saida.push({
       id: l.id,
       name: l.name,
@@ -75,7 +88,7 @@ export function modelosQueOFluxoEnvia(linhas: LinhaDeModeloDoCanal[]): ModeloApr
         language: l.language,
         ...(l.parameter_format ? { parameterFormat: l.parameter_format } : {}),
       }),
-      variaveis: contrato.slots.map((slot) => ({
+      variaveis: slots.map((slot) => ({
         chave: slotKey(slot.address, slot.key),
         marcador: `{{${slot.key}}}`,
         antes: slot.contextBefore,

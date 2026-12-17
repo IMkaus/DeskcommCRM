@@ -34,6 +34,11 @@ export interface OpcoesDoDubleDoHandler {
    * canal intermediado); nos demais casos a linha volta inteira, como antes.
    */
   projetarConversa?: boolean;
+  /**
+   * O mesmo para a linha do espelho (`meta_templates`): só volta o que o
+   * `select` pediu. Liga quem prova que uma coluna nova chega a quem a usa.
+   */
+  projetarModelo?: boolean;
   /** Linhas que já estavam em `messages` antes deste envio (eco do webhook). */
   mensagensIniciais?: LinhaDoDuble[];
   /**
@@ -293,6 +298,7 @@ export function criarDubleDoHandler(
         // quantidade de filtros faz o teste quebrar quando a consulta ganha um
         // `eq` (ou um `is`) novo — com um erro que não fala do comportamento
         // sob teste e manda quem lê procurar defeito onde não há.
+        let pedidas = "";
         const cadeia = {
           eq: (coluna: string, valor: unknown) => {
             capturas.filtros.meta_templates!.push({ coluna, valor });
@@ -302,11 +308,18 @@ export function criarDubleDoHandler(
             capturas.filtros.meta_templates!.push({ coluna, valor });
             return cadeia;
           },
-          maybeSingle: async () => ({ data: opcoes.templateRow ?? null, error: null }),
+          maybeSingle: async () => ({
+            data:
+              opcoes.templateRow && opcoes.projetarModelo === true
+                ? projetar(opcoes.templateRow, pedidas)
+                : (opcoes.templateRow ?? null),
+            error: null,
+          }),
         };
         return {
           select: (colunas = "") => {
             capturas.selects.meta_templates!.push(colunas);
+            pedidas = colunas;
             return cadeia;
           },
         };

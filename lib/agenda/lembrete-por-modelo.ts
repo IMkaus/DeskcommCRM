@@ -1,5 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
+import { midiaGuardada } from "@/lib/channels/arquivo-do-modelo";
 import { slotKey } from "@/lib/channels/meta/build-components";
 import { renderTemplateBody } from "@/lib/channels/meta/render-template";
 import { isStatusSendable } from "@/lib/channels/meta/template-binding";
@@ -19,8 +20,8 @@ import { valorParaParametro } from "@/lib/channels/meta/variaveis-do-fluxo";
  * O que o lembrete sabe preencher é o que ele tem: as variáveis do CORPO,
  * posicionais e de texto, recebem nesta ordem o primeiro nome do contato, o dia
  * e a hora, o título do compromisso e o endereço. Qualquer outra coisa (mais de
- * quatro variáveis, buraco na numeração, variável nomeada, mídia no cabeçalho,
- * sufixo de link no botão) não tem de onde sair — e o modelo não é usado, nem
+ * quatro variáveis, buraco na numeração, variável nomeada, mídia no cabeçalho
+ * sem arquivo guardado no modelo, sufixo de link no botão) não tem de onde sair — e o modelo não é usado, nem
  * oferecido na tela: a plataforma recusaria o envio de qualquer jeito.
  *
  * A leitura do contrato é a MESMA do envio (`deriveTemplateContract`): a regra de
@@ -38,6 +39,9 @@ export interface ModeloDoLembrete {
   channel_session_id: string | null;
   parameter_format: string | null;
   components: unknown;
+  /** O arquivo do cabeçalho guardado no modelo (F2.2): com ele, o cabeçalho de mídia serve. */
+  header_media_path?: string | null;
+  header_media_mime?: string | null;
 }
 
 function temCorpo(components: unknown): boolean {
@@ -59,7 +63,10 @@ function temCorpo(components: unknown): boolean {
  * consegue preencher alguma (ou quando não há corpo de texto).
  */
 export function variaveisQueOLembretePreenche(
-  modelo: Pick<ModeloDoLembrete, "name" | "language" | "parameter_format" | "components">,
+  modelo: Pick<
+    ModeloDoLembrete,
+    "name" | "language" | "parameter_format" | "components" | "header_media_path" | "header_media_mime"
+  >,
 ): number | null {
   // Sem corpo de texto não há lembrete a mandar — e o texto que fica na conversa
   // sairia vazio.
@@ -74,8 +81,16 @@ export function variaveisQueOLembretePreenche(
   // Nomeada (`{{nome_do_cliente}}`) exige o nome do parâmetro no envio, e o
   // lembrete só sabe a ORDEM das peças.
   if (contrato.parameterFormat !== "POSITIONAL") return null;
+  // O cabeçalho de mídia sai do arquivo guardado no modelo, pelo envio (F2.2).
+  const cabecalhoGuardado =
+    midiaGuardada({
+      components: modelo.components,
+      header_media_path: modelo.header_media_path ?? null,
+      header_media_mime: modelo.header_media_mime ?? null,
+    }) !== null;
   const numeros = new Set<number>();
   for (const slot of contrato.slots) {
+    if (cabecalhoGuardado && slot.address.kind === "header" && slot.expects !== "text") continue;
     if (slot.address.kind !== "body" || slot.expects !== "text") return null;
     const n = Number(slot.key);
     if (!Number.isInteger(n) || n < 1) return null;
@@ -99,7 +114,10 @@ export function modeloServeAoLembrete(modelo: ModeloDoLembrete): boolean {
  * vazio já chega aqui com o substituto.
  */
 export function valoresDoModeloDoLembrete(
-  modelo: Pick<ModeloDoLembrete, "name" | "language" | "parameter_format" | "components">,
+  modelo: Pick<
+    ModeloDoLembrete,
+    "name" | "language" | "parameter_format" | "components" | "header_media_path" | "header_media_mime"
+  >,
   pecas: Record<string, string>,
 ): { valores: Record<string, string>; texto: string } | null {
   const quantas = variaveisQueOLembretePreenche(modelo);
@@ -120,7 +138,8 @@ export function valoresDoModeloDoLembrete(
   return { valores, texto };
 }
 
-const COLUNAS = "id, name, language, status, channel_session_id, parameter_format, components";
+const COLUNAS =
+  "id, name, language, status, channel_session_id, parameter_format, components, header_media_path, header_media_mime";
 
 /**
  * O modelo configurado no tipo, só se for DESTA organização, DESTE número,

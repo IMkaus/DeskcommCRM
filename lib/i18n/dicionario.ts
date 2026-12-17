@@ -4628,6 +4628,7 @@ export const DICIONARIO: Traducoes = {
   "De onde sai cada variável": { es: "De dónde sale cada variable" },
   "no cabeçalho": { es: "en el encabezado" },
   "Escolha a origem": { es: "Elegí el origen" },
+  "Usar o arquivo guardado no modelo": { es: "Usar el archivo guardado en la plantilla" },
   "Primeiro nome do contato": { es: "Primer nombre del contacto" },
   "Outro campo do negócio": { es: "Otro campo del negocio" },
   "Chave do campo do negócio": { es: "Clave del campo del negocio" },

@@ -107,11 +107,29 @@ export function rotuloDaVariavel(slot: ParamSlot): string {
 }
 
 /**
+ * `midiaGuardada`: o modelo tem o arquivo do cabeçalho guardado (F2.2). Aí o
+ * cabeçalho de mídia SEM origem escolhida é válido — o envio põe o arquivo. Com
+ * origem escolhida, ela continua valendo: quem escolheu um link manda o link.
+ */
+export interface OpcoesDoMapa {
+  midiaGuardada?: boolean;
+}
+
+/** O cabeçalho de mídia (não o de um cartão) que o arquivo guardado preenche. */
+export function usaArquivoGuardado(slot: ParamSlot, opcoes?: OpcoesDoMapa): boolean {
+  return opcoes?.midiaGuardada === true && slot.address.kind === "header" && tipoDaVariavel(slot) === "midia";
+}
+
+/**
  * O que impede SALVAR o mapa — conferido antes de qualquer contato: variável sem
  * origem, origem que não serve para o tipo, texto fixo de mídia que não é link
  * público. Vazio = o mapa serve.
  */
-export function problemasDoMapa(contrato: TemplateContract, variaveis: VariaveisDaCampanha): string[] {
+export function problemasDoMapa(
+  contrato: TemplateContract,
+  variaveis: VariaveisDaCampanha,
+  opcoes?: OpcoesDoMapa,
+): string[] {
   const problemas: string[] = [];
   for (const slot of contrato.slots) {
     const rotulo = rotuloDaVariavel(slot);
@@ -121,6 +139,7 @@ export function problemasDoMapa(contrato: TemplateContract, variaveis: Variaveis
       continue;
     }
     const fonte = variaveis[slotKey(slot.address, slot.key)];
+    if (!fonte && usaArquivoGuardado(slot, opcoes)) continue;
     if (!fonte) {
       problemas.push(`${rotulo}: escolha de onde sai o valor`);
       continue;
@@ -157,6 +176,7 @@ export function resolverValoresDaCampanha(
   contrato: TemplateContract,
   variaveis: VariaveisDaCampanha,
   dados: DadosParaVariaveis,
+  opcoes?: OpcoesDoMapa,
 ): ResolucaoDaCampanha {
   const values: Record<string, string> = {};
   const problemas: string[] = [];
@@ -164,6 +184,7 @@ export function resolverValoresDaCampanha(
     const rotulo = rotuloDaVariavel(slot);
     const chave = slotKey(slot.address, slot.key);
     const fonte = variaveis[chave];
+    if (!fonte && usaArquivoGuardado(slot, opcoes)) continue;
     if (!fonte || !origensPermitidas(slot).includes(fonte.kind)) {
       problemas.push(`${rotulo} sem origem válida`);
       continue;

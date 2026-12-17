@@ -51,6 +51,11 @@ import { botoesDaDefinicao } from "@/lib/channels/botoes-da-definicao";
 import { linhaDoEspelho } from "@/lib/channels/linha-do-espelho";
 import { renderTemplateBody } from "@/lib/channels/meta/render-template";
 import { conferirDefinicao } from "@/lib/channels/conferir-definicao";
+import {
+  CHAVE_DA_MIDIA_DO_CABECALHO,
+  CHAVE_DA_MIDIA_NA_MENSAGEM,
+  midiaDoCabecalhoParaOEnvio,
+} from "@/lib/channels/arquivo-do-modelo";
 import { publicarSaida } from "@/lib/channels/webchat/saidas-ao-vivo";
 import { conversaSemMensagemAnterior } from "@/lib/messaging/abre-conversa";
 import { CHAVE_DOS_BOTOES_DO_MODELO } from "@/lib/messaging/botoes-do-modelo";
@@ -967,15 +972,28 @@ export async function sendMessageHandler(
   // não ser o que o contato recebeu. IA, campanha, follow-up e lembrete já
   // mandam renderizado pela mesma função e seguem como estão. Sem definição no
   // espelho, segue o que veio (quem decide se o modelo existe é o envio).
-  if (input.type === "template" && (ctx.actor.type === "user" || ctx.actor.type === "api_token")) {
+  //
+  // A MESMA leitura decide a mídia do cabeçalho (F2.2), para todo emissor: sem
+  // link no envio e com arquivo guardado no modelo, sai o arquivo. A linha
+  // guarda o caminho em `metadata.template_media` (nunca `media_storage_path`,
+  // que a anonimização e a retenção apagam — e o arquivo é do modelo, não da
+  // conversa); o link assinado é feito só na hora do transporte, abaixo.
+  let midiaDoModelo: { path: string; mime: string } | null = null;
+  if (input.type === "template") {
     const nome = input.template_name ?? "";
     const idioma = input.template_language ?? "";
-    const { data: definicao } = await linhaDoEspelho<{ components: unknown; parameter_format: string | null }>(
+    const { data: definicao } = await linhaDoEspelho<{
+      components: unknown;
+      parameter_format: string | null;
+      header_media_path: string | null;
+      header_media_mime: string | null;
+    }>(
       supabase,
-      "components, parameter_format",
+      "components, parameter_format, header_media_path, header_media_mime",
       { organizationId: c.organization_id, channelSessionId: c.channel_session_id ?? null, name: nome, language: idioma },
     );
-    if (definicao) {
+    midiaDoModelo = midiaDoCabecalhoParaOEnvio(definicao, input.template_values ?? {}, ctx.organization_id);
+    if (definicao && (ctx.actor.type === "user" || ctx.actor.type === "api_token")) {
       const texto = renderTemplateBody(definicao.components, input.template_values ?? {}, {
         name: nome,
         language: idioma,
@@ -1418,6 +1436,9 @@ export async function sendMessageHandler(
     // já validado. Uma lista forjada no `metadata` desenharia na bolha um nome
     // que o WhatsApp nunca notificou.
     [CHAVE_DAS_MENCOES]: _mencoesDoCliente,
+    // O arquivo do modelo (F2.2) é do SERVIDOR: a rota de mídia assina este
+    // caminho, então um valor forjado seria uma porta para outro arquivo.
+    [CHAVE_DA_MIDIA_NA_MENSAGEM]: _midiaDoModeloDoCliente,
     ...metadataDeEntrada
   } = input.metadata ?? {};
   // O nome que a PESSOA deu ao arquivo (#4457). O caminho no bucket nasce
@@ -1521,6 +1542,7 @@ export async function sendMessageHandler(
       // a bolha resolve as duas pela mesma função, sem caminho novo (#5879).
       ...(mencoesDoEnvio.length > 0 ? { [CHAVE_DAS_MENCOES]: mencoesDoEnvio } : {}),
       ...(botoesDoModeloEnviado.length > 0 ? { [CHAVE_DOS_BOTOES_DO_MODELO]: botoesDoModeloEnviado } : {}),
+      ...(midiaDoModelo ? { [CHAVE_DA_MIDIA_NA_MENSAGEM]: midiaDoModelo } : {}),
       // Os dois nomes viajam GRAVADOS porque o balão não faz join: "Fulano ·
       // via {token}" é desenhado da própria linha. Vêm DEPOIS de
       // `input.metadata` de propósito — metadata é entrada do cliente, e
@@ -1817,6 +1839,14 @@ export async function sendMessageHandler(
         // característica do transporte. O caminho de baixo já conferia; o
         // adapter postava direto, e um parâmetro a mais virava `400` cru em vez
         // de "falta o valor {{2}}".
+        // O arquivo guardado do modelo vira link AGORA (F2.2): o link expira, e
+        // é por isso que ele vai só para o transporte e nunca para a linha.
+        const valoresDoEnvio = midiaDoModelo
+          ? {
+              ...(input.template_values ?? {}),
+              [CHAVE_DA_MIDIA_DO_CABECALHO]: await urlAssinadaDaMidia(midiaDoModelo.path),
+            }
+          : (input.template_values ?? {});
         const contrato = await conferirDefinicao(supabase, {
           organizationId: ctx.organization_id,
           // A conexão dona da definição: dois números têm modelos diferentes, e
@@ -1825,7 +1855,7 @@ export async function sendMessageHandler(
           channelSessionId: c.channel_session_id ?? null,
           name: input.template_name ?? "",
           language: input.template_language ?? "",
-          values: input.template_values ?? {},
+          values: valoresDoEnvio,
         });
 
         await checkBoundary();
@@ -1839,7 +1869,7 @@ export async function sendMessageHandler(
                 providerConversationId: c.provider_conversation_id,
                 name: input.template_name ?? "",
                 language: input.template_language ?? "",
-                values: input.template_values ?? {},
+                values: valoresDoEnvio,
                 contrato,
               })
             ).externalId
@@ -1857,7 +1887,7 @@ export async function sendMessageHandler(
               to: chatId,
               name: input.template_name ?? "",
               language: input.template_language ?? "",
-              values: input.template_values ?? {},
+              values: valoresDoEnvio,
             });
       } else if (input.media_storage_path) {
         // Storage-first: signed URL curta só pro canal baixar (nunca base64).

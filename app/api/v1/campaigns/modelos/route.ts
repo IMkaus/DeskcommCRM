@@ -26,7 +26,7 @@ import { fail, ok } from "@/lib/api/wrappers";
 import { slotKey } from "@/lib/channels/meta/build-components";
 import { isStatusSendable } from "@/lib/channels/meta/template-binding";
 import { lerModoDoCanal } from "@/lib/campanhas/conteudo-do-canal";
-import { origensPermitidas, rotuloDaVariavel, tipoDaVariavel } from "@/lib/campanhas/modelo";
+import { origensPermitidas, rotuloDaVariavel, tipoDaVariavel, usaArquivoGuardado } from "@/lib/campanhas/modelo";
 import { contratoDe, listarModelosDaConexao } from "@/lib/campanhas/modelo-da-conexao";
 import { IDIOMA_PADRAO } from "@/lib/i18n/idiomas";
 import { traduzir } from "@/lib/i18n/dicionario";
@@ -90,6 +90,9 @@ export async function GET(req: NextRequest): Promise<Response> {
           rotulo: rotuloDaVariavel(slot),
           tipo: tipoDaVariavel(slot),
           origens: origensPermitidas(slot),
+          // F2.2: o modelo guarda o arquivo deste cabeçalho — deixar sem
+          // origem é válido, e o envio põe o arquivo.
+          arquivo_guardado: usaArquivoGuardado(slot, { midiaGuardada: d.midiaGuardada !== null }),
           contexto_antes: slot.contextBefore,
           contexto_depois: slot.contextAfter,
         })),

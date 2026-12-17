@@ -29,6 +29,7 @@
  */
 import { z } from "zod";
 
+import { slotDoArquivoGuardado } from "@/lib/channels/arquivo-do-modelo";
 import { resolverVariaveis } from "@/lib/variaveis/resolvedor";
 
 import { slotKey } from "./build-components";
@@ -161,10 +162,13 @@ export function resolverVariaveisDoModelo(
   contrato: TemplateContract,
   variaveis: VariaveisDoModelo | undefined,
   dados: DadosParaVariaveis,
+  /** F2.2 — o modelo tem o arquivo do cabeçalho guardado: o envio o completa. */
+  opcoes: { midiaGuardada?: boolean } = {},
 ): ResolucaoDasVariaveis {
   const values: Record<string, string> = {};
   const problemas: string[] = [];
   for (const slot of contrato.slots) {
+    if (opcoes.midiaGuardada === true && slotDoArquivoGuardado(slot)) continue;
     const rotulo = rotuloDaVariavel(slot);
     if (!variavelPreenchivelPeloFluxo(slot)) {
       problemas.push(`${rotulo} não é texto, e o fluxo só preenche texto`);

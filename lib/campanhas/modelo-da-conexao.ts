@@ -9,6 +9,7 @@
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 
+import { midiaGuardada } from "@/lib/channels/arquivo-do-modelo";
 import { linhaDoEspelho, modelosDaConexao } from "@/lib/channels/linha-do-espelho";
 import { isStatusSendable } from "@/lib/channels/meta/template-binding";
 import { deriveTemplateContract, type TemplateContract } from "@/lib/channels/meta/template-contract";
@@ -24,9 +25,15 @@ export interface DefinicaoDoModelo {
   parameterFormat: string | null;
   /** Links de mídia guardados na aba de modelos — pré-preenchem o cabeçalho. */
   savedValues: Record<string, string>;
+  /**
+   * O arquivo do cabeçalho guardado no modelo, quando serve ao cabeçalho de
+   * hoje (F2.2): com ele, o cabeçalho de mídia dispensa link na campanha.
+   */
+  midiaGuardada: { path: string; mime: string } | null;
 }
 
-const COLUNAS = "name, language, status, category, components, parameter_format, saved_values";
+const COLUNAS =
+  "name, language, status, category, components, parameter_format, saved_values, header_media_path, header_media_mime";
 
 interface LinhaDoEspelho {
   name: string;
@@ -36,6 +43,8 @@ interface LinhaDoEspelho {
   components: unknown;
   parameter_format: string | null;
   saved_values: unknown;
+  header_media_path: string | null;
+  header_media_mime: string | null;
 }
 
 function paraDefinicao(l: LinhaDoEspelho): DefinicaoDoModelo {
@@ -53,6 +62,11 @@ function paraDefinicao(l: LinhaDoEspelho): DefinicaoDoModelo {
     components: l.components,
     parameterFormat: l.parameter_format,
     savedValues: salvos,
+    midiaGuardada: midiaGuardada({
+      components: l.components,
+      header_media_path: l.header_media_path ?? null,
+      header_media_mime: l.header_media_mime ?? null,
+    }),
   };
 }
 
@@ -114,7 +128,7 @@ export async function conferirModeloDaCampanha(
     };
   }
   const contrato = contratoDe(definicao);
-  const problemas = problemasDoMapa(contrato, variaveis);
+  const problemas = problemasDoMapa(contrato, variaveis, { midiaGuardada: definicao.midiaGuardada !== null });
   if (problemas.length > 0) {
     return { ok: false, codigo: "campanha_modelo_variaveis", mensagem: problemas.join("; ") };
   }

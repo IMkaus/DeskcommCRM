@@ -87,6 +87,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { getRequestPool } from "@/lib/agent-engine/db/request-pool";
 import { decidePacing } from "@/lib/agent-engine/pacing/engine";
 import { loadChannelKnobs, loadPacingState, recordSends } from "@/lib/agent-engine/pacing/store";
+import { BUCKET_DOS_MODELOS, completarMidiaDoCabecalho } from "@/lib/channels/arquivo-do-modelo";
 import { buildComponents, slotKey } from "@/lib/channels/meta/build-components";
 import {
   ESTADOS_FINAIS_DA_TRANSMISSAO,
@@ -769,6 +770,14 @@ function assinatura(valores: Record<string, string> | null): string {
   return JSON.stringify(Object.keys(valores).sort().map((k) => [k, valores[k]]));
 }
 
+/**
+ * Validade do link do arquivo do modelo na transmissão (F2.2). O provedor recebe
+ * o modelo uma vez e pode segurar o rascunho por dias (campanha pausada) antes
+ * de mandar: 10 minutos, como no envio de uma mensagem, venceriam antes disso.
+ * O arquivo é a imagem de divulgação do próprio modelo, não dado de contato.
+ */
+const VALIDADE_DO_ARQUIVO_NA_TRANSMISSAO_S = 7 * 24 * 60 * 60;
+
 export async function modeloDaTransmissao(
   admin: SupabaseClient,
   campanha: CampanhaDaTransmissao,
@@ -815,7 +824,23 @@ export async function modeloDaTransmissao(
   const contrato = contratoDe(definicao);
   let components: ModeloDaTransmissao["components"] = [];
   try {
-    if (contrato.slots.length > 0) components = buildComponents(contrato, valores);
+    const { values: completos } = await completarMidiaDoCabecalho(
+      {
+        components: definicao.components,
+        header_media_path: definicao.midiaGuardada?.path ?? null,
+        header_media_mime: definicao.midiaGuardada?.mime ?? null,
+      },
+      valores,
+      campanha.organization_id,
+      async (caminho) => {
+        const { data, error } = await admin.storage
+          .from(BUCKET_DOS_MODELOS)
+          .createSignedUrl(caminho, VALIDADE_DO_ARQUIVO_NA_TRANSMISSAO_S);
+        if (error || !data?.signedUrl) throw new Error(`O arquivo do modelo não pôde ser lido: ${error?.message ?? "sem link"}`);
+        return data.signedUrl;
+      },
+    );
+    if (contrato.slots.length > 0) components = buildComponents(contrato, completos);
   } catch (err) {
     return {
       ok: false,

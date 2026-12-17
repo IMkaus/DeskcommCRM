@@ -96,7 +96,9 @@ export function variaveisIncompletas(
 ): VariavelDoModelo[] {
   return modelo.variaveis.filter((v) => {
     const f = variaveis[v.chave];
-    if (!f || !v.origens.includes(f.kind)) return true;
+    // Sem origem, o cabeçalho com arquivo guardado usa o arquivo (F2.2).
+    if (!f) return v.arquivo_guardado !== true;
+    if (!v.origens.includes(f.kind)) return true;
     if (f.kind === "fixed") return f.value.trim() === "";
     if (f.kind === "lead_custom") return f.key.trim() === "";
     return false;
@@ -275,7 +277,9 @@ export function ModeloDaCampanha({
                           trocarOrigem(v, e.target.value as FonteDaCampanha["kind"] | "")
                         }
                       >
-                        <option value="">{t("Escolha a origem")}</option>
+                        <option value="">
+                          {v.arquivo_guardado ? t("Usar o arquivo guardado no modelo") : t("Escolha a origem")}
+                        </option>
                         {v.origens.map((o) => (
                           <option key={o} value={o}>
                             {t(ROTULO_DA_ORIGEM[o])}

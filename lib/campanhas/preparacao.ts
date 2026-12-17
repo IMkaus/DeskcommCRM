@@ -174,10 +174,15 @@ async function classificar(
       canal: entrada.canal ?? "whatsapp",
       renderizar: modelo
         ? (c: CandidatoDaAudiencia) => {
-            const r = resolverValoresDaCampanha(modelo.contrato, modelo.variaveis, {
-              nomeDoContato: c.nome,
-              camposDoNegocio: (c.lead ?? {}) as Record<string, unknown>,
-            });
+            const r = resolverValoresDaCampanha(
+              modelo.contrato,
+              modelo.variaveis,
+              {
+                nomeDoContato: c.nome,
+                camposDoNegocio: (c.lead ?? {}) as Record<string, unknown>,
+              },
+              { midiaGuardada: modelo.definicao.midiaGuardada !== null },
+            );
             if (!r.ok) return { texto: "", faltando: r.problemas };
             valoresDoModelo.set(c.contactId, r.values);
             return { texto: textoDoModeloParaAConversa(modelo.definicao, r.values), faltando: [] };

@@ -46,6 +46,7 @@ import { runBeforeSend } from '../guardrails/before-send';
 import { definicaoNaConexao } from '@/lib/channels/linha-do-espelho';
 import { aJanelaRegulatoriaSeAplica, estadoDaJanela } from '@/lib/channels/janela';
 import { renderTemplateBody } from '@/lib/channels/meta/render-template';
+import { midiaGuardada } from '@/lib/channels/arquivo-do-modelo';
 import { contextoDoContato, renderizarTextoDeFollowup } from '@/lib/automation/texto-do-followup';
 import type { TipoDeMidiaComLegenda } from '@/lib/messaging/media/midia-com-legenda';
 import {
@@ -1677,9 +1678,13 @@ async function resolveModeloAprovado(
     parameter_format: string;
     status: string;
     category: string | null;
+    header_media_path: string | null;
+    header_media_mime: string | null;
   }>(
     pool,
-    ['components', 'parameter_format', 'status', 'category'],
+    // F2.2 — as colunas do arquivo guardado: sem elas o modelo com imagem no
+    // cabeçalho seria recusado aqui, embora o envio saiba completá-la.
+    ['components', 'parameter_format', 'status', 'category', 'header_media_path', 'header_media_mime'],
     { organizationId: tenantId, name: alvo.name, language: alvo.language, channelSessionId },
   );
   if (linha === null) {
@@ -1701,7 +1706,9 @@ async function resolveModeloAprovado(
   let values: Record<string, string> = {};
   if (contrato.slots.length > 0) {
     const dados = await dadosParaVariaveis(pool, tenantId, alvoDasVariaveis.contactId);
-    const resolucao = resolverVariaveisDoModelo(contrato, alvoDasVariaveis.variaveis, dados);
+    const resolucao = resolverVariaveisDoModelo(contrato, alvoDasVariaveis.variaveis, dados, {
+      midiaGuardada: midiaGuardada(linha) !== null,
+    });
     if (!resolucao.ok) {
       return {
         tipo: 'recusado',

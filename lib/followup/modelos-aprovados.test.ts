@@ -56,4 +56,35 @@ describe("modelos que um passo de fluxo consegue mandar sozinho", () => {
     ]);
     expect(lista).toEqual([]);
   });
+
+  it("F2.2 — imagem do cabeçalho COM arquivo guardado no modelo entra, e a imagem não vira variável do passo", () => {
+    const [m] = modelosQueOFluxoEnvia([
+      {
+        ...linha("f", "APPROVED", "Olá {{1}}"),
+        components: [
+          { type: "HEADER", format: "IMAGE", example: { header_handle: ["https://x/y.jpg"] } },
+          { type: "BODY", text: "Olá {{1}}, mirá la foto" },
+        ],
+        header_media_path: "org-1/templates/foto.jpg",
+        header_media_mime: "image/jpeg",
+      },
+    ]);
+    expect(m?.id).toBe("f");
+    expect(m?.variaveis.map((v) => v.chave)).toEqual(["1"]);
+  });
+
+  it("F2.2 — arquivo guardado de OUTRO formato (PDF num cabeçalho de imagem) não conta: fica de fora", () => {
+    const lista = modelosQueOFluxoEnvia([
+      {
+        ...linha("g", "APPROVED", "x"),
+        components: [
+          { type: "HEADER", format: "IMAGE" },
+          { type: "BODY", text: "Mirá la foto" },
+        ],
+        header_media_path: "org-1/templates/doc.pdf",
+        header_media_mime: "application/pdf",
+      },
+    ]);
+    expect(lista).toEqual([]);
+  });
 });

@@ -113,7 +113,9 @@ interface Cenario {
     /** #4835 — `meta_templates.category`; ausente = coluna nula */
     categoria?: string;
     /** #4835 — HEADER do modelo: TEXT entra no texto; LOCATION, não */
-    cabecalho?: "TEXT" | "LOCATION";
+    cabecalho?: "TEXT" | "LOCATION" | "IMAGE";
+    /** F2.2 — o arquivo do cabeçalho guardado no modelo (`header_media_path/mime`) */
+    arquivoGuardado?: boolean;
     /** #4835 — texto do FOOTER, se houver */
     rodape?: string;
   };
@@ -138,14 +140,21 @@ function fakePool(c: Cenario) {
       const componentes: Array<Record<string, unknown>> = [];
       if (c.modelo.cabecalho === "TEXT") componentes.push({ type: "HEADER", format: "TEXT", text: CABECALHO });
       if (c.modelo.cabecalho === "LOCATION") componentes.push({ type: "HEADER", format: "LOCATION" });
+      if (c.modelo.cabecalho === "IMAGE") componentes.push({ type: "HEADER", format: "IMAGE" });
       componentes.push({ type: "BODY", text: c.modelo.texto ?? CORPO });
       if (c.modelo.rodape !== undefined) componentes.push({ type: "FOOTER", text: c.modelo.rodape });
       // #4835 — modelo com botão: o corpo sozinho perderia o que o cliente toca.
       if ((c.modelo.botoes ?? []).length > 0) {
         componentes.push({ type: "BUTTONS", buttons: (c.modelo.botoes ?? []).map((text) => ({ type: "QUICK_REPLY", text })) });
       }
+      // F2.2 — as colunas do arquivo só voltam quando o SQL as pede: quem esquecer
+      // de selecioná-las lê o modelo como "sem arquivo", e o teste vê.
+      const arquivo =
+        c.modelo.arquivoGuardado === true && /header_media_path/.test(sql)
+          ? { header_media_path: `${ORG}/templates/oferta.jpg`, header_media_mime: "image/jpeg" }
+          : {};
       return {
-        rows: [{ components: componentes, parameter_format: "POSITIONAL", status: c.modelo.status, category: c.modelo.categoria ?? null }],
+        rows: [{ components: componentes, parameter_format: "POSITIONAL", status: c.modelo.status, category: c.modelo.categoria ?? null, ...arquivo }],
       };
     }
     if (/select name, language from meta_templates/.test(sql)) {
@@ -413,6 +422,47 @@ describe("passo `template` com variáveis, preenchidas pelo contato e pelo negó
  * de `followup-turn.ts` deixa vermelho o caso da janela fechada — a mídia sai pela
  * cadeia e o canal é chamado.
  */
+describe("F2.2 — modelo com imagem no cabeçalho guardada no próprio modelo", () => {
+  const COM_NOME = "Olá {{1}}! A oferta da semana chegou.";
+
+  it("⭐ sai como modelo, com as variáveis de texto; a imagem fica para o envio completar com o arquivo", async () => {
+    const { d, send, completeFollowupTurn } = deps();
+    await criarHandler(d)(
+      job({ template_id: MODELO_ID, template_values: { "1": { kind: "contact_first_name" } } }),
+      fakePool({
+        modelo: { status: "APPROVED", texto: COM_NOME, cabecalho: "IMAGE", arquivoGuardado: true },
+        contato: { name: "Maria José Pereira" },
+      }),
+      { workerId: "w1" },
+    );
+
+    expect(resultado(completeFollowupTurn).kind).toBe("sent");
+    // Sem `header:1`: quem assina o arquivo, na hora, é o handler de mensagens.
+    expect(send.mock.calls[0]![0].template).toEqual({
+      name: "lembrete_cafeteira",
+      language: "es",
+      values: { "1": "Maria" },
+    });
+  });
+
+  it("controle: imagem no cabeçalho SEM arquivo guardado continua pulada, com o motivo", async () => {
+    const { d, send, completeFollowupTurn } = deps();
+    await criarHandler(d)(
+      job({ template_id: MODELO_ID, template_values: { "1": { kind: "contact_first_name" } } }),
+      fakePool({
+        modelo: { status: "APPROVED", texto: COM_NOME, cabecalho: "IMAGE" },
+        contato: { name: "Maria José Pereira" },
+      }),
+      { workerId: "w1" },
+    );
+
+    expect(send).not.toHaveBeenCalled();
+    const r = resultado(completeFollowupTurn);
+    expect(r.kind).toBe("skipped");
+    expect(r.reason).toContain("não é texto");
+  });
+});
+
 describe("passo de texto fixo com mídia (#2734)", () => {
   const URL_DA_MIDIA = "https://cdn.exemplo.com/oferta.png";
 

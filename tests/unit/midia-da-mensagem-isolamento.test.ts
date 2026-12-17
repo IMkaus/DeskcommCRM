@@ -201,3 +201,30 @@ describe("mídia da mensagem respeita o namespace autorizado", () => {
     expect(estado.baixar).not.toHaveBeenCalled();
   });
 });
+
+describe("F2.2 — o arquivo do modelo que a mensagem levou", () => {
+  const ARQ = "3f2b8c1e-0d4a-4c6b-9e1f-7a8b9c0d1e2f";
+
+  it("mensagem de modelo sem anexo próprio assina o arquivo do modelo", async () => {
+    estado.mensagem.media_storage_path = null;
+    estado.mensagem.media_url = null;
+    estado.mensagem.metadata = { template_media: { path: `${ORG}/templates/${ARQ}.jpg`, mime: "image/jpeg" } };
+    const resposta = await pedir();
+    expect(resposta.status).toBe(302);
+    expect(estado.assinar).toHaveBeenCalledExactlyOnceWith(`${ORG}/templates/${ARQ}.jpg`, VALIDADE_DO_LINK_DE_MIDIA_S, undefined);
+  });
+
+  it.each([
+    `${OUTRA_ORG}/templates/${ARQ}.jpg`,
+    `${ORG}/templates/../${OUTRA_ORG}/templates/${ARQ}.jpg`,
+    `${ORG}/${CONVERSA}/${ARQ}.jpg`,
+    `${ORG}/templates/qualquer.jpg`,
+  ])("caminho que não é arquivo de modelo desta organização não é assinado: %s", async (caminho) => {
+    estado.mensagem.media_storage_path = null;
+    estado.mensagem.media_url = null;
+    estado.mensagem.metadata = { template_media: { path: caminho, mime: "image/jpeg" } };
+    const resposta = await pedir();
+    expect(resposta.status).toBe(404);
+    expect(estado.assinar).not.toHaveBeenCalled();
+  });
+});
