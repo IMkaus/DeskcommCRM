@@ -40,7 +40,7 @@ interface Linha {
   metadata: Record<string, unknown>;
 }
 
-function bancoFalso(linha: Linha) {
+function bancoFalso(linha: Linha, opcoes: { falharUpdate?: boolean } = {}) {
   const avisos: Record<string, unknown>[] = [];
   const updates: { patch: Record<string, unknown>; filtros: [string, unknown][] }[] = [];
   const from = (tabela: string) => {
@@ -75,6 +75,9 @@ function bancoFalso(linha: Linha) {
         return { data: null, error: null };
       },
       then: (ok: (r: unknown) => unknown) => {
+        if (tabela === "channel_sessions" && patch && opcoes.falharUpdate) {
+          return ok({ data: null, error: { message: "banco fora" } });
+        }
         if (tabela === "channel_sessions" && patch) {
           updates.push({ patch, filtros: [...filtros] });
           if (filtros.every(([c, v]) => (linha as never)[c] === v)) Object.assign(linha, patch);
@@ -255,6 +258,23 @@ describe("sincronizarDadosDoApp", () => {
       vencidos: 0,
     });
     expect(avisos).toHaveLength(1);
+  });
+});
+
+describe("iniciarSincronizacaoDoApp — o começo não some em silêncio", () => {
+  it("o marco do prazo não foi gravado: nada é pedido à Meta e a Central avisa o que fazer", async () => {
+    const fetchFalso = graphAceita();
+    vi.stubGlobal("fetch", fetchFalso);
+    const s = sessao(null);
+    const linha = { id: s.id, organization_id: ORG, metadata: { ...s.metadata } };
+    const { banco, avisos } = bancoFalso(linha, { falharUpdate: true });
+
+    expect(await iniciarSincronizacaoDoApp(banco as never, s, AGORA)).toEqual({ pedidos: 0, falhas: 0, vencidos: 0 });
+    expect(fetchFalso).not.toHaveBeenCalled();
+    expect(avisos).toHaveLength(1);
+    expect(avisos[0]).toMatchObject({ organization_id: ORG, kind: "channel_number_alert", severity: "warn" });
+    expect(String(avisos[0]!.title)).toContain("Comercial");
+    expect(String(avisos[0]!.body)).toMatch(/Conectar com o Facebook/);
   });
 });
 

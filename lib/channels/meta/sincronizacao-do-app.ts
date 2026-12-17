@@ -212,6 +212,20 @@ export async function iniciarSincronizacaoDoApp(
   if (error) {
     // Sem o marco, o prazo de 24 h nem começa e a varredura não tem o que retomar.
     logger.error("meta.sincronizacao_do_app.inicio_falhou", { organizationId: sessao.organization_id, error: error.message });
+    // Sem o marco ninguém retoma: a varredura só olha sessão com `meta_sync`, e o
+    // histórico de 180 dias se perderia calado. O aviso é o único rastro na tela.
+    const apelido = sessao.display_name ?? sessao.phone_number ?? "sem nome";
+    await registrarAviso(admin, sessao.organization_id, {
+      kind: "channel_number_alert",
+      severity: "warn",
+      title: `Conexão "${apelido}": o histórico do app WhatsApp Business não começou a ser trazido`,
+      body: "O número conectou e as mensagens novas chegam normalmente, mas o pedido de contatos e conversas do app não pôde começar. Para trazer o histórico, desconecte o número no app e conecte de novo pelo botão Conectar com o Facebook.",
+    }).catch((e: unknown) =>
+      logger.error("meta.sincronizacao_do_app.aviso_do_inicio_falhou", {
+        organizationId: sessao.organization_id,
+        error: e instanceof Error ? e.message : String(e),
+      }),
+    );
     return { pedidos: 0, falhas: 0, vencidos: 0 };
   }
   return sincronizarDadosDoApp(admin, { ...sessao, metadata: { ...(sessao.metadata ?? {}), meta_sync: inicio } }, agora);
