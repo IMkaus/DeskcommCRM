@@ -149,6 +149,8 @@ interface Props {
    * versão deste bloqueio usava `blockedReason` e levou a nota junto.
    */
   janelaFechada?: string | null;
+  /** Mostra "Enviar modelo" no "+" (canal com modelos aprovados; F2.6). */
+  onEnviarModelo?: () => void;
   /**
    * A caixa travada até alguém ASSUMIR a conversa (#3012).
    *
@@ -230,6 +232,7 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer(
     disabled,
     blockedReason,
     janelaFechada,
+    onEnviarModelo,
     aguardandoAssumir = false,
     contactName,
     contactDisplayName,
@@ -1352,6 +1355,7 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer(
             onPickContact={mode === "reply" ? () => setContactPickerOpen(true) : undefined}
             onPickProduct={mode === "reply" ? () => setProductPickerOpen(true) : undefined}
             onAgendar={agendamentoLigado && mode === "reply" ? () => setAgendaAberta(true) : undefined}
+            onEnviarModelo={mode === "reply" ? onEnviarModelo : undefined}
           />
           <EmojiButton
             disabled={isDisabled}

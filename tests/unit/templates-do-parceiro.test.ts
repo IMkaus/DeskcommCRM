@@ -93,7 +93,8 @@ describe("os elos que somem sem barulho", () => {
   it("o cache é POR FONTE — senão a lista de uma conta vaza para a outra", () => {
     // Trocar de conversa entre canais com a mesma chave serviria o cache do
     // anterior, e o operador mandaria um modelo que não existe nesta conta.
-    const fonte = readFileSync("components/inbox/JanelaFechadaAviso.tsx", "utf8");
+    // Desde a F2.6 a lista mora no seletor único, que a janela fechada abre.
+    const fonte = readFileSync("components/inbox/SeletorDeModelo.tsx", "utf8");
     expect(fonte).toMatch(/queryKey: \["templates-da-conversa", fonte\]/);
   });
 

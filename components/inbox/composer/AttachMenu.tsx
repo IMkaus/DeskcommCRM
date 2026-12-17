@@ -5,7 +5,7 @@ import { useT } from "@/hooks/i18n/useT";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
-import { CalendarDots, FileText, ImageSquare, Plus, Storefront, UserCircle } from "@/lib/ui/icons";
+import { CalendarDots, ClipboardText, FileText, ImageSquare, Plus, Storefront, UserCircle } from "@/lib/ui/icons";
 
 interface Props {
   disabled?: boolean;
@@ -28,10 +28,15 @@ interface Props {
    * dessa linha, então não teria como esconder-se pela mesma medida.
    */
   onAgendar?: () => void;
+  /**
+   * Abre o seletor de modelo aprovado com a janela ABERTA (F2.6). Com ela
+   * fechada o "+" inteiro fica desabilitado e a porta é o aviso da janela.
+   */
+  onEnviarModelo?: () => void;
 }
 
 /** Menu "+" do composer (padrão WhatsApp): Fotos e vídeos / Documento / Contato. */
-export function AttachMenu({ disabled, onPick, onPickContact, onPickProduct, onAgendar }: Props) {
+export function AttachMenu({ disabled, onPick, onPickContact, onPickProduct, onAgendar, onEnviarModelo }: Props) {
   const t = useT();
   const mediaRef = useRef<HTMLInputElement | null>(null);
   const docRef = useRef<HTMLInputElement | null>(null);
@@ -115,6 +120,16 @@ export function AttachMenu({ disabled, onPick, onPickContact, onPickProduct, onA
               >
                 <CalendarDots size={18} weight="duotone" className="text-primary" aria-hidden />
                 {t("Mensagens agendadas")}
+              </button>
+            )}
+            {onEnviarModelo && (
+              <button
+                type="button"
+                className="flex min-h-11 w-full items-center gap-2 rounded-md px-2 py-2 text-sm hover:bg-muted lg:min-h-0"
+                onClick={onEnviarModelo}
+              >
+                <ClipboardText size={18} weight="duotone" className="text-primary" aria-hidden />
+                {t("Enviar modelo")}
               </button>
             )}
           </PopoverContent>

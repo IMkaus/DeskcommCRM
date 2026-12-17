@@ -88,6 +88,7 @@ vi.mock("@/hooks/inbox/useSendMessage", () => ({
 }));
 
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
+vi.mock("@/hooks/auth/AuthProvider", () => ({ usePermission: () => false }));
 
 // A fonte é rótulo neutro (`templates-fonte`): a cerca `lint:channels` proíbe
 // nomear canal fora de `lib/channels/`, então o teste mocka a resolução.
@@ -108,11 +109,13 @@ function montar() {
   );
 }
 
-const PROMO = "promo_oferta|pt_BR";
-const AVISO = "aviso_debriefing_adv|pt_BR";
+const PROMO = /Promo oferta/;
+const AVISO = /Aviso debriefing adv/;
 
-async function escolher(user: ReturnType<typeof userEvent.setup>, valor: string) {
-  await user.selectOptions(screen.getByRole("combobox"), valor);
+/** Abre o seletor pelo aviso e escolhe o modelo pelo nome legível (F2.6). */
+async function escolher(user: ReturnType<typeof userEvent.setup>, nome: RegExp) {
+  await user.click(screen.getByRole("button", { name: "Escolher modelo" }));
+  await user.click(screen.getByRole("button", { name: nome }));
 }
 
 /** O texto da prévia, no que ela declara ser a mensagem. */
@@ -157,7 +160,7 @@ describe("prévia em tempo real do modelo na janela fechada", () => {
     expect(screen.getByTestId("previa-corpo")).toHaveTextContent("{{1}}");
     expect(screen.getAllByTestId("parametro-em-falta").length).toBeGreaterThan(0);
 
-    await user.type(screen.getByLabelText("corpo — {{1}}"), "R$20");
+    await user.type(screen.getByLabelText("Campo 1"), "R$20");
 
     expect(screen.getByTestId("previa-corpo")).toHaveTextContent("Seu cupom R$20 vale até {{2}}.");
     // O que ainda falta continua visível como `{{2}}`, e continua marcado.
@@ -200,10 +203,10 @@ describe("prévia em tempo real do modelo na janela fechada", () => {
     montar();
     await escolher(user, PROMO);
 
-    await user.type(screen.getByLabelText("cabeçalho — {{1}}"), "Ana");
-    await user.type(screen.getByLabelText("corpo — {{1}}"), "R$20");
-    await user.type(screen.getByLabelText("corpo — {{2}}"), "30/11");
-    await user.type(screen.getByLabelText(/sufixo da URL/), "black-friday");
+    await user.type(screen.getByLabelText("cabeçalho — campo 1"), "Ana");
+    await user.type(screen.getByLabelText("Campo 1"), "R$20");
+    await user.type(screen.getByLabelText("Campo 2"), "30/11");
+    await user.type(screen.getByLabelText(/final do link/), "black-friday");
 
     const botao = screen.getByRole("button", { name: /Enviar modelo/ });
     expect(botao).toBeEnabled();

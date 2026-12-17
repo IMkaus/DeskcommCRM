@@ -186,9 +186,12 @@ describe("os elos que somem sem barulho", () => {
     // A GUARDA junto com a tag: `{false && (` deixava a tag na linha seguinte e
     // o caso passava verde com a saída removida da tela.
     expect(fonte).toMatch(/\{motivoDaJanela && \(\s*\n\s*<JanelaFechadaAviso/);
+    // O aviso abre o seletor único (F2.6), e é o seletor que envia o modelo.
     const aviso = readFileSync("components/inbox/JanelaFechadaAviso.tsx", "utf8");
-    expect(aviso).toMatch(/type: "template"/);
-    expect(aviso).toMatch(/template_name/);
+    expect(aviso).toMatch(/<EnviarModeloDialog/);
+    const seletor = readFileSync("components/inbox/SeletorDeModelo.tsx", "utf8");
+    expect(seletor).toMatch(/type: "template"/);
+    expect(seletor).toMatch(/template_name/);
   });
 
   it("o modelo sai pelo CANAL da conversa, não sempre pela Meta", () => {

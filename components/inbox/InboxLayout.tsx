@@ -14,6 +14,8 @@ import { motivoDaJanelaFechada, motivoDoContato } from "@/lib/inbox/motivo-do-en
 import { canalMencionaEmGrupo } from "@/lib/channels/mencao-em-grupo";
 import { composerBloqueadoAteAssumir } from "@/lib/inbox/bloqueio-ate-assumir";
 import { JanelaFechadaAviso } from "@/components/inbox/JanelaFechadaAviso";
+import { EnviarModeloDialog } from "@/components/inbox/SeletorDeModelo";
+import { fonteDeTemplates } from "@/lib/channels/templates-fonte";
 import { NumeroForaDoAr } from "@/components/inbox/NumeroForaDoAr";
 import { useClaimConversation } from "@/hooks/inbox/useClaimConversation";
 import { useCloseConversation } from "@/hooks/inbox/useCloseConversation";
@@ -534,6 +536,8 @@ function InboxNoEscopo({
     }
   }, []);
   const composerRef = useRef<ComposerHandle | null>(null);
+  /** "Enviar modelo" do "+" com a janela aberta (F2.6). */
+  const [modeloAberto, setModeloAberto] = useState(false);
   const respostaComFoco = useRef<string | null>(null);
   // Só a Inbox desta identidade pode manter rascunhos separados por conversa.
   const rascunhosPorConversa = useRef(new Map<string, RascunhoDoComposer>());
@@ -1472,6 +1476,7 @@ function InboxNoEscopo({
                 conversationId={selectedConversation.id}
                 provider={selectedConversation.channel_sessions?.provider ?? null}
                 motivo={motivoDaJanela}
+                nomeDoContato={selectedConversation.contacts?.name ?? null}
               />
             )}
           </>
@@ -1524,6 +1529,13 @@ function InboxNoEscopo({
               }
               blockedReason={supportReadonly ? "Acompanhamento somente leitura" : blockedReason}
               janelaFechada={motivoDaJanela}
+              onEnviarModelo={
+                selectedConversation?.id === conversaDoComposer &&
+                !motivoDaJanela &&
+                fonteDeTemplates(selectedConversation?.channel_sessions?.provider)
+                  ? () => setModeloAberto(true)
+                  : undefined
+              }
               disabled={selectedConversation?.status === "closed"}
               // A CAIXA TRAVADA ATÉ ASSUMIR (#3012) — a opção é da ORGANIZAÇÃO e
               // chega pela mesma preferência que o menu (`interface_settings` em
@@ -1560,6 +1572,16 @@ function InboxNoEscopo({
                 rascunhoVivo?.leitura.estado === "sugerido" ? rascunhoVivo.leitura.texto : ""
               }
             />
+        )}
+        {selectedConversation && modeloAberto && (
+          <EnviarModeloDialog
+            aberto
+            aoMudarAberto={setModeloAberto}
+            conversationId={selectedConversation.id}
+            provider={selectedConversation.channel_sessions?.provider ?? null}
+            nomeDoContato={selectedConversation.contacts?.name ?? null}
+            janelaAberta
+          />
         )}
       </ColunaDaInbox>
 

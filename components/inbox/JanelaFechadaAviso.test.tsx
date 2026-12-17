@@ -48,6 +48,7 @@ vi.mock("@/hooks/inbox/useSendMessage", () => ({
 }));
 
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
+vi.mock("@/hooks/auth/AuthProvider", () => ({ usePermission: () => false }));
 
 // A fonte das definições é resolvida por um rótulo neutro (`templates-fonte`),
 // e a cerca `lint:channels` proíbe nomear o canal fora de `lib/channels/`. O
@@ -59,6 +60,12 @@ vi.mock("@/lib/channels/templates-fonte", () => ({
 }));
 
 import { JanelaFechadaAviso } from "./JanelaFechadaAviso";
+
+/** Abre o seletor pelo aviso e escolhe o modelo pelo nome legível (F2.6). */
+async function escolher(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(screen.getByRole("button", { name: "Escolher modelo" }));
+  await user.click(screen.getByRole("button", { name: /Aviso debriefing adv/ }));
+}
 
 function montar() {
   return render(
@@ -80,10 +87,7 @@ describe("JanelaFechadaAviso", () => {
     const user = userEvent.setup();
     montar();
 
-    await user.selectOptions(
-      screen.getByRole("combobox"),
-      "aviso_debriefing_adv|pt_BR",
-    );
+    await escolher(user);
 
     expect(screen.getByRole("button", { name: /Enviar modelo/ })).toBeDisabled();
     expect(mutate).not.toHaveBeenCalled();
@@ -93,10 +97,7 @@ describe("JanelaFechadaAviso", () => {
     const user = userEvent.setup();
     montar();
 
-    await user.selectOptions(
-      screen.getByRole("combobox"),
-      "aviso_debriefing_adv|pt_BR",
-    );
+    await escolher(user);
     await user.type(screen.getByRole("textbox"), "https://exemplo.com/capa.jpg");
 
     const botao = screen.getByRole("button", { name: /Enviar modelo/ });
@@ -117,10 +118,7 @@ describe("JanelaFechadaAviso", () => {
     const user = userEvent.setup();
     montar();
 
-    await user.selectOptions(
-      screen.getByRole("combobox"),
-      "aviso_debriefing_adv|pt_BR",
-    );
+    await escolher(user);
 
     expect(screen.getByRole("textbox")).toHaveValue("https://exemplo.com/salva.jpg");
     expect(screen.getByRole("button", { name: /Enviar modelo/ })).toBeEnabled();
@@ -130,7 +128,7 @@ describe("JanelaFechadaAviso", () => {
     salvos.valores = { "header:1": "https://exemplo.com/salva.jpg" };
     const user = userEvent.setup();
     montar();
-    await user.selectOptions(screen.getByRole("combobox"), "aviso_debriefing_adv|pt_BR");
+    await escolher(user);
     await user.click(screen.getByRole("button", { name: /Enviar modelo/ }));
     const { onSuccess } = mutate.mock.calls[0]![1] as { onSuccess: (r: unknown) => void };
     act(() => onSuccess({ data: { status: "failed", error_code, error_message } }));
