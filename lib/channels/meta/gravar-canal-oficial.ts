@@ -27,6 +27,7 @@ import {
 } from "@/lib/channels/meta/origem-da-conexao";
 import { validateMetaCredentials } from "@/lib/channels/meta/validate-credentials";
 import { registrarWebhookDaSessao } from "@/lib/channels/meta/webhook-da-sessao";
+import { foraDoArPelaConta } from "@/lib/channels/meta/saida-da-coexistencia";
 import { reactivateChannelSession } from "@/lib/channels/reactivate";
 import { traduzirLimiteDoPlano } from "@/lib/cobranca/limites";
 import { traduzir } from "@/lib/i18n/dicionario";
@@ -88,8 +89,8 @@ export async function gravarCanalOficial(input: {
       .eq("provider", CHANNEL_PROVIDER_META)
       .maybeSingle();
   const { data: existenteRaw } = await queryTolerantToMissingArchived(
-    () => buscarExistente(`id, ${ARCHIVED_AT}, webhook_path_token, display_name, metadata`),
-    () => buscarExistente("id, webhook_path_token, display_name, metadata"),
+    () => buscarExistente(`id, ${ARCHIVED_AT}, webhook_path_token, display_name, metadata, status_reason`),
+    () => buscarExistente("id, webhook_path_token, display_name, metadata, status_reason"),
   );
   const existente = existenteRaw as {
     id: string;
@@ -97,6 +98,7 @@ export async function gravarCanalOficial(input: {
     webhook_path_token?: string | null;
     display_name?: string | null;
     metadata?: Record<string, unknown> | null;
+    status_reason?: string | null;
   } | null;
   const metadataExtra = input.metadataExtra ?? {};
 
@@ -110,6 +112,9 @@ export async function gravarCanalOficial(input: {
     // O nome do provedor só batiza a conexão; depois dela o nome é do operador.
     display_name: existente?.display_name || (validacao.verifiedName ?? "Canal oficial"),
     status: "WORKING",
+    // Reconectar desfaz a saída da coexistência (F2.8): sem limpar o motivo, a
+    // varredura seguiria pulando esta sessão. Outro motivo fica como está.
+    ...(foraDoArPelaConta(existente?.status_reason) ? { status_reason: null } : {}),
   };
 
   // `update` quando já existe em vez de upsert: a trava única de (org,

@@ -392,6 +392,25 @@ describe("POST /api/v1/channels/official — reconectar é ressuscitar", () => {
     );
   });
 
+  it("F2.8: reconectar limpa o motivo da saída da coexistência", async () => {
+    authOk();
+    const db = makeDb({
+      sessions: [canalOficial({ status: "FAILED", status_reason: "meta_conta:PARTNER_REMOVED" })],
+    });
+    const { POST } = await import("@/app/api/v1/channels/official/route");
+    expect((await POST(reqOficial())).status).toBe(200);
+    expect(db.linhas[0]?.status).toBe("WORKING");
+    expect(db.linhas[0]?.status_reason).toBeNull();
+  });
+
+  it("F2.8: reconectar não apaga motivo que não é da saída da coexistência", async () => {
+    authOk();
+    const db = makeDb({ sessions: [canalOficial({ status: "WORKING", status_reason: "nao_recebe" })] });
+    const { POST } = await import("@/app/api/v1/channels/official/route");
+    await POST(reqOficial());
+    expect(patchDe(db, 0)).not.toHaveProperty("status_reason");
+  });
+
   it("org sem canal oficial: insere (o caminho de volta não engoliu o de ida)", async () => {
     authOk();
     const db = makeDb({ sessions: [] });

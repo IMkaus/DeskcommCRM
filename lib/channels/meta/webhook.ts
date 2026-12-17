@@ -280,7 +280,28 @@ export interface ReactionEvent {
   sentAt: Date;
 }
 
+/**
+ * A conta do número mudou de mãos no lado da Meta (F2.8, saída da coexistência).
+ *
+ * `PARTNER_REMOVED`: o cliente desconectou o número no app WhatsApp Business.
+ * `ACCOUNT_OFFBOARDED`: trocou de aparelho ou reinstalou o app; a Cloud API
+ * suspende o envio. `ACCOUNT_RECONNECTED`: voltou, em geral minutos depois.
+ * O formato do corpo não foi confirmado contra uma conta real: o parser lê
+ * `event` e `phone_number` por `str()` e descarta o resto.
+ */
+export const EVENTOS_DA_CONTA = ["PARTNER_REMOVED", "ACCOUNT_OFFBOARDED", "ACCOUNT_RECONNECTED"] as const;
+export type EventoDaConta = (typeof EVENTOS_DA_CONTA)[number];
+
+export interface AccountUpdateEvent {
+  kind: "account_update";
+  wabaId: string;
+  evento: EventoDaConta;
+  /** O número citado no evento, como veio; `null` quando o corpo não traz. */
+  phoneNumber: string | null;
+}
+
 export type MetaWebhookEvent =
+  | AccountUpdateEvent
   | TemplateEvent
   | MessageStatusEvent
   | InboundMessageEvent
@@ -621,6 +642,18 @@ export function parseMetaWebhook(envelope: MetaWebhookEnvelope): MetaWebhookEven
             // `remove` vem sem nome de propósito — ver `AppContactSyncEvent`.
             name: str(contato.full_name) ?? str(contato.first_name),
             action: str(raw.action) ?? "add",
+          });
+        }
+        continue;
+      }
+      if (change.field === "account_update") {
+        const evento = str(v.event);
+        if (evento && (EVENTOS_DA_CONTA as readonly string[]).includes(evento)) {
+          out.push({
+            kind: "account_update",
+            wabaId,
+            evento: evento as EventoDaConta,
+            phoneNumber: str(v.phone_number) ?? null,
           });
         }
         continue;

@@ -286,6 +286,30 @@ function avisoDoDefeito(defeito: DefeitoDoNumero, apelido: string, idioma: Idiom
 export const PREFIXO_EMPURRAO = "PUSH:";
 
 /**
+ * Motivo gravado quando a Meta avisa que o número saiu da coexistência (F2.8):
+ * `meta_conta:PARTNER_REMOVED`, `meta_conta:ACCOUNT_OFFBOARDED`. Mora aqui, e
+ * não no módulo do evento, porque o aviso abaixo e a varredura leem o mesmo
+ * prefixo; ver `lib/channels/meta/saida-da-coexistencia.ts`.
+ */
+export const PREFIXO_DA_SAIDA_DA_CONTA = "meta_conta:";
+
+/** O aviso da saída da coexistência: diz o que aconteceu e qual botão resolve. */
+function avisoDaSaidaDaConta(evento: string, apelido: string): AvisoDeConexao {
+  const peloApp = evento === "PARTNER_REMOVED";
+  return {
+    kind: "channel_number_alert",
+    severity: "critical",
+    title: peloApp
+      ? `WhatsApp "${apelido}" foi desconectado do CRM pelo app WhatsApp Business`
+      : `WhatsApp "${apelido}" parou de enviar pela API oficial`,
+    body: peloApp
+      ? "O número foi desconectado no app WhatsApp Business do celular. Nenhuma mensagem sai por esta conexão até reconectar: abra Conexões e use o botão Conectar com o Facebook."
+      : "A Meta suspendeu o envio porque o número trocou de aparelho ou o app WhatsApp Business foi reinstalado. Costuma voltar sozinho em alguns minutos; se não voltar, abra Conexões e use o botão Conectar com o Facebook.",
+    episodio: `META_CONTA_${evento}`,
+  };
+}
+
+/**
  * Quantas observações SEGUIDAS de queda antes de acreditar nela.
  *
  * ─── O defeito que isto existe para impedir ─────────────────────────────────
@@ -483,6 +507,10 @@ export function avisoDaConexao(
       body: "Enquanto isso não acontecer, nenhuma mensagem entra nem sai por esta conexão.",
       episodio: status,
     };
+  }
+
+  if (status === "FAILED" && saude.detail?.startsWith(PREFIXO_DA_SAIDA_DA_CONTA)) {
+    return avisoDaSaidaDaConta(saude.detail.slice(PREFIXO_DA_SAIDA_DA_CONTA.length), apelido);
   }
 
   return {

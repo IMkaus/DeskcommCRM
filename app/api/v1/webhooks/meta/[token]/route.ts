@@ -33,6 +33,7 @@ import { comIdDaRequisicao, fail } from "@/lib/api/wrappers";
 import { appDaMeta } from "@/lib/channels/meta/app";
 import { lerEnvelopeMeta } from "@/lib/channels/meta/envelope";
 import { aplicarEventoDoModelo, MODELO_REENTREGAR } from "@/lib/channels/meta/eventos-do-modelo";
+import { aplicarSaidaDaCoexistencia, CONTA_REENTREGAR } from "@/lib/channels/meta/saida-da-coexistencia";
 import {
   arquivarEntregaAceita,
   arquivarEntregaDaMeta,
@@ -358,6 +359,19 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<NextRespons
           phone_number_id: e.phoneNumberId,
         });
       }
+      continue;
+    }
+
+    if (e.kind === "account_update") {
+      // O número saiu (ou voltou) da coexistência: sessão fora do ar com motivo
+      // e aviso, ou religada. Ver `lib/channels/meta/saida-da-coexistencia.ts`.
+      const desfecho = await aplicarSaidaDaCoexistencia(
+        admin,
+        { organizationId: session.organizationId, wabaId: session.wabaId ?? (e.wabaId || null), sessaoDoToken: session.id },
+        { evento: e.evento, phoneNumber: e.phoneNumber },
+      );
+      if (desfecho === CONTA_REENTREGAR) pedirReentrega = true;
+      desfechos.push(desfecho);
       continue;
     }
 

@@ -60,6 +60,7 @@ import {
 import { restartsEsgotados } from "@/lib/channels/starting-preso";
 import { normalizarIdioma, type Idioma } from "@/lib/i18n/idiomas";
 import { ehNomeDeSessaoE2E } from "@/lib/channels/sessoes-e2e";
+import { foraDoArPelaConta } from "@/lib/channels/meta/saida-da-coexistencia";
 import { logger } from "@/lib/logger";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { autorizaCron } from "@/lib/auth/cron-auth";
@@ -377,6 +378,15 @@ async function handle(req: NextRequest): Promise<Response> {
           .update({ last_health_check_at: agora })
           .eq("id", s.id)
           .eq("organization_id", s.organization_id);
+      }
+
+      // O número que a Meta tirou da coexistência (F2.8) continua respondendo ao
+      // `GET` desta pergunta. Seguir adiante religaria a sessão em até 5
+      // minutos, trocaria o aviso específico pelo genérico e apagaria o motivo.
+      // Quem desfaz é o `ACCOUNT_RECONNECTED` ou o botão de reconectar.
+      if (foraDoArPelaConta(s.status_reason)) {
+        desfechos.fora_do_ar_pela_conta = (desfechos.fora_do_ar_pela_conta ?? 0) + 1;
+        continue;
       }
 
       // ─── UMA pergunta que falha não é uma conexão caída ──────────────────
