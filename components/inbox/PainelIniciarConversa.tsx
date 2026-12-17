@@ -83,6 +83,7 @@ import {
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { apiClient } from "@/lib/api/client";
+import { ApiError } from "@/lib/api/types";
 import { elegiveisParaConversaNova } from "@/lib/channels/conversa-nova";
 import { aJanelaRegulatoriaSeAplica, canalAceitaTextoLivreAgora } from "@/lib/channels/janela";
 import { fonteDeTemplates } from "@/lib/channels/templates-fonte";
@@ -463,6 +464,8 @@ export function IniciarConversaDialog({
                 t,
               ),
             });
+          } else if (parada === "pausa") {
+            toast.info(t("O canal pediu uma pausa — a mensagem sai sozinha em seguida."));
           } else if (parada === "sem_conexao" || parada === "nao_configurado") {
             toast.error(tituloDaFalha, {
               description:
@@ -471,10 +474,13 @@ export function IniciarConversaDialog({
                   : t("O número desta conversa não está pronto para enviar. A mensagem ficou parada na conversa e não foi enviada."),
             });
           }
-        } catch {
+        } catch (e) {
           // A conversa existe: perder a primeira frase é ruim, perder a tela é
-          // pior. O erro é dito, e o atendente continua onde precisa estar.
-          toast.error(tituloDaFalha);
+          // pior. O erro é dito COM o motivo do servidor (ex.: a janela de 24 h
+          // fechada pede modelo), e o atendente continua onde precisa estar.
+          // Texto sem o envelope da casa não foi escrito para a tela.
+          const motivo = e instanceof ApiError && !e.semEnvelope && e.message !== e.code ? e.message : null;
+          toast.error(tituloDaFalha, motivo ? { description: motivo } : undefined);
         }
       } else if (modelo || texto) {
         // Sem dono seu, nada sai — e quem clicou precisa saber que o que

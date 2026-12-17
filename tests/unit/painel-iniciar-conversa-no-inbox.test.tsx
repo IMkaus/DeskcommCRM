@@ -318,6 +318,56 @@ describe("Painel Iniciar conversa no Inbox (#2813)", () => {
     });
   });
 
+  it("a primeira mensagem recusada pelo servidor: a tela diz POR QUÊ, não só que falhou", async () => {
+    // No número oficial a conversa nova está com a janela fechada: o 422 diz
+    // que é preciso um modelo, e engolir isso deixava o atendente sem saber.
+    lerCanaisE([canal({ id: "canal-numero", display_name: "Peças", phone_number: "+5511999990001" })], []);
+    postMock.mockImplementation(async (caminho: string) => {
+      if (caminho.endsWith("/claim")) return { data: {} };
+      throw new ApiError(422, "janela_fechada", undefined, "req-2", "Fora da janela de 24 h: envie um modelo.");
+    });
+
+    await abrirComTelefone("(11) 99999-0001");
+    fireEvent.change(screen.getByLabelText("Primeira mensagem"), { target: { value: "Oi" } });
+    fireEvent.click(screen.getByRole("button", { name: "Criar conversa" }));
+
+    await waitFor(() => expect(pushMock).toHaveBeenCalledWith("/app/inbox?id=conv-9"));
+    expect(toastError).toHaveBeenCalledWith("A conversa abriu, mas a primeira mensagem não pôde ser enviada.", {
+      description: "Fora da janela de 24 h: envie um modelo.",
+    });
+  });
+
+  it("resposta sem o envelope da casa não vira descrição: o texto cru não é para a tela", async () => {
+    lerCanaisE([canal({ id: "canal-numero", display_name: "Peças", phone_number: "+5511999990001" })], []);
+    postMock.mockImplementation(async (caminho: string) => {
+      if (caminho.endsWith("/claim")) return { data: {} };
+      throw new ApiError(502, "http_502", undefined, "req-3", "<html>Bad Gateway</html>", true);
+    });
+
+    await abrirComTelefone("(11) 99999-0001");
+    fireEvent.change(screen.getByLabelText("Primeira mensagem"), { target: { value: "Oi" } });
+    fireEvent.click(screen.getByRole("button", { name: "Criar conversa" }));
+
+    await waitFor(() => expect(pushMock).toHaveBeenCalledWith("/app/inbox?id=conv-9"));
+    expect(toastError).toHaveBeenCalledWith("A conversa abriu, mas a primeira mensagem não pôde ser enviada.", undefined);
+  });
+
+  it("a primeira mensagem ficou na pausa do canal: a tela diz que sai sozinha", async () => {
+    lerCanaisE([canal({ id: "canal-numero", display_name: "Peças", phone_number: "+5511999990001" })], []);
+    postMock.mockImplementation(async (caminho: string) => {
+      if (caminho.endsWith("/claim")) return { data: {} };
+      return { data: { status: "queued", metadata: { queued_reason: "zernio_throttled" } } };
+    });
+
+    await abrirComTelefone("(11) 99999-0001");
+    fireEvent.change(screen.getByLabelText("Primeira mensagem"), { target: { value: "Oi" } });
+    fireEvent.click(screen.getByRole("button", { name: "Criar conversa" }));
+
+    await waitFor(() => expect(pushMock).toHaveBeenCalledWith("/app/inbox?id=conv-9"));
+    expect(toastError).not.toHaveBeenCalled();
+    expect(toastInfo).toHaveBeenCalledWith("O canal pediu uma pausa — a mensagem sai sozinha em seguida.");
+  });
+
   it("409 com a conversa de OUTRO atendente: a primeira mensagem não sai e o dono é nomeado", async () => {
     lerCanaisE([canal({ id: "canal-numero", display_name: "Peças", phone_number: "+5511999990001" })], []);
     const conflito = new ApiError(409, "state_conflict", undefined, "req-2");

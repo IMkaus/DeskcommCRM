@@ -156,6 +156,7 @@ export const TEXTOS_MODELOS_OFICIAIS = {
   "Usar resposta rápida": { es: "Usar respuesta rápida" },
   "A conversa abriu, mas o modelo não foi enviado.": { es: "La conversación se abrió, pero la plantilla no se envió." },
   "O canal pediu uma pausa — o modelo sai sozinho em seguida.": { es: "El canal pidió una pausa: la plantilla sale sola enseguida." },
+  "O canal pediu uma pausa — a mensagem sai sozinha em seguida.": { es: "El canal pidió una pausa: el mensaje sale solo enseguida." },
   "O número desta conversa está sem conexão. O modelo ficou parado na conversa e não foi enviado.": { es: "El número de esta conversación está sin conexión. La plantilla quedó detenida en la conversación y no se envió." },
   "O número desta conversa não está pronto para enviar. O modelo ficou parado na conversa e não foi enviado.": { es: "El número de esta conversación no está listo para enviar. La plantilla quedó detenida en la conversación y no se envió." },
   "O número desta conversa está sem conexão. A mensagem ficou parada na conversa e não foi enviada.": { es: "El número de esta conversación está sin conexión. El mensaje quedó detenido en la conversación y no se envió." },
