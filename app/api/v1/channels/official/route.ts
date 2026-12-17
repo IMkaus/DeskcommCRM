@@ -34,6 +34,7 @@ import { metaGraphBase } from "@/lib/channels/meta/credentials";
 import { graphBaseUrl } from "@/lib/channels/meta/graph-base";
 import { gravarCanalOficial } from "@/lib/channels/meta/gravar-canal-oficial";
 import { ORIGEM_DO_TOKEN_MANUAL, lerOrigemDaConexao } from "@/lib/channels/meta/origem-da-conexao";
+import { CAMPOS_DO_WEBHOOK_DA_META } from "@/lib/channels/meta/campos-do-webhook";
 import { COLUNAS_DO_DESFECHO_DO_WEBHOOK } from "@/lib/channels/meta/webhook-da-sessao";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { basePublicaDoWebhookMeta } from "@/lib/webhooks/url-publica";
@@ -188,18 +189,9 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
           // link de `/admin/google` na Agenda. Para o admin de um tenant qualquer
           // o link seria um 404; a tela diz a ele quem procurar.
           configurarEm: authz.user.is_platform_admin && !authz.user.support ? "/admin/meta" : null,
-          // `smb_message_echoes`: o que a empresa manda pelo app WhatsApp Business
-          // num número em coexistência. Sem coexistência a Meta não o envia, então
-          // assinar é inofensivo para quem não usa.
-          // `smb_app_state_sync`: o que a empresa faz no ENDEREÇO do app (contato
-          // criado/editado), que vira cadastro no CRM. Mesma régua: sem
-          // coexistência a Meta não envia.
-          fields: [
-            "messages",
-            "message_template_status_update",
-            "smb_message_echoes",
-            "smb_app_state_sync",
-          ],
+          // A lista inteira do que o CRM lê, com o porquê de cada campo, mora
+          // numa constante só (F2.10) — a mesma que o runbook mostra.
+          fields: [...CAMPOS_DO_WEBHOOK_DA_META],
         }
       : null,
     /**
