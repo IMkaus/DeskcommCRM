@@ -25,6 +25,8 @@ vi.mock("@tanstack/react-query", () => ({
 vi.mock("@/hooks/inbox/useSendMessage", () => ({ useSendMessage: () => ({ mutate, isPending: false }) }));
 vi.mock("@/hooks/auth/AuthProvider", () => ({ usePermission: () => estado.admin }));
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn(), info: vi.fn() } }));
+const patch = vi.fn(async () => ({}));
+vi.mock("@/lib/api/client", () => ({ apiClient: { get: vi.fn(), patch: (...a: unknown[]) => patch(...(a as [])) } }));
 // Rótulo neutro: a cerca `lint:channels` proíbe nomear o canal fora de lib/channels.
 vi.mock("@/lib/channels/templates-fonte", () => ({
   fonteDeTemplates: () => "oficial",
@@ -110,6 +112,16 @@ describe("SeletorDeModelo — estados", () => {
     seletor();
     expect(screen.getByText("Peça a quem administra a conta para criar um modelo.")).toBeInTheDocument();
     expect(screen.queryByRole("link")).toBeNull();
+  });
+
+  it("no número oficial, só os modelos DESTA conta: os de outra conexão a Meta recusaria", () => {
+    lista([
+      { ...CONFIRMAR, daConexao: true },
+      { ...PROMO, daConexao: false },
+    ]);
+    seletor();
+    expect(screen.getByRole("button", { name: /Confirmar consulta/ })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Promo natal/ })).toBeNull();
   });
 
   it("cada item: nome legível, categoria em linguagem simples e começo do texto", () => {
@@ -298,6 +310,26 @@ describe("EnviarModeloDialog", () => {
     expect(toast.error).not.toHaveBeenCalled();
     expect(toast.info).toHaveBeenCalledWith("O canal pediu uma pausa — o modelo sai sozinho em seguida.");
     expect(aoMudarAberto).toHaveBeenCalledWith(false);
+  });
+
+  it("pausa do canal não perde o link marcado para salvar no modelo", async () => {
+    estado.admin = true;
+    lista([{ ...PROMO, midia: undefined, savedValues: {} }]);
+    patch.mockClear();
+    abrir();
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: /Promo natal/ }));
+    await user.type(screen.getByLabelText(/Link da imagem/), "https://arquivos.exemplo/natal.jpg");
+    for (const campo of screen.getAllByRole("textbox")) {
+      if (!(campo as HTMLInputElement).value) await user.type(campo, "NATAL10");
+    }
+    await user.click(screen.getByLabelText("Salvar este link no modelo"));
+    await user.click(screen.getByRole("button", { name: "Enviar modelo" }));
+    const { onSuccess } = mutate.mock.calls.at(-1)![1] as { onSuccess: (r: unknown) => void };
+    await act(async () =>
+      onSuccess({ data: { status: "queued", metadata: { queued_reason: "zernio_throttled" } } }),
+    );
+    expect(patch).toHaveBeenCalledTimes(1);
   });
 
   it("botão desabilitado enquanto falta campo", async () => {

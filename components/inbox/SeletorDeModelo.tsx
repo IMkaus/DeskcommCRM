@@ -141,7 +141,10 @@ export function SeletorDeModelo({
     );
   }
 
-  const todos = consulta.data?.data.templates ?? [];
+  // `daConexao: false` é a rota oficial dizendo "este é de outra conexão da
+  // empresa": a Meta recusaria o envio por este número. As outras fontes não
+  // mandam o campo e ficam como estão.
+  const todos = (consulta.data?.data.templates ?? []).filter((m) => m.daConexao !== false);
   const aprovados = todos.filter(aprovado);
 
   if (aprovados.length === 0) {
@@ -378,6 +381,8 @@ export function useEnviarModelo() {
             // pelo canal é reenviada sozinha; as outras ficam paradas na conversa.
             const parada = paradaDoEnvio(enviada);
             if (parada === "pausa") {
+              // O servidor aceitou e reenvia sozinho: o link marcado vale.
+              salvarNoModelo(escolha);
               toast.info(t("O canal pediu uma pausa — o modelo sai sozinho em seguida."));
               return resolve(true);
             }

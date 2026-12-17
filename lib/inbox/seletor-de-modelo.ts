@@ -33,6 +33,8 @@ export interface ModeloDaConversa {
   campos?: CamposDoModelo | null;
   /** O arquivo do cabeçalho guardado no CRM: o servidor o usa, ninguém cola link. */
   midia?: { url: string; mime: string } | null;
+  /** Só a rota oficial manda: `false` = modelo de outra conexão da empresa. */
+  daConexao?: boolean;
 }
 
 export type TipoDoCampo = "texto" | "link";
