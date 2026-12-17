@@ -79,6 +79,9 @@ export const LIMITE_RODAPE = LIMITES_DO_MODELO.rodape;
 export const LIMITE_BOTOES = 3;
 
 
+/** Os formatos de mídia que o cabeçalho de um modelo aceita. Áudio não existe na Meta. */
+export type FormatoDeMidia = "IMAGE" | "VIDEO" | "DOCUMENT";
+
 export type TipoDeBotao = "quick_reply" | "url" | "phone_number";
 
 export interface BotaoDaDefinicao {
@@ -192,7 +195,11 @@ export function montarComponents(input: {
   body: string;
   footer?: string | null;
   exemplos: string[];
-  cabecalho?: { texto?: string | null; midiaUrl?: string | null } | null;
+  cabecalho?: {
+    texto?: string | null;
+    midiaUrl?: string | null;
+    midiaFormato?: FormatoDeMidia;
+  } | null;
   botoes?: BotaoDaDefinicao[];
 }): unknown[] {
   const n = contarVariaveis(input.body);
@@ -209,7 +216,7 @@ export function montarComponents(input: {
     // (`lib/channels/meta/midia-do-modelo.ts`, #6177) — a tela não sabe a fonte.
     components.push({
       type: "HEADER",
-      format: "IMAGE",
+      format: input.cabecalho?.midiaFormato ?? "IMAGE",
       example: { header_handle: [midia] },
     });
   } else if (tituloTexto) {
@@ -262,6 +269,7 @@ export function montarComponents(input: {
 export function paraFormulario(c: ConteudoDaDefinicao): {
   cabecalho: string;
   midiaUrl: string;
+  midiaFormato: FormatoDeMidia;
   corpo: string;
   rodape: string;
   exemplos: string[];
@@ -271,6 +279,8 @@ export function paraFormulario(c: ConteudoDaDefinicao): {
   return {
     cabecalho: c.header?.formato === "TEXT" ? (c.header.texto ?? "") : "",
     midiaUrl: c.header && c.header.formato !== "TEXT" ? (c.header.midiaUrl ?? "") : "",
+    midiaFormato:
+      c.header?.formato === "VIDEO" || c.header?.formato === "DOCUMENT" ? c.header.formato : "IMAGE",
     corpo: c.body ?? "",
     rodape: c.footer ?? "",
     exemplos: c.exemplos ?? [],

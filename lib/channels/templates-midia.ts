@@ -1,5 +1,5 @@
 /**
- * A IMAGEM DO CABEÇALHO de uma definição aprovada — a lógica, uma vez só.
+ * O ARQUIVO DO CABEÇALHO de uma definição aprovada — a lógica, uma vez só.
  *
  * ─── Por que não mora na rota ──────────────────────────────────────────────
  *
@@ -39,16 +39,24 @@ import type { NextRequest } from "next/server";
 
 import { fail, ok } from "@/lib/api/wrappers";
 import { requireRole } from "@/lib/auth/require-role";
-import { extensaoDe, farejarTipo, pareceSvg } from "@/lib/branding/logo-arquivo";
+import { pareceSvg } from "@/lib/branding/logo-arquivo";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { logger } from "@/lib/logger";
 import { createAdminClient } from "@/lib/supabase/admin";
+
+import {
+  ARQUIVOS_DO_CABECALHO,
+  ehMimeDoCabecalho,
+  farejarArquivoDoCabecalho,
+  type MimeDoCabecalho,
+} from "./arquivo-do-modelo";
 
 /** A revisão leva até 24h; a margem tem de caber num feriado. */
 const VALIDADE_SEGUNDOS = 7 * 24 * 60 * 60;
 
 /**
- * Só imagem, e só os formatos que a plataforma aceita no cabeçalho.
+ * O que cada fonte aceita no cabeçalho. Imagem em todas; vídeo MP4 e PDF só no
+ * canal oficial, porque a tradução do parceiro não os conhece.
  *
  * Recusar aqui é melhor que deixar subir: o arquivo iria para o storage, a
  * definição seria criada, e a recusa chegaria horas depois falando de um
@@ -56,12 +64,12 @@ const VALIDADE_SEGUNDOS = 7 * 24 * 60 * 60;
  *
  * O conjunto é consultado DUAS vezes, e as duas importam: contra o `type` que o
  * navegador declarou (barato, descarta o engano honesto) e contra o tipo
- * FAREJADO nos bytes (`farejarTipo`), que é o que decide. O rótulo é do cliente
+ * FAREJADO nos bytes, que é o que decide. O rótulo é do cliente
  * e mente quando quer — um SVG renomeado para `.png` passava pela primeira
  * peneira e chegava ao storage com `contentType: image/png`.
  */
-const TIPOS = new Set(["image/jpeg", "image/png"]);
-const TAMANHO_MAX = 5 * 1024 * 1024;
+const IMAGENS: readonly MimeDoCabecalho[] = ["image/jpeg", "image/png"];
+const TODOS = Object.keys(ARQUIVOS_DO_CABECALHO) as MimeDoCabecalho[];
 
 /**
  * O handler das rotas de mídia do cabeçalho (parceiro e canal oficial).
@@ -70,7 +78,11 @@ const TAMANHO_MAX = 5 * 1024 * 1024;
  * chamar este handler: é lá que `tests/unit/suporte-cobertura-de-efeitos.test.ts`
  * a procura, e uma rota nova que reexportasse o handler sem ela passaria calada.
  */
-export async function subirImagemDoCabecalho(req: NextRequest): Promise<Response> {
+export async function subirMidiaDoCabecalho(
+  req: NextRequest,
+  aceita: "imagem" | "todas",
+): Promise<Response> {
+  const TIPOS = new Set<string>(aceita === "todas" ? TODOS : IMAGENS);
   const requestId = randomUUID();
 
   const authz = await requireRole("agent", { requestId, resource: "channel_templates" });
@@ -84,18 +96,33 @@ export async function subirImagemDoCabecalho(req: NextRequest): Promise<Response
     return fail("validation_failed", t("Campo 'file' (multipart) obrigatório."), 422, { requestId });
   }
 
-  if (file.size > TAMANHO_MAX) {
-    return fail("payload_too_large", t("A imagem precisa ter até 5 MB."), 413, { requestId });
+  const mime = file.type || "application/octet-stream";
+  if (!TIPOS.has(mime) || !ehMimeDoCabecalho(mime)) {
+    return fail(
+      "unsupported_media_type",
+      aceita === "todas"
+        ? t("O cabeçalho aceita imagem JPG ou PNG, vídeo MP4 ou PDF. A Meta não aceita áudio em modelo.")
+        : t("O cabeçalho aceita imagem JPG ou PNG."),
+      415,
+      { requestId },
+    );
   }
 
-  const mime = file.type || "application/octet-stream";
-  if (!TIPOS.has(mime)) {
-    return fail("unsupported_media_type", t("O cabeçalho aceita imagem JPG ou PNG."), 415, { requestId });
+  const TAMANHO_MAX = ARQUIVOS_DO_CABECALHO[mime].teto;
+  if (file.size > TAMANHO_MAX) {
+    return fail(
+      "payload_too_large",
+      mime.startsWith("image/") ? t("A imagem precisa ter até 5 MB.") : t("O vídeo ou PDF precisa ter até 16 MB."),
+      413,
+      { requestId },
+    );
   }
 
   const bytes = new Uint8Array(await file.arrayBuffer());
-  const tipoReal = farejarTipo(bytes);
-  if (!tipoReal || !TIPOS.has(tipoReal)) {
+  const tipoReal = farejarArquivoDoCabecalho(bytes);
+  // O tamanho foi conferido pela régua do tipo DECLARADO: uma imagem de 12 MB
+  // rotulada de vídeo passaria. Só vale o rótulo do mesmo formato.
+  if (!tipoReal || ARQUIVOS_DO_CABECALHO[tipoReal].formato !== ARQUIVOS_DO_CABECALHO[mime].formato) {
     if (pareceSvg(bytes)) {
       return fail(
         "unsupported_media_type",
@@ -106,13 +133,15 @@ export async function subirImagemDoCabecalho(req: NextRequest): Promise<Response
     }
     return fail(
       "unsupported_media_type",
-      t("O cabeçalho aceita imagem JPG ou PNG válida."),
+      mime.startsWith("image/")
+        ? t("O cabeçalho aceita imagem JPG ou PNG válida.")
+        : t("Este arquivo não é um MP4 ou PDF válido."),
       415,
       { requestId },
     );
   }
 
-  const ext = extensaoDe(tipoReal);
+  const { ext } = ARQUIVOS_DO_CABECALHO[tipoReal];
   const caminho = `${org.orgId}/templates/${randomUUID()}.${ext}`;
   const admin = createAdminClient();
 
@@ -121,7 +150,7 @@ export async function subirImagemDoCabecalho(req: NextRequest): Promise<Response
     .upload(caminho, Buffer.from(bytes), { contentType: tipoReal, upsert: false });
   if (erroUp) {
     logger.error("[templates/media] upload falhou", { detail: erroUp.message, requestId });
-    return fail("internal_error", "Erro ao subir a imagem.", 500, { requestId });
+    return fail("internal_error", "Erro ao subir o arquivo.", 500, { requestId });
   }
 
   const { data: assinada, error: erroUrl } = await admin.storage
@@ -132,8 +161,8 @@ export async function subirImagemDoCabecalho(req: NextRequest): Promise<Response
       detail: erroUrl?.message ?? "sem url",
       requestId,
     });
-    return fail("internal_error", "Erro ao preparar o link da imagem.", 500, { requestId });
+    return fail("internal_error", "Erro ao preparar o link do arquivo.", 500, { requestId });
   }
 
-  return ok({ url: assinada.signedUrl, path: caminho }, { requestId });
+  return ok({ url: assinada.signedUrl, path: caminho, mime: tipoReal }, { requestId });
 }

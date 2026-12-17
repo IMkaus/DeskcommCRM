@@ -46,13 +46,17 @@ import { metaCloudTemplateOps } from "@/lib/channels/meta/templates";
 import { normalizeRejectedReason } from "@/lib/channels/meta/webhook";
 import { deriveTemplateContract, describeAddress } from "@/lib/channels/meta/template-contract";
 import { slotKey } from "@/lib/channels/meta/build-components";
-import { syncTemplates } from "@/lib/channels/meta/template-sync";
+import { syncTemplates, type SyncCounts } from "@/lib/channels/meta/template-sync";
+import { BUCKET_DOS_MODELOS, midiaGuardada } from "@/lib/channels/arquivo-do-modelo";
+import { CAMPOS_DO_MODELO, camposDoModelo, type CampoId, type CamposDoModelo } from "@/lib/channels/meta/campos-do-modelo";
+import { camposBatemComOCorpo, gravarModeloCriado, gravarModeloEditado } from "@/lib/channels/meta/modelo-no-espelho";
 import { mesclarValoresSalvos } from "@/lib/channels/meta/valores-salvos";
 import { erroDePermissaoDeGestao, recusaDeConteudoDoModelo } from "@/lib/channels/templates-graph";
 import { problemasDoModelo, textoDoProblema } from "@/lib/channels/limites-do-modelo";
 import { lerConteudo } from "@/lib/channels/template-conteudo";
 import { traduzir } from "@/lib/i18n/dicionario";
 import type { Idioma } from "@/lib/i18n/idiomas";
+import { logger } from "@/lib/logger";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 export const dynamic = "force-dynamic";
@@ -104,6 +108,37 @@ export interface TemplateView {
    * aparece na lista, mas editar/apagar aqui miraria a WABA oficial pelo nome.
    */
   daConexao: boolean;
+  /** Número da variável → campo do passo a passo. `null` = modelo feito fora dele. */
+  campos: CamposDoModelo | null;
+  /** A categoria que se pediu, quando a Meta a trocou: a tela mostra as duas. */
+  categoriaAnterior: string | null;
+  categoriaMudouEm: string | null;
+  /** O arquivo do cabeçalho guardado aqui. Sem ele, quem envia escolhe um. */
+  midia: { url: string; mime: string } | null;
+}
+
+/**
+ * Os arquivos guardados, com link para a tela mostrar. O link também é o que a
+ * edição devolve: o servidor extrai dele o caminho, então vencer não atrapalha.
+ */
+async function assinarMidias(
+  admin: ReturnType<typeof createAdminClient>,
+  caminhos: string[],
+): Promise<Map<string, string>> {
+  if (caminhos.length === 0) return new Map();
+  const { data, error } = await admin.storage.from(BUCKET_DOS_MODELOS).createSignedUrls(caminhos, 24 * 60 * 60);
+  // Sem o link a lista continua útil (o texto está todo lá); só a prévia perde a mídia.
+  if (error) logger.warn("[templates] não assinei as mídias dos modelos", { detail: error.message });
+  return new Map((data ?? []).flatMap((d) => (d.path && d.signedUrl ? [[d.path, d.signedUrl] as const] : [])));
+}
+
+/** A definição com o NOSSO link no cabeçalho: o da Meta vence em dias e não volta para ela. */
+function comMidiaNossa(components: unknown[], url: string | undefined): unknown[] {
+  if (!url) return components;
+  return components.map((c) => {
+    const o = c as { type?: unknown; example?: object };
+    return String(o.type).toUpperCase() === "HEADER" ? { ...o, example: { ...o.example, header_handle: [url] } } : c;
+  });
 }
 
 /** Textos com placeholder, achatados (inclui os de dentro de card de carrossel). */
@@ -163,7 +198,7 @@ export async function GET(): Promise<NextResponse> {
   const { data, error } = await admin
     .from("meta_templates")
     .select(
-      "name, language, status, category, rejected_reason, quality_score, parameter_format, contract_hash, components, synced_at, saved_values, channel_session_id, waba_id",
+      "name, language, status, category, rejected_reason, quality_score, parameter_format, contract_hash, components, synced_at, saved_values, channel_session_id, waba_id, field_map, previous_category, category_changed_at, header_media_path, header_media_mime",
     )
     .eq("organization_id", r.orgId)
     .order("status")
@@ -171,7 +206,12 @@ export async function GET(): Promise<NextResponse> {
 
   if (error) return fail("internal_error", error.message, 500, { requestId });
 
+  const midias = new Map((data ?? []).map((row) => [row, midiaGuardada(row)]));
+  const links = await assinarMidias(admin, [...midias.values()].flatMap((m) => (m ? [m.path] : [])));
+
   const templates: TemplateView[] = (data ?? []).map((row) => {
+    const midia = midias.get(row);
+    const url = midia ? links.get(midia.path) : undefined;
     const contrato = deriveTemplateContract({
       name: row.name,
       language: row.language,
@@ -205,7 +245,7 @@ export async function GET(): Promise<NextResponse> {
       // sem preencher nada. O seletor da janela fechada monta o corpo da
       // mensagem a partir daqui; sem o campo, ele caía no NOME TÉCNICO do
       // modelo e era isso que o cliente recebia.
-      components: (row.components as unknown[]) ?? [],
+      components: comMidiaNossa((row.components as unknown[]) ?? [], url),
       // Filtrado pelo contrato de HOJE: link salvo para um cabeçalho que deixou
       // de ser mídia não pode pré-preencher nada.
       savedValues: (() => {
@@ -215,6 +255,10 @@ export async function GET(): Promise<NextResponse> {
       // A mesma régua de `linhasDoModeloNaConexao`: linha oficial = sem conexão
       // e com a WABA desta sessão.
       daConexao: !!sessao?.wabaId && row.channel_session_id === null && row.waba_id === sessao.wabaId,
+      campos: camposDoModelo(row.components, row.field_map),
+      categoriaAnterior: row.previous_category ?? null,
+      categoriaMudouEm: row.category_changed_at ?? null,
+      midia: midia && url ? { url, mime: midia.mime } : null,
     };
   });
 
@@ -234,6 +278,13 @@ export async function GET(): Promise<NextResponse> {
  * formato e devolve o motivo; aqui só se garante a forma e o vocabulário fechado
  * da categoria.
  */
+const camposSchema = z
+  .record(
+    z.string().regex(/^[1-9]\d?$/),
+    z.enum(CAMPOS_DO_MODELO.map((c) => c.id) as [CampoId, ...CampoId[]]),
+  )
+  .nullish();
+
 const corpoSchema = z.discriminatedUnion("acao", [
   z.object({ acao: z.literal("sincronizar") }),
   z.object({
@@ -242,8 +293,11 @@ const corpoSchema = z.discriminatedUnion("acao", [
     language: z.string().trim().min(2).max(15),
     category: z.enum(["AUTHENTICATION", "MARKETING", "UTILITY"]).default("UTILITY"),
     components: z.array(z.record(z.string(), z.unknown())).min(1).max(10),
+    campos: camposSchema,
   }),
-  acaoEditarSchema,
+  // Sem a chave `campos`, o mapa que existe é preservado se o texto mantiver as
+  // mesmas variáveis; `null` o descarta.
+  acaoEditarSchema.extend({ campos: camposSchema }),
   acaoApagarSchema,
 ]);
 
@@ -294,6 +348,13 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     return fail("validation_failed", t("Faltam nome, idioma ou conteúdo."), 422, { requestId });
   }
   const corpo = parsed.data;
+  const wabaId = sessao.wabaId;
+  const alvo = (m: { name: string; language: string }) => ({
+    organizationId: r.orgId,
+    wabaId,
+    name: m.name,
+    language: m.language,
+  });
 
   /**
    * OS LIMITES E O EXEMPLO DE CADA VARIÁVEL SÃO CONFERIDOS AQUI (#3635).
@@ -330,7 +391,29 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
         },
       });
     }
+    if (corpo.campos && !camposBatemComOCorpo(corpo.components, corpo.campos)) {
+      return fail("validation_failed", t("Os campos não batem com as variáveis do texto."), 422, {
+        requestId,
+        details: { campo: "campos" },
+      });
+    }
   }
+
+  // Depois do `ok` da Meta o modelo EXISTE. Falha nossa dali em diante não pode
+  // virar "não deu": a pessoa criaria de novo e receberia "nome já usado".
+  let incompleto = false;
+  const semDerrubar = async (o_que: string, passo: () => Promise<void>) => {
+    try {
+      await passo();
+    } catch (err) {
+      incompleto = true;
+      logger.error(`[templates] ${o_que} falhou depois de a Meta aceitar`, {
+        organizationId: r.orgId,
+        requestId,
+        detail: err instanceof Error ? err.message : String(err),
+      });
+    }
+  };
 
   try {
     // A gestão (editar/apagar) precisa do `sessionRef` desta conexão: no canal
@@ -369,6 +452,12 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
         requestId,
         metadata: { name: corpo.name, language: corpo.language },
       });
+      if (corpo.acao === "editar") {
+        const { components, campos } = corpo;
+        await semDerrubar("gravar a edição", () =>
+          gravarModeloEditado(createAdminClient(), alvo(corpo), { components, campos }),
+        );
+      }
     }
 
     if (corpo.acao === "criar") {
@@ -393,6 +482,10 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
         requestId,
         metadata: { name: corpo.name, language: corpo.language },
       });
+      const { category, components, campos } = corpo;
+      await semDerrubar("gravar o modelo novo", () =>
+        gravarModeloCriado(createAdminClient(), alvo(corpo), { category, components, campos: campos ?? null }),
+      );
     }
 
     // Sincroniza sempre — inclusive depois de criar: a definição nasce em
@@ -400,13 +493,20 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     // isso ele criaria a mesma de novo, achando que não salvou. Depois de
     // editar, é isso que traz o estado de volta para PENDING; depois de apagar,
     // a linha já saiu do espelho (a plataforma não a devolve).
-    const counts = await syncTemplates({
+    const entrada = {
       organizationId: r.orgId,
       wabaId: sessao.wabaId,
       token: creds.token,
       graphVersion: creds.graphVersion,
+    };
+    if (corpo.acao === "sincronizar") return ok(await syncTemplates(entrada));
+
+    let counts: SyncCounts = { inserted: 0, updated: 0, unchanged: 0, disabled: 0 };
+    const recemGravado = corpo.acao === "apagar" ? undefined : { name: corpo.name, language: corpo.language };
+    await semDerrubar("sincronizar", async () => {
+      counts = await syncTemplates({ ...entrada, recemGravado });
     });
-    return ok(counts);
+    return ok({ ...counts, ...(incompleto ? { incompleto } : {}) });
   } catch (err) {
     const msg = err instanceof Error ? err.message : "sync_failed";
     // Permissão de gestão de modelo (`whatsapp_business_management`) é problema

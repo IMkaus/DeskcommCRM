@@ -203,6 +203,10 @@ const SITES: { arquivo: string; fronteira: string; papel?: "gerador" | "validado
   // o handler. A chave é a de antes: `{org}/templates/{uuid}.{jpg|png}`, com a
   // extensão vinda da ASSINATURA dos bytes.
   { arquivo: "lib/channels/templates-midia.ts", fronteira: "storage.chave-de-objeto" },
+  // A mídia de exemplo que o sincronizar traz da Meta: mesma chave da linha de
+  // cima, com uuid gerado aqui e extensão da assinatura dos bytes. Nem o nome do
+  // modelo nem o link da Meta entram nela.
+  { arquivo: "lib/channels/meta/midia-de-exemplo.ts", fronteira: "storage.chave-de-objeto" },
   // A nota de voz do agente (`uploadDeVoz`): `{org}/{conversa}/voz-agente-{jobId}-{seq}.mp3`
   // — org e conversa do turno, jobId uuid da fila, seq inteiro do turno. Nada de
   // texto do cliente nem do modelo entra na chave.

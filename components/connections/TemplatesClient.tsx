@@ -295,6 +295,7 @@ export function TemplatesClient() {
             // A imagem do cabeçalho é guardada no NOSSO storage — a rota é a
             // mesma para qualquer canal, com o caminho desta fonte.
             rotaDeMidia="/api/v1/channels/templates/media"
+            midias="todas"
             onEnviar={(corpo) => gestao.mutate(corpo)}
           />
         </div>

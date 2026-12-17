@@ -15,8 +15,10 @@
  */
 import { createAdminClient } from "@/lib/supabase/admin";
 
+import { midiaGuardada } from "../arquivo-do-modelo";
 import { hashContract } from "./contract-hash";
 import { graphBaseUrl } from "./graph-base";
+import { guardarMidiaDeExemplo } from "./midia-de-exemplo";
 import { normalizeRejectedReason as rejectedReason } from "./webhook";
 
 /**
@@ -65,6 +67,9 @@ export interface LocalTemplate {
   status: string;
   contract_hash: string;
   category: string | null;
+  /** O arquivo do cabeçalho já guardado no nosso storage, quando há. */
+  header_media_path?: string | null;
+  header_media_mime?: string | null;
 }
 
 export interface TemplateKey {
@@ -223,6 +228,12 @@ export interface SyncInput {
    * É a VERSÃO que vai na base; o HOST vem do knob da instalação.
    */
   graphVersion: string;
+  /**
+   * O modelo que o CRM acabou de criar ou editar. A lista da Meta pode ainda não
+   * o trazer, e "sumiu da lista" o marcaria como desabilitado segundos depois de
+   * a pessoa criá-lo.
+   */
+  recemGravado?: TemplateKey;
 }
 
 const FIELDS =
@@ -272,7 +283,7 @@ export async function syncTemplates(input: SyncInput): Promise<SyncCounts> {
 
   const { data: existing, error: readError } = await db
     .from("meta_templates")
-    .select("name, language, status, contract_hash, category")
+    .select("name, language, status, contract_hash, category, header_media_path, header_media_mime")
     .eq("organization_id", input.organizationId)
     .eq("waba_id", input.wabaId);
   if (readError) throw new Error(`syncTemplates: leitura do espelho falhou — ${readError.message}`);
@@ -304,6 +315,7 @@ export async function syncTemplates(input: SyncInput): Promise<SyncCounts> {
   }
 
   for (const alvo of plano.disable) {
+    if (input.recemGravado && key(alvo) === key(input.recemGravado)) continue;
     const { error } = await db
       .from("meta_templates")
       .update({ status: TEMPLATE_STATUS_DISABLED, synced_at: now, updated_at: now })
@@ -313,6 +325,20 @@ export async function syncTemplates(input: SyncInput): Promise<SyncCounts> {
       .eq("language", alvo.language);
     if (error) throw new Error(`syncTemplates: marcação DISABLED falhou — ${error.message}`);
   }
+
+  const guardados = new Map(((existing ?? []) as LocalTemplate[]).map((e) => [key(e), e]));
+  await guardarMidiaDeExemplo(
+    db,
+    input,
+    rows.filter((r) => {
+      const antes = guardados.get(key(r));
+      return !midiaGuardada({
+        components: r.components,
+        header_media_path: antes?.header_media_path ?? null,
+        header_media_mime: antes?.header_media_mime ?? null,
+      });
+    }),
+  );
 
   return plano.counts;
 }

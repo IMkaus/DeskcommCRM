@@ -1,8 +1,8 @@
 "use client";
 import Image from "next/image";
 
-import { contarVariaveis, type BotaoDaDefinicao } from "@/lib/channels/template-conteudo";
-import { ArrowBendUpLeft, ArrowSquareOut, Checks, Phone } from "@/lib/ui/icons";
+import { contarVariaveis, type BotaoDaDefinicao, type FormatoDeMidia } from "@/lib/channels/template-conteudo";
+import { ArrowBendUpLeft, ArrowSquareOut, Checks, FileText, Phone } from "@/lib/ui/icons";
 import { useT } from "@/hooks/i18n/useT";
 
 /**
@@ -27,12 +27,14 @@ import { useT } from "@/hooks/i18n/useT";
 export function PreviaDaDefinicao({
   cabecalho,
   midiaUrl,
+  midiaFormato = "IMAGE",
   corpo,
   rodape,
   botoes,
 }: {
   cabecalho: string;
   midiaUrl: string;
+  midiaFormato?: FormatoDeMidia;
   corpo: string;
   rodape: string;
   botoes: BotaoDaDefinicao[];
@@ -61,7 +63,15 @@ export function PreviaDaDefinicao({
           // assim que a plataforma do provedor mostra a prévia.
           <div className="max-w-full sm:max-w-[22rem]" data-previa-do-modelo>
             <div className="rounded-lg rounded-tl-none bg-background p-2.5 shadow-sm">
-              {midiaUrl && (
+              {midiaUrl && midiaFormato === "VIDEO" && (
+                <video src={midiaUrl} controls preload="metadata" className="mb-2 w-full rounded-md" />
+              )}
+              {midiaUrl && midiaFormato === "DOCUMENT" && (
+                <p className="mb-2 flex items-center gap-2 rounded-md bg-muted p-3 text-sm">
+                  <FileText size={18} aria-hidden /> {t("Documento PDF")}
+                </p>
+              )}
+              {midiaUrl && midiaFormato === "IMAGE" && (
                 // `unoptimized`: a URL é assinada e temporária, e o otimizador do
                 // Next a buscaria de novo depois de ela expirar.
                 <Image

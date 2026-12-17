@@ -1,5 +1,5 @@
 /**
- * A IMAGEM DO CABEÇALHO de um modelo criado pelo canal OFICIAL DIRETO vira o
+ * O ARQUIVO DO CABEÇALHO de um modelo criado pelo canal OFICIAL DIRETO vira o
  * HANDLE do Resumable Upload antes de sair para a Meta (#6177).
  *
  * ─── O que estava quebrado ─────────────────────────────────────────────────
@@ -24,7 +24,7 @@
  * O link vem no corpo do pedido, isto é, do cliente. Buscar a URL que ele
  * mandou faria do servidor um proxy para qualquer endereço. Aqui o link só
  * serve para EXTRAIR o caminho no bucket, e o caminho só é aceito no formato
- * que a rota de mídia grava (`{org}/templates/{uuid}.{png|jpg}`), com a
+ * que a rota de mídia grava (`{org}/templates/{uuid}.{ext}`, ver `arquivo-do-modelo.ts`), com a
  * organização DO ESCOPO. Caminho de outra organização é recusado antes de ler
  * qualquer byte.
  *
@@ -34,41 +34,10 @@
  */
 import { createAdminClient } from "@/lib/supabase/admin";
 
+import { arquivoDoCabecalho, BUCKET_DOS_MODELOS, caminhoNoStorage } from "../arquivo-do-modelo";
 import { erroDaGraph, ErroDeModelosDaGraph, type CredencialDosModelos } from "../templates-graph";
 
-const BUCKET = "whatsapp-media";
-const MARCA_DO_LINK = `/storage/v1/object/sign/${BUCKET}/`;
 const ROTULO = "meta_template_midia";
-const ARQUIVO = /^[0-9a-f-]{36}\.(png|jpg)$/i;
-const TIPO_POR_EXTENSAO: Record<string, string> = { png: "image/png", jpg: "image/jpeg" };
-
-/** O caminho no bucket, quando o link é um link assinado do NOSSO storage. */
-function caminhoNoStorage(link: string): string | null {
-  let url: URL;
-  try {
-    url = new URL(link);
-  } catch {
-    return null;
-  }
-  const i = url.pathname.indexOf(MARCA_DO_LINK);
-  if (i < 0) return null;
-  try {
-    return decodeURIComponent(url.pathname.slice(i + MARCA_DO_LINK.length));
-  } catch {
-    return null;
-  }
-}
-
-/** Recusa o caminho que não é um cabeçalho de modelo DESTA organização. */
-function conferirCaminho(caminho: string, organizationId: string): { arquivo: string; tipo: string } {
-  const prefixo = `${organizationId}/templates/`;
-  const arquivo = caminho.startsWith(prefixo) ? caminho.slice(prefixo.length) : "";
-  const m = ARQUIVO.exec(arquivo);
-  if (!m) {
-    throw new Error(`${ROTULO}_fora_do_escopo: a imagem do cabeçalho não é desta organização.`);
-  }
-  return { arquivo, tipo: TIPO_POR_EXTENSAO[m[1]!.toLowerCase()]! };
-}
 
 async function lerJson(res: Response): Promise<Record<string, unknown> | null> {
   return (await res.json().catch(() => null)) as Record<string, unknown> | null;
@@ -147,12 +116,15 @@ export async function trocarLinkPorHandle(input: {
       saida.push(comp);
       continue;
     }
-    const { arquivo: nome, tipo } = conferirCaminho(caminho, input.organizationId);
-    const { data, error } = await createAdminClient().storage.from(BUCKET).download(caminho);
-    if (error || !data) {
-      throw new Error(`${ROTULO}_leitura: a imagem do cabeçalho não está mais no storage.`);
+    const arquivo = arquivoDoCabecalho(caminho, input.organizationId);
+    if (!arquivo) {
+      throw new Error(`${ROTULO}_fora_do_escopo: o arquivo do cabeçalho não é desta organização.`);
     }
-    const handle = await subirParaAMeta(input.base, input.credencial.token, data, nome, tipo);
+    const { data, error } = await createAdminClient().storage.from(BUCKET_DOS_MODELOS).download(caminho);
+    if (error || !data) {
+      throw new Error(`${ROTULO}_leitura: o arquivo do cabeçalho não está mais no storage.`);
+    }
+    const handle = await subirParaAMeta(input.base, input.credencial.token, data, arquivo.nome, arquivo.mime);
     saida.push({ ...c, example: { ...c!.example, header_handle: [handle] } });
   }
   return saida;

@@ -16,7 +16,9 @@ import {
   montarComponents,
   paraFormulario,
   type BotaoDaDefinicao,
+  type FormatoDeMidia,
 } from "@/lib/channels/template-conteudo";
+import { formatoDoMime } from "@/lib/channels/arquivo-do-modelo";
 import { cn } from "@/lib/utils";
 import {
   LIMITES_DO_MODELO,
@@ -70,6 +72,7 @@ export function FormularioDaDefinicao({
   editando = null,
   salvando = false,
   rotaDeMidia = "/api/v1/channels/partner/templates/media",
+  midias = "imagem",
   onEnviar,
 }: {
   /** `null` = criação. Preenchido = edição daquela variante. */
@@ -81,6 +84,8 @@ export function FormularioDaDefinicao({
    * por isso que a rota é parametrizável.
    */
   rotaDeMidia?: string;
+  /** Vídeo MP4 e PDF só no canal oficial. O parceiro segue só com imagem. */
+  midias?: "imagem" | "todas";
   onEnviar: (corpo: CorpoDoModelo) => void;
 }) {
   const t = useT();
@@ -99,6 +104,7 @@ export function FormularioDaDefinicao({
   const [exemplos, setExemplos] = useState<string[]>(inicial?.exemplos ?? []);
   const [cabecalho, setCabecalho] = useState(inicial?.cabecalho ?? "");
   const [midiaUrl, setMidiaUrl] = useState(inicial?.midiaUrl ?? "");
+  const [midiaFormato, setMidiaFormato] = useState<FormatoDeMidia>(inicial?.midiaFormato ?? "IMAGE");
   const [botoes, setBotoes] = useState<BotaoDaDefinicao[]>(inicial?.botoes ?? []);
   const [subindo, setSubindo] = useState(false);
 
@@ -264,13 +270,14 @@ export function FormularioDaDefinicao({
               {subindo
                 ? t("Subindo…")
                 : midiaUrl
-                  ? t("Trocar imagem")
-                  : t("Subir imagem (JPG/PNG)")}
+                  ? midias === "todas" ? t("Trocar arquivo") : t("Trocar imagem")
+                  : midias === "todas" ? t("Subir imagem, vídeo MP4 ou PDF") : t("Subir imagem (JPG/PNG)")}
               <input
                 type="file"
                 accept="image/jpeg,image/png"
+                {...(midias === "todas" && { accept: "image/jpeg,image/png,video/mp4,application/pdf" })}
                 className="hidden"
-                aria-label={t("Imagem do cabeçalho")}
+                aria-label={midias === "todas" ? t("Arquivo do cabeçalho") : t("Imagem do cabeçalho")}
                 onChange={async (e) => {
                   const f = e.target.files?.[0];
                   if (!f) return;
@@ -282,15 +289,16 @@ export function FormularioDaDefinicao({
                       method: "POST",
                       body: fd,
                     });
-                    const j = (await r.json()) as { data?: { url?: string }; error?: { message?: string } };
+                    const j = (await r.json()) as { data?: { url?: string; mime?: string }; error?: { message?: string } };
                     if (!r.ok || !j.data?.url) {
                       // A mensagem da rota CHEGA ao operador: é ela que
                       // distingue "formato" de "tamanho" de "erro nosso".
-                      toast.error(t(j.error?.message ?? "Não consegui subir a imagem."));
+                      toast.error(t(j.error?.message ?? "Não consegui subir o arquivo."));
                       return;
                     }
                     setMidiaUrl(j.data.url);
                     setCabecalho("");
+                    setMidiaFormato(formatoDoMime(j.data.mime));
                   } finally {
                     setSubindo(false);
                     e.target.value = "";
@@ -516,7 +524,7 @@ export function FormularioDaDefinicao({
                 body: corpo,
                 footer: rodape,
                 exemplos,
-                cabecalho: { texto: cabecalho, midiaUrl },
+                cabecalho: { texto: cabecalho, midiaUrl, midiaFormato },
                 botoes,
               });
               onEnviar(
@@ -544,6 +552,7 @@ export function FormularioDaDefinicao({
         <PreviaDaDefinicao
           cabecalho={cabecalho}
           midiaUrl={midiaUrl}
+          midiaFormato={midiaFormato}
           corpo={corpo}
           rodape={rodape}
           botoes={botoes}
