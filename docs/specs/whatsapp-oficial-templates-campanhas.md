@@ -54,7 +54,7 @@ Meta fora de `/admin`; erro de banco nunca vira "está tudo bem" (loga e falha, 
 
 ## 2. Fase 1 — modelos
 
-### 2.1 Colunas (F1.1) — migration `9800_modelo_categoria_campos_midia`
+### 2.1 Colunas (F1.1) — migration `9800_modelo_categoria_campos_e_midia`
 `meta_templates` ganha, tudo anulável e `add column if not exists`:
 `category_requested text`, `previous_category text`, `category_changed_at timestamptz`,
 `status_event_at timestamptz`, `field_map jsonb`, `header_media_path text`, `header_media_mime text`.
@@ -81,9 +81,10 @@ Em `lib/channels/meta/webhook.ts` + `app/api/v1/webhooks/meta/[token]/route.ts`:
   sessão resolvida pelo token do caminho, como hoje.
 
 ### 2.3 Modelo em uso por campanha (F1.3)
-`usosDoModelo` (`gestao-de-modelos.ts`) passa a contar campanhas em `preparing, ready, scheduled,
-running, paused` que usam aquele nome + idioma na mesma conexão → o 409 `template_in_use` que já existe,
-com o nome da campanha em `usos`. Rascunho não bloqueia. Erro na leitura de usos recusa a operação.
+Função nova `campanhasQueUsamOModelo({org, conexão ou waba, nome, idioma})`: campanhas em `preparing,
+ready, scheduled, running, paused`. `executarGestao` a chama **antes** dos dois ramos, editar e apagar, e
+`confirmado: true` não a fura → o 409 `template_in_use` que já existe, com o nome da campanha em `usos`.
+Rascunho não bloqueia. Erro na leitura recusa a operação. `usosDoModelo` (confirmável) fica como está.
 
 ### 2.4 Mídia (F1.4)
 - `templates-midia.ts` e `midia-do-modelo.ts` aceitam também **MP4 até 16 MB** e **PDF até 16 MB**,
@@ -140,19 +141,25 @@ com o nome da campanha em `usos`. Rascunho não bloqueia. Erro na leitura de uso
 
 - **F2.1 O servidor escreve o texto.** No ramo `template` de `_handler.ts`, quando a chamada vem de
   usuário ou `api_token` e o modelo está no espelho, `body` e a prévia da conversa = `renderTemplateBody(...)`, e o
-  `body` do cliente é ignorado. IA, campanha, follow-up e lembrete já mandam renderizado e seguem iguais.
-  `template_name` e `template_language` passam a ser gravados no insert, para a bolha dizer qual modelo
-  mesmo quando o envio falha.
-- **F2.2 Mídia do cabeçalho sem colar link.** Slot de mídia sem valor + `header_media_path` gravado → o
-  servidor assina uma URL curta na hora do envio. Vale para todo envio por modelo do canal oficial
-  (conversa, campanha, IA, follow-up, lembrete), num ponto só: `conferirDefinicao`/`build-components`.
-  Só aceita caminho que começa com a organização da linha. A URL assinada não é gravada em lugar nenhum.
-  A mensagem guarda `media_storage_path`/`media_mime` para a bolha mostrar a mídia.
+  `body` do cliente é ignorado (`sendMessageSchema` deixa de exigir `body` em `type: "template"`). IA,
+  campanha, follow-up e lembrete já mandam renderizado e seguem iguais. `template_name` e
+  `template_language` passam a ser gravados no insert, para a bolha dizer qual modelo mesmo na falha.
+- **F2.2 Mídia do cabeçalho sem colar link.** Uma função, `completarMidiaDoCabecalho(linha, values)`:
+  slot de mídia do cabeçalho sem valor + `header_media_path` que começa com `{org}/templates/` → valor =
+  URL curta assinada na hora. Chamada onde os valores viram payload de envio, e "mídia guardada" passa a ser aceita
+  pelos validadores que hoje recusam antes disso: `conferir-definicao.ts`, `campanhas/modelo.ts`,
+  `lembrete-por-modelo.ts`, `followup-turn.ts`. Um teste por caminho (conversa, campanha, IA, follow-up, lembrete).
+  **A mensagem não guarda o arquivo em `media_storage_path`:** anonimizar um contato e a retenção apagam todo
+  caminho dessa coluna, e o arquivo é compartilhado. Ela guarda `metadata.template_media = { path, mime }`,
+  escrito só pelo servidor (o do cliente é descartado), e a rota que assina a mídia da mensagem aceita esse
+  caminho apenas com o prefixo `{org}/templates/`. Teste: anonimizar o contato não enfileira o arquivo do modelo.
 - **F2.3 Janela fechada também barra a pessoa no servidor.** O 422 `janela_fechada` passa a valer para
-  `user`. A regra de automação e o envio institucional seguem como estão.
-- **F2.4 Modelo fora do espelho.** Em vez de falhar depois de criar a linha: uma sincronização daquele
-  nome e, se continuar ausente, 422 `modelo_nao_encontrado` antes do insert. Erro de rede na
-  sincronização não barra (segue como hoje). Vale só no canal oficial direto.
+  `user` e para a mensagem agendada (`lib/agendamento-mensagem/envio.ts`, cujo cabeçalho já promete isso;
+  ela termina com motivo legível). A regra de automação e o envio institucional seguem como estão.
+- **F2.4 Modelo fora do espelho.** Só para `user` e `api_token`, e só no canal oficial direto: uma
+  sincronização e, se continuar ausente, 422 `modelo_nao_encontrado` antes do insert. Erro de rede na
+  sincronização não barra (segue como hoje). Campanha, IA e follow-up seguem como hoje: na campanha, a
+  recusa 132001 já pausa o envio inteiro, e um 422 aqui falharia destinatário por destinatário.
 - **F2.5 Nova conversa no número oficial.** Um painel só, nesta ordem: para quem → por qual número (só
   aparece com 2 ou mais) → mensagem ou modelo. Número oficial sem janela aberta troca a caixa de texto
   pelo seletor. O estado da janela vem de `last_inbound_at` da conversa existente daquele contato naquele
@@ -172,13 +179,20 @@ com o nome da campanha em `usos`. Rascunho não bloqueia. Erro na leitura de uso
   `POST /{phone_id}/smb_app_data` (`smb_app_state_sync` e `history`), uma vez cada, com o estado em
   `channel_sessions.metadata.meta_sync = { tipo: { pedido_em, estado, erro } }`. Nova tentativa pelo
   cron que já roda de 5 em 5 minutos na família dos canais, até 24 h do onboarding; vencido o prazo, aviso na
-  Central. Webhook `history`: `threads[].messages[]` viram mensagens com `metadata.historico = true`,
-  `sent_at` original, dedup por `(organization_id, external_id)`, **sem** abrir janela, **sem**
-  `event_log` de mensagem nova, **sem** IA, automação, follow-up, rodízio nem contagem de não lidas. Mídia
-  antiga vira "mídia anterior não disponível". Grupo é ignorado. Erro 2593109 = o dono recusou: aviso
-  informativo. Payload grande é processado em lotes fora da resposta do webhook, pelo `event_log`.
+  Central. Webhook `history`: reaproveita o importador que já existe (`lib/channels/historico/*`,
+  `fn_upsert_wa_conversation_importada`), com a marca que o banco já respeita,
+  `metadata.historico_importado = "true"`, que corta evento, demanda, revisão, rodízio e notificação;
+  `sent_at` original; dedup pelo mesmo caminho do importador (a unicidade é por sessão e adiável, não
+  serve de árbitro de `ON CONFLICT`). Não abre janela. Mídia antiga vira "mídia anterior não disponível".
+  Grupo é ignorado. Erro 2593109 = o dono recusou: aviso informativo. Payload grande é processado em lotes
+  fora da resposta do webhook, pelo `event_log`. Teste no banco: importar não gera `event_log` de mensagem.
 - **F2.8 Saída da coexistência.** `account_update`: `PARTNER_REMOVED` e `ACCOUNT_OFFBOARDED` põem a
   sessão fora do ar com motivo e aviso; `ACCOUNT_RECONNECTED` religa e fecha o aviso. Idempotente.
+- **F2.10 Assinatura dos eventos novos.** A orientação de conexão (`official/route.ts`) passa a listar todos
+  os campos que o CRM lê: `messages`, `message_template_status_update`, `template_category_update`,
+  `message_template_quality_update`, `smb_message_echoes`, `smb_app_state_sync`, `history`,
+  `account_update`, `phone_number_quality_update`, `business_capability_update`. Uma constante só, usada
+  na tela e no runbook.
 
 ## 4. Fase 3 — campanha
 
@@ -186,17 +200,24 @@ com o nome da campanha em `usos`. Rascunho não bloqueia. Erro na leitura de uso
 - `campaigns.ritmo_por_minuto integer` (CHECK `between 1 and 600`), usado quando `velocidade = 'rapida'`;
   nulo = o comportamento atual da rajada. Campanha nova com modelo num número oficial nasce `rapida` com
   **20**. Parceiro limitado a 360 pelo teto dele.
-- `RAJADA` vira `rajadaDaCampanha(ritmo)`: os inícios são espaçados pelo ritmo dentro do prazo da
-  rodada, e a soma de um minuto nunca passa do `ritmo_por_minuto`; a concorrência cresce com o ritmo
-  (4 a 24). O prazo da rodada passa a 50 s e o do agendador para esta rota, a 58 s.
-- As campanhas em rajada da mesma rodada correm **em paralelo** (uma por número principal): em
-  sequência, a primeira consumiria o minuto das outras. Os números do rodízio de cada uma são
-  reservados antes de começar, para duas rajadas não dividirem um vinculado.
-- Rodadas que se sobrepõem não dobram o ritmo: trava por campanha com prazo
-  (`campaigns.rajada_ate timestamptz`, tomada em compare-and-set).
+- **Janela deslizante no lugar de lotes fechados:** `rajadaDaCampanha(ritmo)` inicia um envio a cada
+  `60/ritmo` s, sem esperar o lote; `aindaEmAndamento` é conferido **antes de cada início**, então pausar
+  para em no máximo um envio.
+- **Teto global de 24 envios em voo no processo**, um semáforo único dividido por todas as campanhas (o
+  `pool` do banco tem 10 conexões).
+- **"No máximo N por minuto" é contado no banco:** orçamento da rodada = `N` menos os envios daquela
+  campanha iniciados nos últimos 60 s. Aceite mede a janela móvel de 60 s, não o minuto do relógio.
+- **Prazo absoluto da rodada** (50 s desde o início do cron, não da rajada) e agendador desta rota a 58 s.
+- **Trava com dono:** `campaigns.rajada_ate timestamptz` + `campaigns.rajada_dono uuid`, tomada em
+  compare-and-set por 90 s e devolvida no fim só por quem a tomou. O tique seguinte não perde um minuto.
+- **Escolha do número continua sequencial**, com as regras de hoje (`ocupaONumero`, `numerosQueFalaram`);
+  só o envio corre em paralelo, uma campanha por número. Campanha que parou em `ritmo:` libera a próxima
+  daquele número na rodada seguinte.
 - Coexistência (`metadata.meta_coexistencia`): teto de 20 por segundo, acima do máximo de 600/min; nada a fazer.
-- **Aceite:** com o receptor local da Graph a 100 ms por envio, 1.200 destinatários a 600/min terminam
-  em até 2 min 30 s, sem repetição, contados no receptor; a 20/min saem no máximo 20 num minuto.
+- **Aceite:** com o receptor local da Graph a 100 ms por envio, devolvendo limite de 24 h alto, e o banco
+  local (latência medida e anotada), 1.200 destinatários a 600/min terminam em até 2 min 30 s, sem
+  repetição, contados no receptor; a 20/min nenhuma janela móvel de 60 s passa de 20; pausar no meio
+  deixa sair no máximo 1 envio a mais; duas campanhas em números diferentes andam juntas.
 
 ### 4.2 Qualidade e limite do número (F3.2) — migration `98xx_qualidade_do_numero`
 - `channel_sessions`: `meta_quality_rating text`, `meta_messaging_limit text`, `meta_quality_checked_at timestamptz`.
@@ -208,16 +229,20 @@ com o nome da campanha em `usos`. Rascunho não bloqueia. Erro na leitura de uso
   não falhada, pelos números `meta_cloud` da organização, nas últimas 24 h. Limite conhecido e
   alcançado → `ritmo:limite_meta`, a campanha espera sem pausar. **Limite desconhecido não freia em
   silêncio:** assume 250 e a tela diz que o limite ainda não foi lido. Na rajada, `usados24h` é lido uma
-  vez por rodada e somado em memória.
+  vez por organização e rodada e vive num contador **compartilhado** por todas as campanhas da organização.
 - `phone_number_quality_update` e `business_capability_update` só zeram `meta_quality_checked_at`, para a
   próxima conferência ler da fonte.
 - Falta confirmar com número real os nomes e valores devolvidos (F0.2): os leitores aceitam ausência e
   valor novo sem lançar.
 
 ### 4.3 Entregue e lida (F3.3) — migration `98xx_ack_da_campanha`
-`fn_campanha_sincroniza_ack` (a última definição do baseline) casa por `message_id` **ou**
-`metadata->>'campaign_recipient_id'` com a mesma organização, e grava `message_id` quando nulo. A rodada
-grava o `message_id` sem depender de `status = 'sending'`. Teste na ordem real: ack antes da gravação.
+`fn_campanha_sincroniza_ack` (a última definição do baseline) casa por `message_id` **ou**, quando o
+destinatário ainda tem `message_id` nulo, por `metadata->>'campaign_recipient_id'` com a mesma organização,
+**só se** a mensagem tem `external_id` (a Meta aceitou) e é o 1º balão (`idempotency_key = 'campaign:'||id`);
+uuid malformado não derruba o trigger. Recusa síncrona (sem `external_id`) não casa, senão o `failed` do
+handler tiraria da campanha quem devia voltar à fila no 130429/80007. O `campaign_recipient_id` vindo do
+cliente da API é descartado do metadata. Testes com o trigger real: ack antes da gravação do `message_id`;
+130429 devolve à fila; 80007 idem (F3.7 só depois deste).
 
 ### 4.4 Tempo estimado (F3.4)
 `estimarTermino({ restantes, ritmoPorMinuto, limite24h, usados24h, janela, fuso, agora })` em
@@ -251,7 +276,7 @@ duas contagens separadas e a explicação da janela.
 Entra em `ehLimiteDeVelocidade` ao lado do 130429 (volta para a fila por 60 s) e na tabela de frases.
 
 ## 5. Fase 4 — agente
-- **F4.1 Relógio.** Toda mensagem de saída nasce com o relógio do banco: `_handler.ts` e
+- **F4.1 Relógio.** A mensagem de saída nova nasce com o relógio do banco: `_handler.ts` e
   `workers/ai-response-worker.ts` deixam de mandar `sent_at` no insert (o `DEFAULT now()` assume). Teste em
   `tests/invariants/` com `getLeadContext`, vermelho antes: abertura gravada por um app 2 s atrasado tem de
   entrar no contexto; mensagem do atendimento anterior continua fora.
