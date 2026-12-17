@@ -164,8 +164,8 @@ describe("planSync — o que sumiu da Meta vira DISABLED, nunca DELETE", () => {
     const plano = planSync(
       atual,
       local(
-        { name: "vivo", language: "pt_BR", status: "APPROVED", contract_hash: atual[0]!.contract_hash },
-        { name: "sumido", language: "pt_BR", status: "APPROVED", contract_hash: "x" },
+        { name: "vivo", language: "pt_BR", status: "APPROVED", contract_hash: atual[0]!.contract_hash, category: null },
+        { name: "sumido", language: "pt_BR", status: "APPROVED", contract_hash: "x", category: null },
       ),
     );
     expect(plano.disable).toEqual([{ name: "sumido", language: "pt_BR" }]);
@@ -177,7 +177,7 @@ describe("planSync — o que sumiu da Meta vira DISABLED, nunca DELETE", () => {
   it("o que já está DISABLED não é remarcado — senão todo sync escreve à toa", () => {
     const plano = planSync(
       atual,
-      local({ name: "sumido", language: "pt_BR", status: TEMPLATE_STATUS_DISABLED, contract_hash: "x" }),
+      local({ name: "sumido", language: "pt_BR", status: TEMPLATE_STATUS_DISABLED, contract_hash: "x", category: null }),
     );
     expect(plano.disable).toEqual([]);
   });
@@ -185,7 +185,7 @@ describe("planSync — o que sumiu da Meta vira DISABLED, nunca DELETE", () => {
   it("o MESMO nome em outro idioma não salva o par ausente — a chave é (name, language)", () => {
     const plano = planSync(
       atual,
-      local({ name: "vivo", language: "es_ES", status: "APPROVED", contract_hash: "x" }),
+      local({ name: "vivo", language: "es_ES", status: "APPROVED", contract_hash: "x", category: null }),
     );
     expect(plano.disable).toEqual([{ name: "vivo", language: "es_ES" }]);
   });
@@ -193,7 +193,7 @@ describe("planSync — o que sumiu da Meta vira DISABLED, nunca DELETE", () => {
   it("payload VAZIO não desabilita nada — WABA/token errado não pode apagar o espelho", () => {
     const plano = planSync(
       [],
-      local({ name: "vivo", language: "pt_BR", status: "APPROVED", contract_hash: "x" }),
+      local({ name: "vivo", language: "pt_BR", status: "APPROVED", contract_hash: "x", category: null }),
     );
     expect(plano.disable).toEqual([]);
   });
@@ -201,15 +201,15 @@ describe("planSync — o que sumiu da Meta vira DISABLED, nunca DELETE", () => {
   it("conta o que MUDOU: novo, contrato diferente, status diferente, e o resto igual", () => {
     const plano = planSync(
       atual,
-      local({ name: "vivo", language: "pt_BR", status: "APPROVED", contract_hash: "hash-velho" }),
+      local({ name: "vivo", language: "pt_BR", status: "APPROVED", contract_hash: "hash-velho", category: null }),
     );
     expect(plano.counts).toEqual({ inserted: 1, updated: 1, unchanged: 0, disabled: 0 });
 
     const iguais = planSync(
       atual,
       local(
-        { name: "vivo", language: "pt_BR", status: "APPROVED", contract_hash: atual[0]!.contract_hash },
-        { name: "vivo", language: "pt", status: "APPROVED", contract_hash: atual[1]!.contract_hash },
+        { name: "vivo", language: "pt_BR", status: "APPROVED", contract_hash: atual[0]!.contract_hash, category: null },
+        { name: "vivo", language: "pt", status: "APPROVED", contract_hash: atual[1]!.contract_hash, category: null },
       ),
     );
     expect(iguais.counts).toEqual({ inserted: 0, updated: 0, unchanged: 2, disabled: 0 });
@@ -217,10 +217,39 @@ describe("planSync — o que sumiu da Meta vira DISABLED, nunca DELETE", () => {
     const soStatus = planSync(
       atual,
       local(
-        { name: "vivo", language: "pt_BR", status: "PAUSED", contract_hash: atual[0]!.contract_hash },
-        { name: "vivo", language: "pt", status: "APPROVED", contract_hash: atual[1]!.contract_hash },
+        { name: "vivo", language: "pt_BR", status: "PAUSED", contract_hash: atual[0]!.contract_hash, category: null },
+        { name: "vivo", language: "pt", status: "APPROVED", contract_hash: atual[1]!.contract_hash, category: null },
       ),
     );
     expect(soStatus.counts).toEqual({ inserted: 0, updated: 1, unchanged: 1, disabled: 0 });
+  });
+
+  it("categoria trocada pela Meta guarda a anterior; categoria igual, nova ou ausente não", () => {
+    const daMeta = templatesToRows(
+      payload(
+        { name: "trocou", language: "pt_BR", status: "APPROVED", category: "MARKETING", components: BODY_1 },
+        { name: "igual", language: "pt_BR", status: "APPROVED", category: "UTILITY", components: BODY_1 },
+        { name: "novo", language: "pt_BR", status: "APPROVED", category: "UTILITY", components: BODY_1 },
+        { name: "sem", language: "pt_BR", status: "APPROVED", components: BODY_1 },
+      ),
+      ORG,
+      WABA,
+    );
+    const antes = (name: string) => ({
+      name,
+      language: "pt_BR",
+      status: "APPROVED",
+      contract_hash: "x",
+      category: "UTILITY",
+    });
+    expect(planSync(daMeta, [antes("trocou"), antes("igual"), antes("sem")]).categoryChanges).toEqual([
+      { name: "trocou", language: "pt_BR", previous: "UTILITY" },
+    ]);
+  });
+
+  it("a linha do sync não carrega as colunas que só a tela grava — o upsert as apagaria", () => {
+    for (const coluna of ["field_map", "category_requested", "header_media_path", "header_media_mime", "status_event_at"]) {
+      expect(row("hello_world")).not.toHaveProperty(coluna);
+    }
   });
 });

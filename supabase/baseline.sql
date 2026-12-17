@@ -101940,6 +101940,30 @@ alter table public.efeitos_da_entrada enable row level security;
 revoke all on public.efeitos_da_entrada from public, anon, authenticated;
 grant all on public.efeitos_da_entrada to service_role;
 
+-- ---- categoria, campos e mídia do modelo da Meta (migration 9800, fork Scalium) ----
+-- Espelho de supabase/migrations/20261217010000_9800_modelo_categoria_campos_e_midia.sql.
+-- 9800 — categoria, campos e mídia do modelo da Meta.
+
+alter table public.meta_templates
+  add column if not exists category_requested text,
+  add column if not exists previous_category text,
+  add column if not exists category_changed_at timestamptz,
+  add column if not exists status_event_at timestamptz,
+  add column if not exists field_map jsonb,
+  add column if not exists header_media_path text,
+  add column if not exists header_media_mime text;
+
+comment on column public.meta_templates.category_requested is
+  'A categoria que a empresa pediu ao criar. `category` é a que a Meta aplica, e ela pode mudar sozinha.';
+comment on column public.meta_templates.status_event_at is
+  'Hora do último evento de status aplicado pelo webhook. Evento mais antigo que este é ignorado.';
+comment on column public.meta_templates.field_map is
+  '{"corpo": "<texto do BODY>", "campos": {"1": "primeiro_nome"}}. Vale só enquanto o BODY for igual a `corpo`; o sync não toca nela.';
+comment on column public.meta_templates.header_media_path is
+  'Caminho no bucket whatsapp-media ({org}/templates/…) da mídia do cabeçalho. O envio assina um link curto a partir daqui.';
+
+notify pgrst, 'reload schema';
+
 -- ---- posse dos objetos de public converge de novo, no fim do arquivo (migration 9651) ----
 --
 -- A chamada de cima alinhou o que o apêndice já tinha criado até os módulos serem reaplicados.

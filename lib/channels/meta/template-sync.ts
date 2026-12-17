@@ -64,6 +64,7 @@ export interface LocalTemplate {
   language: string;
   status: string;
   contract_hash: string;
+  category: string | null;
 }
 
 export interface TemplateKey {
@@ -80,6 +81,8 @@ export interface SyncCounts {
 
 export interface SyncPlan {
   disable: TemplateKey[];
+  /** A Meta trocou a categoria (muda a cobrança): guarda-se a anterior e quando vimos. */
+  categoryChanges: (TemplateKey & { previous: string })[];
   counts: SyncCounts;
 }
 
@@ -200,7 +203,14 @@ export function planSync(rows: MetaTemplateRow[], existing: LocalTemplate[]): Sy
           .filter((e) => !remoto.has(key(e)) && e.status !== TEMPLATE_STATUS_DISABLED)
           .map((e) => ({ name: e.name, language: e.language }));
 
-  return { disable, counts: { inserted, updated, unchanged, disabled: disable.length } };
+  const categoryChanges = rows.flatMap((r) => {
+    const antes = local.get(key(r))?.category;
+    return antes && r.category && antes !== r.category
+      ? [{ name: r.name, language: r.language, previous: antes }]
+      : [];
+  });
+
+  return { disable, categoryChanges, counts: { inserted, updated, unchanged, disabled: disable.length } };
 }
 
 export interface SyncInput {
@@ -262,13 +272,26 @@ export async function syncTemplates(input: SyncInput): Promise<SyncCounts> {
 
   const { data: existing, error: readError } = await db
     .from("meta_templates")
-    .select("name, language, status, contract_hash")
+    .select("name, language, status, contract_hash, category")
     .eq("organization_id", input.organizationId)
     .eq("waba_id", input.wabaId);
   if (readError) throw new Error(`syncTemplates: leitura do espelho falhou — ${readError.message}`);
 
   const plano = planSync(rows, (existing ?? []) as LocalTemplate[]);
   const now = new Date().toISOString();
+
+  // ANTES do upsert: é ele que troca `category`. Se este update falhar, o próximo sync
+  // ainda enxerga a diferença; na ordem inversa, a categoria anterior se perderia.
+  for (const troca of plano.categoryChanges) {
+    const { error } = await db
+      .from("meta_templates")
+      .update({ previous_category: troca.previous, category_changed_at: now })
+      .eq("organization_id", input.organizationId)
+      .eq("waba_id", input.wabaId)
+      .eq("name", troca.name)
+      .eq("language", troca.language);
+    if (error) throw new Error(`syncTemplates: troca de categoria falhou — ${error.message}`);
+  }
 
   if (rows.length > 0) {
     const { error } = await db
