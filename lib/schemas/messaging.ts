@@ -170,6 +170,7 @@ type ConteudoDoEnvio = {
   media_url?: string | undefined;
   media_storage_path?: string | undefined;
   metadata?: Record<string, unknown> | undefined;
+  template_name?: string | undefined;
 };
 
 /**
@@ -178,6 +179,9 @@ type ConteudoDoEnvio = {
  * telefone — o identificador não muda o que a mensagem é.
  */
 function conteudoObrigatorio(d: ConteudoDoEnvio): boolean {
+  // O texto do modelo é o servidor que escreve, a partir da definição aprovada
+  // (F2.1): quem chama manda só QUAL modelo e os valores.
+  if (d.type === "template") return !!d.template_name;
   if (d.type === "contact") {
     const id = d.metadata?.shared_contact_id;
     if (typeof id === "string" && id.length > 0) return true;

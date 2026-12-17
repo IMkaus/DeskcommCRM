@@ -48,6 +48,8 @@ import {
 import { ARCHIVED_AT, queryTolerantToMissingArchived } from "@/lib/channels/archived";
 import { canalDesativado } from "@/lib/channels/desativado";
 import { botoesDaDefinicao } from "@/lib/channels/botoes-da-definicao";
+import { linhaDoEspelho } from "@/lib/channels/linha-do-espelho";
+import { renderTemplateBody } from "@/lib/channels/meta/render-template";
 import { conferirDefinicao } from "@/lib/channels/conferir-definicao";
 import { publicarSaida } from "@/lib/channels/webchat/saidas-ao-vivo";
 import { conversaSemMensagemAnterior } from "@/lib/messaging/abre-conversa";
@@ -949,6 +951,33 @@ export async function sendMessageHandler(
     }
   }
 
+  // ─── O texto do modelo é o que a Meta envia (F2.1) ───────────────────────
+  //
+  // Quem digita ou integra não escreve o texto de um modelo: a linha e a prévia
+  // da conversa guardam o que `renderTemplateBody` monta da definição do
+  // espelho com os valores do envio, e o `body` de quem chama é ignorado. Antes
+  // o histórico guardava o texto que a tela ou a integração mandou — que podia
+  // não ser o que o contato recebeu. IA, campanha, follow-up e lembrete já
+  // mandam renderizado pela mesma função e seguem como estão. Sem definição no
+  // espelho, segue o que veio (quem decide se o modelo existe é o envio).
+  if (input.type === "template" && (ctx.actor.type === "user" || ctx.actor.type === "api_token")) {
+    const nome = input.template_name ?? "";
+    const idioma = input.template_language ?? "";
+    const { data: definicao } = await linhaDoEspelho<{ components: unknown; parameter_format: string | null }>(
+      supabase,
+      "components, parameter_format",
+      { organizationId: c.organization_id, channelSessionId: c.channel_session_id ?? null, name: nome, language: idioma },
+    );
+    if (definicao) {
+      const texto = renderTemplateBody(definicao.components, input.template_values ?? {}, {
+        name: nome,
+        language: idioma,
+        ...(definicao.parameter_format ? { parameterFormat: definicao.parameter_format } : {}),
+      });
+      input = { ...input, body: texto || undefined };
+    }
+  }
+
   // ─── O limite que a REDE impõe à resposta (A21, TikTok) ──────────────────
   //
   // O TikTok só deixa a empresa responder, dentro de 48 h da última mensagem do
@@ -1439,6 +1468,10 @@ export async function sendMessageHandler(
     // (a mensagem recebida já estava aqui antes).
     abre_conversa: abreConversa,
     body: input.body ?? null,
+    // Qual modelo, já no insert: a bolha diz o nome mesmo se o envio falhar.
+    ...(input.type === "template"
+      ? { template_name: input.template_name ?? null, template_language: input.template_language ?? null }
+      : {}),
     media_url: input.media_url ?? null,
     media_mime: input.media_mime ?? null,
     media_storage_path: input.media_storage_path ?? null,
