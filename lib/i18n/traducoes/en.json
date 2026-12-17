@@ -15479,5 +15479,12 @@
   "Conferindo a janela de 24 horas deste contato…": "Checking this contact's 24-hour window…",
   "Este contato não escreveu neste número nas últimas 24 horas: a conversa começa com um modelo aprovado.": "This contact hasn't written to this number in the last 24 hours: the conversation starts with an approved template.",
   "Usar resposta rápida": "Use quick reply",
-  "A conversa abriu, mas o modelo não foi enviado.": "The conversation opened, but the template wasn't sent."
+  "A conversa abriu, mas o modelo não foi enviado.": "The conversation opened, but the template wasn't sent.",
+  "O canal pediu uma pausa — o modelo sai sozinho em seguida.": "The channel asked for a pause — the template goes out on its own shortly.",
+  "O número desta conversa está sem conexão. O modelo ficou parado na conversa e não foi enviado.": "This conversation's number is offline. The template is stuck in the conversation and wasn't sent.",
+  "O número desta conversa não está pronto para enviar. O modelo ficou parado na conversa e não foi enviado.": "This conversation's number isn't ready to send. The template is stuck in the conversation and wasn't sent.",
+  "O número desta conversa está sem conexão. A mensagem ficou parada na conversa e não foi enviada.": "This conversation's number is offline. The message is stuck in the conversation and wasn't sent.",
+  "O número desta conversa não está pronto para enviar. A mensagem ficou parada na conversa e não foi enviada.": "This conversation's number isn't ready to send. The message is stuck in the conversation and wasn't sent.",
+  "A conversa abriu, mas o modelo não foi enviado: ela não ficou com você.": "The conversation opened, but the template wasn't sent: it wasn't assigned to you.",
+  "A conversa abriu, mas a primeira mensagem não foi enviada: ela não ficou com você.": "The conversation opened, but the first message wasn't sent: it wasn't assigned to you."
 }

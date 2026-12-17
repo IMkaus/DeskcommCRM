@@ -278,6 +278,44 @@ describe("Painel Iniciar conversa no Inbox (#2813)", () => {
     await waitFor(() => expect(pushMock).toHaveBeenCalledWith("/app/inbox?id=conv-9"));
     expect(showApiErrorMock).toHaveBeenCalledWith(recusa);
     expect(cliquesDoPost().map(([caminho]) => caminho)).toEqual(["/api/v1/conversations/conv-9/claim"]);
+    expect(toastInfo).toHaveBeenCalledWith(
+      "A conversa abriu, mas a primeira mensagem não foi enviada: ela não ficou com você.",
+    );
+  });
+
+  it("a primeira mensagem voltou 200 mas 'failed': a tela diz que ela não saiu", async () => {
+    lerCanaisE([canal({ id: "canal-numero", display_name: "Peças", phone_number: "+5511999990001" })], []);
+    postMock.mockImplementation(async (caminho: string) => {
+      if (caminho.endsWith("/claim")) return { data: {} };
+      return { data: { status: "failed", error_code: "waha_error", error_message: "x" } };
+    });
+
+    await abrirComTelefone("(11) 99999-0001");
+    fireEvent.change(screen.getByLabelText("Primeira mensagem"), { target: { value: "Oi" } });
+    fireEvent.click(screen.getByRole("button", { name: "Criar conversa" }));
+
+    await waitFor(() => expect(pushMock).toHaveBeenCalledWith("/app/inbox?id=conv-9"));
+    expect(toastError).toHaveBeenCalledWith(
+      "A conversa abriu, mas a primeira mensagem não pôde ser enviada.",
+      expect.anything(),
+    );
+  });
+
+  it("a primeira mensagem voltou 'queued' PARADA (sem conexão): a tela diz que ela não saiu", async () => {
+    lerCanaisE([canal({ id: "canal-numero", display_name: "Peças", phone_number: "+5511999990001" })], []);
+    postMock.mockImplementation(async (caminho: string) => {
+      if (caminho.endsWith("/claim")) return { data: {} };
+      return { data: { status: "queued", metadata: { queued_reason: "channel_session_not_working" } } };
+    });
+
+    await abrirComTelefone("(11) 99999-0001");
+    fireEvent.change(screen.getByLabelText("Primeira mensagem"), { target: { value: "Oi" } });
+    fireEvent.click(screen.getByRole("button", { name: "Criar conversa" }));
+
+    await waitFor(() => expect(pushMock).toHaveBeenCalledWith("/app/inbox?id=conv-9"));
+    expect(toastError).toHaveBeenCalledWith("A conversa abriu, mas a primeira mensagem não pôde ser enviada.", {
+      description: "O número desta conversa está sem conexão. A mensagem ficou parada na conversa e não foi enviada.",
+    });
   });
 
   it("409 com a conversa de OUTRO atendente: a primeira mensagem não sai e o dono é nomeado", async () => {

@@ -26,7 +26,8 @@ const mutate = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/api/client", () => ({
   apiClient: { get: getMock, post: postMock, put: vi.fn(), patch: vi.fn(), del: vi.fn(), delete: vi.fn() },
 }));
-vi.mock("sonner", () => ({ toast: { error: toastError, success: toastSuccess, info: vi.fn() } }));
+const toastInfo = vi.hoisted(() => vi.fn());
+vi.mock("sonner", () => ({ toast: { error: toastError, success: toastSuccess, info: toastInfo } }));
 vi.mock("@/components/feedback/ApiErrorToast", () => ({ showApiError: vi.fn() }));
 vi.mock("@/hooks/i18n/useT", () => ({ useT: () => (texto: string) => texto }));
 vi.mock("@/hooks/auth/AuthProvider", () => ({
@@ -38,6 +39,7 @@ vi.mock("@/hooks/inbox/useSendMessage", () => ({ useSendMessage: () => ({ mutate
 
 import type { ChannelSession } from "@/hooks/channels/useChannelSessions";
 import { BotaoIniciarConversa } from "@/components/inbox/PainelIniciarConversa";
+import { ApiError } from "@/lib/api/types";
 
 const fetchMock = vi.fn();
 
@@ -119,6 +121,7 @@ describe("nova conversa no número oficial (F2.5)", () => {
     pushMock.mockReset();
     toastError.mockReset();
     toastSuccess.mockReset();
+    toastInfo.mockReset();
     mutate.mockReset();
   });
   afterEach(() => {
@@ -203,6 +206,21 @@ describe("nova conversa no número oficial (F2.5)", () => {
     await waitFor(() => expect(pushMock).toHaveBeenCalledWith("/app/inbox?id=conv-9"));
     expect(toastError).toHaveBeenCalledWith("A conversa abriu, mas o modelo não foi enviado.", expect.anything());
     expect(toastSuccess).not.toHaveBeenCalled();
+  });
+
+  it("a conversa não ficou com quem iniciou: o modelo não sai e a tela diz isso", async () => {
+    ler([OFICIAL], { contatos: [MARIA] });
+    postMock.mockImplementation(async (caminho: string) => {
+      if (String(caminho).endsWith("/claim")) throw new ApiError(500, "internal_error", undefined, "req-x");
+      return { data: { ok: true } };
+    });
+    await abrirCom("+5511988887777");
+    fireEvent.click(await screen.findByRole("button", { name: /Confirmar consulta/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Criar conversa" }));
+
+    await waitFor(() => expect(pushMock).toHaveBeenCalledWith("/app/inbox?id=conv-9"));
+    expect(mutate).not.toHaveBeenCalled();
+    expect(toastInfo).toHaveBeenCalledWith("A conversa abriu, mas o modelo não foi enviado: ela não ficou com você.");
   });
 
   it("com dois números, trocar o número refaz a pergunta da janela", async () => {

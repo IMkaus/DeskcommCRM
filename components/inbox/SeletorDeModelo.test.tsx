@@ -24,7 +24,7 @@ vi.mock("@tanstack/react-query", () => ({
 }));
 vi.mock("@/hooks/inbox/useSendMessage", () => ({ useSendMessage: () => ({ mutate, isPending: false }) }));
 vi.mock("@/hooks/auth/AuthProvider", () => ({ usePermission: () => estado.admin }));
-vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
+vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn(), info: vi.fn() } }));
 // Rótulo neutro: a cerca `lint:channels` proíbe nomear o canal fora de lib/channels.
 vi.mock("@/lib/channels/templates-fonte", () => ({
   fonteDeTemplates: () => "oficial",
@@ -235,6 +235,52 @@ describe("EnviarModeloDialog", () => {
     expect(toast.success).not.toHaveBeenCalled();
     expect(toast.error).toHaveBeenCalledWith("Não consegui enviar o modelo.", expect.anything());
     expect(aoMudarAberto).not.toHaveBeenCalledWith(false);
+  });
+
+  it("200 com 'queued' PARADO (sem conexão) não celebra: diz que não saiu", async () => {
+    const aoMudarAberto = abrir();
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: /Confirmar consulta/ }));
+    await user.click(screen.getByRole("button", { name: "Enviar modelo" }));
+    const { onSuccess } = mutate.mock.calls[0]![1] as { onSuccess: (r: unknown) => void };
+    await act(async () =>
+      onSuccess({ data: { status: "queued", metadata: { queued_reason: "channel_session_not_working" } } }),
+    );
+    expect(toast.success).not.toHaveBeenCalled();
+    expect(toast.error).toHaveBeenCalledWith("Não consegui enviar o modelo.", {
+      description: "O número desta conversa está sem conexão. O modelo ficou parado na conversa e não foi enviado.",
+    });
+    expect(aoMudarAberto).not.toHaveBeenCalledWith(false);
+  });
+
+  it("200 com 'queued' por falta de configuração: diz que não saiu", async () => {
+    abrir();
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: /Confirmar consulta/ }));
+    await user.click(screen.getByRole("button", { name: "Enviar modelo" }));
+    const { onSuccess } = mutate.mock.calls[0]![1] as { onSuccess: (r: unknown) => void };
+    await act(async () =>
+      onSuccess({ data: { status: "queued", metadata: { queued_reason: "meta_not_configured" } } }),
+    );
+    expect(toast.success).not.toHaveBeenCalled();
+    expect(toast.error).toHaveBeenCalledWith("Não consegui enviar o modelo.", {
+      description: "O número desta conversa não está pronto para enviar. O modelo ficou parado na conversa e não foi enviado.",
+    });
+  });
+
+  it("200 com 'queued' por pausa do canal: avisa que sai sozinho, sem celebrar nem acusar falha", async () => {
+    const aoMudarAberto = abrir();
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: /Confirmar consulta/ }));
+    await user.click(screen.getByRole("button", { name: "Enviar modelo" }));
+    const { onSuccess } = mutate.mock.calls[0]![1] as { onSuccess: (r: unknown) => void };
+    await act(async () =>
+      onSuccess({ data: { status: "queued", metadata: { queued_reason: "zernio_throttled" } } }),
+    );
+    expect(toast.success).not.toHaveBeenCalled();
+    expect(toast.error).not.toHaveBeenCalled();
+    expect(toast.info).toHaveBeenCalledWith("O canal pediu uma pausa — o modelo sai sozinho em seguida.");
+    expect(aoMudarAberto).toHaveBeenCalledWith(false);
   });
 
   it("botão desabilitado enquanto falta campo", async () => {

@@ -56,7 +56,13 @@ import {
   OpcaoDeCanal,
   useConversaNovaComEscolhaDeCanal,
 } from "@/components/channels/SeletorDeCanalParaConversa";
-import { SeletorDeModelo, useEnviarModelo, type EscolhaDoModelo } from "@/components/inbox/SeletorDeModelo";
+import {
+  SeletorDeModelo,
+  paradaDoEnvio,
+  useEnviarModelo,
+  type EscolhaDoModelo,
+} from "@/components/inbox/SeletorDeModelo";
+import { motivoDaFalhaDaMensagem } from "@/lib/inbox/motivo-da-falha";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -436,13 +442,48 @@ export function IniciarConversaDialog({
           tituloDaFalha: t("A conversa abriu, mas o modelo não foi enviado."),
         });
       } else if (texto && assumiu) {
+        const tituloDaFalha = t("A conversa abriu, mas a primeira mensagem não pôde ser enviada.");
         try {
-          await apiClient.post("/api/v1/messages", { conversation_id: conversationId, body: texto });
+          // 2xx NÃO é "saiu": a rota devolve 200 com a linha `failed`, ou
+          // `queued` PARADA por falta de conexão (a régua de `paradaDoEnvio`).
+          const res = await apiClient.post<{
+            data?: {
+              status?: string | null;
+              metadata?: Record<string, unknown> | null;
+              error_code?: string | null;
+              error_message?: string | null;
+            };
+          }>("/api/v1/messages", { conversation_id: conversationId, body: texto });
+          const enviada = res?.data;
+          const parada = paradaDoEnvio(enviada);
+          if (enviada?.status === "failed") {
+            toast.error(tituloDaFalha, {
+              description: motivoDaFalhaDaMensagem(
+                { error_code: enviada.error_code ?? null, error_message: enviada.error_message ?? null },
+                t,
+              ),
+            });
+          } else if (parada === "sem_conexao" || parada === "nao_configurado") {
+            toast.error(tituloDaFalha, {
+              description:
+                parada === "sem_conexao"
+                  ? t("O número desta conversa está sem conexão. A mensagem ficou parada na conversa e não foi enviada.")
+                  : t("O número desta conversa não está pronto para enviar. A mensagem ficou parada na conversa e não foi enviada."),
+            });
+          }
         } catch {
           // A conversa existe: perder a primeira frase é ruim, perder a tela é
           // pior. O erro é dito, e o atendente continua onde precisa estar.
-          toast.error(t("A conversa abriu, mas a primeira mensagem não pôde ser enviada."));
+          toast.error(tituloDaFalha);
         }
+      } else if (modelo || texto) {
+        // Sem dono seu, nada sai — e quem clicou precisa saber que o que
+        // escolheu ficou para trás (o claim já disse por quê).
+        toast.info(
+          modelo
+            ? t("A conversa abriu, mas o modelo não foi enviado: ela não ficou com você.")
+            : t("A conversa abriu, mas a primeira mensagem não foi enviada: ela não ficou com você."),
+        );
       }
 
       await qc.invalidateQueries({ queryKey: ["conversations"] });

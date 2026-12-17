@@ -155,4 +155,11 @@ export const TEXTOS_MODELOS_OFICIAIS = {
   "Este contato não escreveu neste número nas últimas 24 horas: a conversa começa com um modelo aprovado.": { es: "Este contacto no escribió a este número en las últimas 24 horas: la conversación empieza con una plantilla aprobada." },
   "Usar resposta rápida": { es: "Usar respuesta rápida" },
   "A conversa abriu, mas o modelo não foi enviado.": { es: "La conversación se abrió, pero la plantilla no se envió." },
+  "O canal pediu uma pausa — o modelo sai sozinho em seguida.": { es: "El canal pidió una pausa: la plantilla sale sola enseguida." },
+  "O número desta conversa está sem conexão. O modelo ficou parado na conversa e não foi enviado.": { es: "El número de esta conversación está sin conexión. La plantilla quedó detenida en la conversación y no se envió." },
+  "O número desta conversa não está pronto para enviar. O modelo ficou parado na conversa e não foi enviado.": { es: "El número de esta conversación no está listo para enviar. La plantilla quedó detenida en la conversación y no se envió." },
+  "O número desta conversa está sem conexão. A mensagem ficou parada na conversa e não foi enviada.": { es: "El número de esta conversación está sin conexión. El mensaje quedó detenido en la conversación y no se envió." },
+  "O número desta conversa não está pronto para enviar. A mensagem ficou parada na conversa e não foi enviada.": { es: "El número de esta conversación no está listo para enviar. El mensaje quedó detenido en la conversación y no se envió." },
+  "A conversa abriu, mas o modelo não foi enviado: ela não ficou com você.": { es: "La conversación se abrió, pero la plantilla no se envió: no quedó asignada a ti." },
+  "A conversa abriu, mas a primeira mensagem não foi enviada: ela não ficou com você.": { es: "La conversación se abrió, pero el primer mensaje no se envió: no quedó asignada a ti." },
 } as const;

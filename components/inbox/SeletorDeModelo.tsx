@@ -300,6 +300,23 @@ export function SeletorDeModelo({
 }
 
 /**
+ * O envio voltou 200 mas PAROU? Mesma régua da bolha (`MessageBubble`,
+ * `paradaSemConexao`): `queued` com `queued_reason` e sem ser a otimista.
+ * `pausa` é o limite de velocidade do canal (`*_throttled`), que o reenvio
+ * desacelerado manda sozinho; o resto não sai sem alguém agir.
+ */
+export function paradaDoEnvio(
+  m: { status?: string | null; metadata?: Record<string, unknown> | null } | null | undefined,
+): "sem_conexao" | "pausa" | "nao_configurado" | null {
+  if (!m || m.status !== "queued") return null;
+  const motivo = m.metadata?.["queued_reason"];
+  if (typeof motivo !== "string" || !motivo || m.metadata?.["_optimistic"]) return null;
+  if (motivo === "channel_session_not_working") return "sem_conexao";
+  if (motivo.endsWith("_throttled")) return "pausa";
+  return "nao_configurado";
+}
+
+/**
  * O envio do modelo escolhido, compartilhado pelo diálogo e pela nova conversa.
  *
  * ─── 2xx NÃO é "saiu" ───────────────────────────────────────────────────────
@@ -353,6 +370,23 @@ export function useEnviarModelo() {
             const enviada = res.data;
             if (enviada?.status === "failed") {
               toast.error(titulo, { description: motivoDaFalhaDaMensagem(enviada, t) });
+              return resolve(false);
+            }
+            // `queued` com motivo é a linha que o envio PAROU (a mesma régua da
+            // bolha, `paradaSemConexao`): 200 sem ter saído. Só a pausa pedida
+            // pelo canal é reenviada sozinha; as outras ficam paradas na conversa.
+            const parada = paradaDoEnvio(enviada);
+            if (parada === "pausa") {
+              toast.info(t("O canal pediu uma pausa — o modelo sai sozinho em seguida."));
+              return resolve(true);
+            }
+            if (parada) {
+              toast.error(titulo, {
+                description:
+                  parada === "sem_conexao"
+                    ? t("O número desta conversa está sem conexão. O modelo ficou parado na conversa e não foi enviado.")
+                    : t("O número desta conversa não está pronto para enviar. O modelo ficou parado na conversa e não foi enviado."),
+              });
               return resolve(false);
             }
             salvarNoModelo(escolha);
