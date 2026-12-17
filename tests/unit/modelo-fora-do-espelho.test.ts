@@ -15,7 +15,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { sendMessageHandler } from "@/app/api/v1/messages/_handler";
 import type { HandlerCtx } from "@/lib/api/handlers/types";
 import { ApiError } from "@/lib/api/types";
-import { buscarModeloAusente, esquecerSincronizacoesDeModelo } from "@/lib/channels/meta/modelo-ausente";
+import {
+  PRAZO_DA_SINCRONIZACAO_NO_ENVIO_MS,
+  buscarModeloAusente,
+  esquecerSincronizacoesDeModelo,
+} from "@/lib/channels/meta/modelo-ausente";
 import type * as ModeloAusente from "@/lib/channels/meta/modelo-ausente";
 import { criarDubleDoHandler, type OpcoesDoDubleDoHandler } from "@/tests/helpers/duble-do-handler";
 import type { SendMessageInput } from "@/lib/schemas";
@@ -201,6 +205,19 @@ describe("F2.4 — modelo que o espelho não tem", () => {
       expect.objectContaining({ detail: "timeout" }),
     );
     warn.mockRestore();
+  });
+
+  it("sincronização que não responde não prende o envio: passa do prazo, segue sem conferir", async () => {
+    vi.useFakeTimers();
+    try {
+      const passos = { sincronizar: () => new Promise<void>(() => {}), reler: vi.fn(async () => true) };
+      const busca = buscarModeloAusente("conexao-lenta", passos);
+      await vi.advanceTimersByTimeAsync(PRAZO_DA_SINCRONIZACAO_NO_ENVIO_MS + 1);
+      expect(await busca).toMatchObject({ tipo: "sem_conferir" });
+      expect(passos.reler).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("campanha (webhook_source) segue como hoje: nenhuma sincronização no caminho", async () => {

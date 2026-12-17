@@ -24,6 +24,20 @@ import { syncTemplates } from "./template-sync";
 
 export const ESPERA_ENTRE_SINCRONIZACOES_MS = 60_000;
 
+/**
+ * A sincronização roda DENTRO do pedido de envio: passado o prazo, o envio segue
+ * sem conferir (como na falha), e ela termina sozinha — é idempotente.
+ */
+export const PRAZO_DA_SINCRONIZACAO_NO_ENVIO_MS = 8_000;
+
+function comPrazo(passo: Promise<void>, ms: number): Promise<void> {
+  let relogio: ReturnType<typeof setTimeout> | undefined;
+  const prazo = new Promise<never>((_, recusar) => {
+    relogio = setTimeout(() => recusar(new Error(`sincronização passou de ${ms / 1000} s`)), ms);
+  });
+  return Promise.race([passo, prazo]).finally(() => clearTimeout(relogio));
+}
+
 const ultimas = new Map<string, { em: number; falhou: boolean }>();
 
 export type BuscaDoModelo =
@@ -49,7 +63,7 @@ export async function buscarModeloAusente(
     for (const [chave, v] of ultimas) if (agora - v.em >= ESPERA_ENTRE_SINCRONIZACOES_MS) ultimas.delete(chave);
   }
   try {
-    await passos.sincronizar();
+    await comPrazo(passos.sincronizar(), PRAZO_DA_SINCRONIZACAO_NO_ENVIO_MS);
   } catch (err) {
     ultimas.set(conexao, { em: agora, falhou: true });
     return { tipo: "sem_conferir", erro: err instanceof Error ? err.message : String(err) };
