@@ -28,7 +28,7 @@
  * não se contradizem porque falam de estados diferentes. Ele retoma `STOPPED`
  * na hora e `FAILED` com espera crescente (2 min até 2 h), e NUNCA
  * `SCAN_QR_CODE`. FAILED entrou em 14/12/2026: o servidor do WhatsApp respondeu
- * 500 por 17 min, o WAHA desistiu, e o número ficou 10,5 h fora do ar com a
+ * 500 por 17 min, o servidor do número desistiu, e o número ficou 10,5 h fora do ar com a
  * credencial intacta. Conta deslogada ou banida não é religada por isso: sem
  * credencial válida o start cai em `SCAN_QR_CODE`, que é o estado de humano.
  *

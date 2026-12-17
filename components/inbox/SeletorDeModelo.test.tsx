@@ -304,7 +304,7 @@ describe("EnviarModeloDialog", () => {
     await user.click(screen.getByRole("button", { name: "Enviar modelo" }));
     const { onSuccess } = mutate.mock.calls[0]![1] as { onSuccess: (r: unknown) => void };
     await act(async () =>
-      onSuccess({ data: { status: "queued", metadata: { queued_reason: "zernio_throttled" } } }),
+      onSuccess({ data: { status: "queued", metadata: { queued_reason: "canal_throttled" } } }),
     );
     expect(toast.success).not.toHaveBeenCalled();
     expect(toast.error).not.toHaveBeenCalled();
@@ -327,7 +327,7 @@ describe("EnviarModeloDialog", () => {
     await user.click(screen.getByRole("button", { name: "Enviar modelo" }));
     const { onSuccess } = mutate.mock.calls.at(-1)![1] as { onSuccess: (r: unknown) => void };
     await act(async () =>
-      onSuccess({ data: { status: "queued", metadata: { queued_reason: "zernio_throttled" } } }),
+      onSuccess({ data: { status: "queued", metadata: { queued_reason: "canal_throttled" } } }),
     );
     expect(patch).toHaveBeenCalledTimes(1);
   });

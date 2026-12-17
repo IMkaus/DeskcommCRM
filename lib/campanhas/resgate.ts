@@ -10,9 +10,9 @@
  *
  * ─── Por que "sem mensagem" pode voltar à fila sem risco de envio em dobro ───
  *
- * O `sendMessageHandler` grava a linha em `messages` ANTES de chamar o WAHA, e a
+ * O `sendMessageHandler` grava a linha em `messages` ANTES de chamar o canal, e a
  * rodada grava `conversation_id` no destinatário antes de chamar o handler. Sem
- * conversa, ou sem mensagem com este `campaign_recipient_id`, o WAHA nunca foi
+ * conversa, ou sem mensagem com este `campaign_recipient_id`, o canal nunca foi
  * chamado. Com mensagem `queued`/`sending` o desfecho é desconhecido — ela
  * poderia sair depois —, então o destinatário FALHA em vez de voltar à fila.
  */
