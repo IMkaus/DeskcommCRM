@@ -150,4 +150,9 @@ export const TEXTOS_MODELOS_OFICIAIS = {
   "Peça a quem administra a conta para criar um modelo.": { es: "Pide a quien administra la cuenta que cree una plantilla." },
   "Preencha todos os campos para enviar.": { es: "Completa todos los campos para enviar." },
   "Trocar modelo": { es: "Cambiar plantilla" },
+  "Por qual número": { es: "Por qué número" },
+  "Conferindo a janela de 24 horas deste contato…": { es: "Revisando la ventana de 24 horas de este contacto…" },
+  "Este contato não escreveu neste número nas últimas 24 horas: a conversa começa com um modelo aprovado.": { es: "Este contacto no escribió a este número en las últimas 24 horas: la conversación empieza con una plantilla aprobada." },
+  "Usar resposta rápida": { es: "Usar respuesta rápida" },
+  "A conversa abriu, mas o modelo não foi enviado.": { es: "La conversación se abrió, pero la plantilla no se envió." },
 } as const;

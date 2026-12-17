@@ -34,16 +34,29 @@
  * para o telefone que chega de fora: DDD + número ganha `+55`, o celular ganha
  * o nono dígito, quem veio com `+` passa direto. A mesma função lê o CSV de
  * contatos e o webhook de captação.
+ *
+ * ─── O número e o modelo (F2.5) ─────────────────────────────────────────────
+ *
+ * A ordem é para quem → por qual número → mensagem ou modelo. "Por qual número"
+ * só aparece com DOIS ou mais canais elegíveis, e é a mesma opção de rádio do
+ * diálogo de canal (`OpcaoDeCanal`). No número oficial, a janela de 24 horas
+ * decide a caixa: ela vem do `last_inbound_at` da conversa que o contato JÁ tem
+ * naquele número; contato novo, ou sem conversa ali, é janela fechada — e a caixa
+ * de texto vira o seletor de modelo (`SeletorDeModelo`, embutido). O modelo sai
+ * depois que a conversa existe e foi assumida; se ele falhar, a conversa abre
+ * mesmo assim e a tela diz que o modelo não foi enviado.
  */
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 
 import {
   type AlvoDeConversa,
+  OpcaoDeCanal,
   useConversaNovaComEscolhaDeCanal,
 } from "@/components/channels/SeletorDeCanalParaConversa";
+import { SeletorDeModelo, useEnviarModelo, type EscolhaDoModelo } from "@/components/inbox/SeletorDeModelo";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -64,6 +77,9 @@ import {
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { apiClient } from "@/lib/api/client";
+import { elegiveisParaConversaNova } from "@/lib/channels/conversa-nova";
+import { aJanelaRegulatoriaSeAplica, canalAceitaTextoLivreAgora } from "@/lib/channels/janela";
+import { fonteDeTemplates } from "@/lib/channels/templates-fonte";
 import { normalizePhoneBR, phoneForDisplay, samePhone } from "@/lib/channels/phone-variants";
 import { rotuloParaAEquipe } from "@/lib/contacts/rotulo-do-contato";
 import { assumirConversaAoAbrir } from "@/lib/inbox/assumir-conversa-ao-abrir";
@@ -73,6 +89,7 @@ import { useContactList } from "@/hooks/contacts/useContactList";
 import { useT } from "@/hooks/i18n/useT";
 import { useMessageTemplates } from "@/hooks/inbox/useMessageTemplates";
 import type { Contact } from "@/lib/types/contacts";
+import type { ChannelSession } from "@/hooks/channels/useChannelSessions";
 import { cn } from "@/lib/utils";
 
 /**
@@ -84,13 +101,24 @@ import { cn } from "@/lib/utils";
  * Dentro do `<DialogContent>` ele é montado só quando o diálogo abre, e
  * desmontado quando fecha — o estado novo a cada abertura vem de graça.
  */
+/** O que o painel entrega ao confirmar. */
+interface PedidoDeConversa {
+  alvo: AlvoDeConversa;
+  /** `null` = a tela não escolheu (lista de canais indisponível): o hook decide. */
+  canal: string | null;
+  mensagem: string;
+  modelo: EscolhaDoModelo | null;
+}
+
 function CorpoDoPainel({
   abrindo,
+  candidatos,
   aoConfirmar,
   aoCancelar,
 }: {
   abrindo: boolean;
-  aoConfirmar: (dados: { alvo: AlvoDeConversa; mensagem: string }) => void;
+  candidatos: ChannelSession[];
+  aoConfirmar: (pedido: PedidoDeConversa) => void;
   aoCancelar: () => void;
 }) {
   const t = useT();
@@ -102,6 +130,11 @@ function CorpoDoPainel({
   // que é o rótulo visível do gatilho. Um valor que não é `SelectItem` deixaria a caixa vazia.
   const [modelo, setModelo] = useState("");
   const [contatoEscolhido, setContatoEscolhido] = useState<Contact | null>(null);
+  const [canalMarcado, setCanalMarcado] = useState<string | null>(null);
+  const [escolhaDoModelo, setEscolhaDoModelo] = useState<EscolhaDoModelo | null>(null);
+  // O relógio da janela é lido uma vez por abertura do painel: o painel vive
+  // segundos, e um `new Date()` no render quebra a pureza que o compilador exige.
+  const [agora] = useState(() => new Date());
 
   /**
    * A busca anda 250 ms atrás da digitação: cada tecla é uma ida ao servidor, e
@@ -140,6 +173,29 @@ function CorpoDoPainel({
 
   const modelos = useMessageTemplates();
   const listaDeModelos = modelos.data ?? [];
+
+  // ── Passo 2: por qual número ──
+  const elegiveis = elegiveisParaConversaNova(candidatos);
+  const canal = elegiveis.find((c) => c.id === canalMarcado) ?? elegiveis[0] ?? null;
+  const comJanela = Boolean(canal && aJanelaRegulatoriaSeAplica(canal.provider) && fonteDeTemplates(canal.provider));
+
+  // ── A janela: a conversa que o contato JÁ tem neste número ──
+  const conversaExistente = useQuery({
+    queryKey: ["janela-da-conversa-nova", alvoContato?.id ?? null, canal?.id ?? null],
+    enabled: comJanela && Boolean(alvoContato),
+    queryFn: async () => {
+      const qs = new URLSearchParams({ contact_id: alvoContato!.id, channel_session_id: canal!.id, limit: "1" });
+      return apiClient.get<{ data: Array<{ last_inbound_at: string | null }> }>(`/api/v1/conversations?${qs}`);
+    },
+    staleTime: 30_000,
+  });
+  const conferindoJanela = comJanela && Boolean(alvoContato) && conversaExistente.isPending;
+  // Contato novo não tem conversa: janela fechada. Leitura que falhou também
+  // oferece o modelo — modelo sai com a janela aberta ou fechada; texto livre não.
+  const precisaDeModelo =
+    comJanela &&
+    !conferindoJanela &&
+    !canalAceitaTextoLivreAgora(canal!.provider, conversaExistente.data?.data[0]?.last_inbound_at ?? null, agora);
 
   const alvo: AlvoDeConversa | null = alvoContato
     ? { contact_id: alvoContato.id }
@@ -228,6 +284,45 @@ function CorpoDoPainel({
           </div>
         )}
 
+        {elegiveis.length >= 2 && (
+          <div className="space-y-1.5">
+            <p id="iniciar-conversa-numero" className="text-sm font-medium">{t("Por qual número")}</p>
+            <div role="radiogroup" aria-labelledby="iniciar-conversa-numero" className="space-y-2">
+              {candidatos.map((c) => (
+                <OpcaoDeCanal
+                  key={c.id}
+                  canal={c}
+                  escolhido={canal?.id === c.id}
+                  elegivel={elegiveis.some((e) => e.id === c.id)}
+                  aoMudar={() => {
+                    setCanalMarcado(c.id);
+                    setEscolhaDoModelo(null);
+                  }}
+                />
+              ))}
+            </div>
+          </div>
+        )}
+
+        {conferindoJanela ? (
+          <p role="status" className="text-sm text-muted-foreground">
+            {t("Conferindo a janela de 24 horas deste contato…")}
+          </p>
+        ) : precisaDeModelo ? (
+          <div className="space-y-1.5">
+            <p className="text-sm font-medium">{t("Modelo de mensagem")}</p>
+            <p className="text-xs text-muted-foreground">
+              {t("Este contato não escreveu neste número nas últimas 24 horas: a conversa começa com um modelo aprovado.")}
+            </p>
+            <SeletorDeModelo
+              key={`${alvoContato?.id ?? telefone}|${canal?.id}`}
+              provider={canal!.provider ?? null}
+              nomeDoContato={alvoContato?.name ?? (nome.trim() || null)}
+              desabilitado={abrindo}
+              aoMudar={setEscolhaDoModelo}
+            />
+          </div>
+        ) : (
         <div className="space-y-1.5">
           <div className="flex items-center justify-between gap-2">
             <Label htmlFor="iniciar-conversa-mensagem">{t("Primeira mensagem")}</Label>
@@ -242,9 +337,9 @@ function CorpoDoPainel({
               >
                 <SelectTrigger
                   className="h-7 w-auto gap-1 text-xs"
-                  aria-label={t("Usar modelo de mensagem")}
+                  aria-label={t("Usar resposta rápida")}
                 >
-                  <SelectValue placeholder={t("Usar modelo de mensagem")} />
+                  <SelectValue placeholder={t("Usar resposta rápida")} />
                 </SelectTrigger>
                 <SelectContent>
                   {listaDeModelos.map((m) => (
@@ -267,6 +362,7 @@ function CorpoDoPainel({
             {t("A conversa abre atribuída a você: a IA não assume este atendimento.")}
           </p>
         </div>
+        )}
       </div>
 
       <DialogFooter>
@@ -275,10 +371,16 @@ function CorpoDoPainel({
         </Button>
         <Button
           type="button"
-          disabled={!alvo || abrindo}
+          disabled={!alvo || abrindo || conferindoJanela || (precisaDeModelo && !escolhaDoModelo?.completa)}
           aria-busy={abrindo}
           onClick={() => {
-            if (alvo) aoConfirmar({ alvo, mensagem: mensagem.trim() });
+            if (!alvo) return;
+            aoConfirmar({
+              alvo,
+              canal: canal?.id ?? null,
+              mensagem: precisaDeModelo ? "" : mensagem.trim(),
+              modelo: precisaDeModelo ? escolhaDoModelo : null,
+            });
           }}
         >
           {abrindo ? t("Abrindo…") : t("Criar conversa")}
@@ -301,8 +403,11 @@ export function IniciarConversaDialog({
   const { user } = useAuth();
   /** A primeira mensagem, lida no `aoAbrir` — quando a conversa já existe. */
   const primeiraMensagem = useRef("");
+  /** O modelo da janela fechada, enviado no `aoAbrir` depois de assumir. */
+  const primeiroModelo = useRef<EscolhaDoModelo | null>(null);
+  const { enviar: enviarModelo } = useEnviarModelo();
 
-  const { iniciarConversa, abrindo, seletor } = useConversaNovaComEscolhaDeCanal({
+  const { iniciarConversa, abrirPor, candidatos, abrindo, seletor } = useConversaNovaComEscolhaDeCanal({
     aoAbrir: async (conversationId) => {
       /**
        * ATRIBUIR antes de qualquer mensagem. `expected_assignee: null` é o
@@ -321,8 +426,16 @@ export function IniciarConversaDialog({
        */
       const assumiu = await assumirConversaAoAbrir(conversationId, { userId: user.id, t });
 
+      const modelo = primeiroModelo.current;
       const texto = primeiraMensagem.current.trim();
-      if (texto && assumiu) {
+      if (modelo && assumiu) {
+        // `enviarModelo` nunca rejeita e já diz o que houve: a falha vira
+        // "a conversa abriu, mas o modelo não foi enviado", e a tela segue.
+        await enviarModelo(conversationId, modelo, {
+          sucesso: t("Modelo enviado."),
+          tituloDaFalha: t("A conversa abriu, mas o modelo não foi enviado."),
+        });
+      } else if (texto && assumiu) {
         try {
           await apiClient.post("/api/v1/messages", { conversation_id: conversationId, body: texto });
         } catch {
@@ -352,10 +465,12 @@ export function IniciarConversaDialog({
           </DialogHeader>
           <CorpoDoPainel
             abrindo={abrindo}
+            candidatos={candidatos}
             aoCancelar={() => onOpenChange(false)}
-            aoConfirmar={({ alvo, mensagem }) => {
+            aoConfirmar={({ alvo, canal, mensagem, modelo }) => {
               primeiraMensagem.current = mensagem;
-              void iniciarConversa(alvo);
+              primeiroModelo.current = modelo;
+              void (canal ? abrirPor(alvo, canal) : iniciarConversa(alvo));
             }}
           />
         </DialogContent>

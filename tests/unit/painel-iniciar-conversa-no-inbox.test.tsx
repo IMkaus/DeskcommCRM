@@ -203,7 +203,7 @@ describe("Painel Iniciar conversa no Inbox (#2813)", () => {
     await waitFor(() => expect(pushMock).toHaveBeenCalledWith("/app/inbox?id=conv-9"));
   });
 
-  it("passo 3: dois números conectados pedem a escolha, e o canal social não é opção", async () => {
+  it("passo 3: dois números conectados pedem a escolha NO PAINEL, e o canal social não é opção", async () => {
     lerCanaisE(
       [
         canal({ id: "canal-pecas", display_name: "Peças", phone_number: "+5511999990001" }),
@@ -214,18 +214,17 @@ describe("Painel Iniciar conversa no Inbox (#2813)", () => {
     );
 
     await abrirComTelefone("(11) 99999-0001");
-    fireEvent.click(screen.getByRole("button", { name: "Criar conversa" }));
 
-    // Nada foi criado antes de escolher o canal.
-    const titulo = await screen.findByText("Escolha o canal para iniciar a conversa");
-    const seletor = titulo.closest('[role="dialog"]') as HTMLElement;
-    expect(fetchMock).not.toHaveBeenCalled();
-
+    // F2.5: a escolha é o passo 2 do painel, ANTES da mensagem — e não um
+    // segundo diálogo depois do clique.
+    const seletor = await screen.findByRole("radiogroup", { name: "Por qual número" });
     expect(within(seletor).queryByRole("radio", { name: /Instagram/ })).toBeNull();
     expect(within(seletor).getAllByRole("radio")).toHaveLength(2);
 
     fireEvent.click(within(seletor).getByRole("radio", { name: /Vendas/ }));
-    fireEvent.click(within(seletor).getByRole("button", { name: "Iniciar conversa" }));
+    expect(fetchMock).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Criar conversa" }));
+    expect(screen.queryByText("Escolha o canal para iniciar a conversa")).toBeNull();
 
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
     expect(corpoDoPost()).toEqual({
@@ -306,7 +305,7 @@ describe("Painel Iniciar conversa no Inbox (#2813)", () => {
     expect(cliquesDoPost().map(([caminho]) => caminho)).toEqual(["/api/v1/conversations/conv-9/claim"]);
   });
 
-  it("o seletor de modelo nasce mostrando o que ele faz, e não uma caixa vazia", async () => {
+  it("as respostas rápidas nascem mostrando o que fazem, e não uma caixa vazia", async () => {
     lerCanaisE([canal({ id: "canal-numero", display_name: "Peças", phone_number: "+5511999990001" })], []);
     const leitura = getMock.getMockImplementation();
     getMock.mockImplementation(async (caminho: string) => {
@@ -322,8 +321,9 @@ describe("Painel Iniciar conversa no Inbox (#2813)", () => {
 
     // O rótulo precisa estar ESCRITO no gatilho, não só no aria-label: um valor
     // inicial que não é opção faz o Radix esconder o placeholder.
-    const gatilho = await screen.findByRole("combobox", { name: "Usar modelo de mensagem" });
-    expect(gatilho).toHaveTextContent("Usar modelo de mensagem");
+    // F2.5: "modelo" passou a ser o aprovado pela Meta; isto é resposta rápida.
+    const gatilho = await screen.findByRole("combobox", { name: "Usar resposta rápida" });
+    expect(gatilho).toHaveTextContent("Usar resposta rápida");
   });
 
   it("quem não pode atender não vê o botão", () => {

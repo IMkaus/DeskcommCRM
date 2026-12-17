@@ -87,7 +87,7 @@ interface PropsDoSeletor {
  * +5517999990000 Meta Cloud API Conectado") a quem usa leitor de tela; um
  * `aria-label` repetindo a frase seria a segunda fonte que diverge da primeira.
  */
-function OpcaoDeCanal({
+export function OpcaoDeCanal({
   canal,
   escolhido,
   elegivel,
@@ -272,6 +272,20 @@ export function useConversaNovaComEscolhaDeCanal(opts: {
     }
   }
 
+  /**
+   * Abre pelo canal que a TELA já escolheu (F2.5: o painel de nova conversa
+   * pergunta o número antes da mensagem). Sem o diálogo depois do clique.
+   */
+  async function abrirPor(alvo: AlvoDeConversa, channelSessionId: string) {
+    if (abrindo) return;
+    setAbrindo(true);
+    try {
+      await executar(alvo, channelSessionId);
+    } finally {
+      setAbrindo(false);
+    }
+  }
+
   function escolher(channelSessionId: string) {
     const alvo = pendente;
     setPendente(null);
@@ -286,6 +300,9 @@ export function useConversaNovaComEscolhaDeCanal(opts: {
 
   return {
     iniciarConversa,
+    abrirPor,
+    /** Os canais que aparecem para escolha — os mesmos do diálogo. */
+    candidatos,
     /** Uma requisição em voo — quem renderiza desabilita o botão dela. */
     abrindo,
     /** Renderizar incondicionalmente; fica `null` quando não há escolha. */

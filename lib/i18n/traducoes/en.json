@@ -15474,5 +15474,10 @@
   "Peça a quem administra a conta para criar um modelo.": "Ask the account admin to create a template.",
   "Preencha todos os campos para enviar.": "Fill in every field to send.",
   "Trocar modelo": "Change template",
-  "Não consegui carregar os modelos.": "Couldn't load the templates."
+  "Não consegui carregar os modelos.": "Couldn't load the templates.",
+  "Por qual número": "From which number",
+  "Conferindo a janela de 24 horas deste contato…": "Checking this contact's 24-hour window…",
+  "Este contato não escreveu neste número nas últimas 24 horas: a conversa começa com um modelo aprovado.": "This contact hasn't written to this number in the last 24 hours: the conversation starts with an approved template.",
+  "Usar resposta rápida": "Use quick reply",
+  "A conversa abriu, mas o modelo não foi enviado.": "The conversation opened, but the template wasn't sent."
 }
