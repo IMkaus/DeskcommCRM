@@ -229,6 +229,11 @@ export interface SyncInput {
    */
   graphVersion: string;
   /**
+   * Cancela o pedido à Graph. Quem sincroniza com prazo (o envio) cancela ao
+   * vencer, para a sincronização não terminar por trás, depois de outra mais nova.
+   */
+  signal?: AbortSignal;
+  /**
    * O modelo que o CRM acabou de criar ou editar. A lista da Meta pode ainda não
    * o trazer, e "sumiu da lista" o marcaria como desabilitado segundos depois de
    * a pessoa criá-lo.
@@ -256,7 +261,7 @@ async function fetchAllTemplates(input: SyncInput): Promise<unknown[]> {
 
   for (let page = 0; page < 50; page += 1) {
     const url: string = after ? `${base}&after=${encodeURIComponent(after)}` : base;
-    const res = await fetch(url, { headers: { Authorization: `Bearer ${input.token}` } });
+    const res = await fetch(url, { headers: { Authorization: `Bearer ${input.token}` }, signal: input.signal });
     const body: unknown = await res.json();
     if (!res.ok) {
       throw new Error(
@@ -279,6 +284,8 @@ async function fetchAllTemplates(input: SyncInput): Promise<unknown[]> {
  */
 export async function syncTemplates(input: SyncInput): Promise<SyncCounts> {
   const rows = (await fetchAllTemplates(input)) as MetaTemplateRow[];
+  // Cancelada enquanto a última página chegava: não grava a lista.
+  input.signal?.throwIfAborted();
   const db = createAdminClient();
 
   const { data: existing, error: readError } = await db

@@ -1023,12 +1023,16 @@ export async function sendMessageHandler(
     ) {
       const channelSessionId = c.channel_session_id;
       const busca = await buscarModeloAusente(channelSessionId, {
-        sincronizar: () =>
-          sincronizarModelosDaConexao(createAdminClient(), {
-            organizationId: c.organization_id,
-            channelSessionId,
-            phoneNumberId: resolveSessionRef(sessaoOficial),
-          }),
+        sincronizar: (sinal) =>
+          sincronizarModelosDaConexao(
+            createAdminClient(),
+            {
+              organizationId: c.organization_id,
+              channelSessionId,
+              phoneNumberId: resolveSessionRef(sessaoOficial),
+            },
+            sinal,
+          ),
         reler: async () => {
           const relida = await lerDefinicao();
           if (relida.error) throw new Error(relida.error.message);

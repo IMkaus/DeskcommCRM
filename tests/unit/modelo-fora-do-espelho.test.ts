@@ -220,6 +220,48 @@ describe("F2.4 — modelo que o espelho não tem", () => {
     }
   });
 
+  it("passado o prazo, a sincronização é CANCELADA, não fica rodando por trás", async () => {
+    // Uma sincronização atrasada que terminasse depois de outra mais nova
+    // gravaria a lista velha por cima e marcaria DISABLED o modelo recém-criado.
+    vi.useFakeTimers();
+    try {
+      let sinal: AbortSignal | undefined;
+      const passos = {
+        sincronizar: (s?: AbortSignal) => {
+          sinal = s;
+          return new Promise<void>(() => {});
+        },
+        reler: vi.fn(async () => true),
+      };
+      const busca = buscarModeloAusente("conexao-cancelada", passos);
+      expect(sinal?.aborted).toBe(false);
+      await vi.advanceTimersByTimeAsync(PRAZO_DA_SINCRONIZACAO_NO_ENVIO_MS + 1);
+      await busca;
+      expect(sinal?.aborted).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("o cancelamento chega ao pedido à Graph da sincronização", async () => {
+    const { syncTemplates } = await import("@/lib/channels/meta/template-sync");
+    const controle = new AbortController();
+    let recebido: AbortSignal | null | undefined;
+    const fetchOriginal = globalThis.fetch;
+    globalThis.fetch = (async (_url: unknown, init?: RequestInit) => {
+      recebido = init?.signal;
+      throw new Error("parou aqui");
+    }) as typeof fetch;
+    try {
+      await expect(
+        syncTemplates({ organizationId: ORG, wabaId: "WABA", token: "t", graphVersion: "v22.0", signal: controle.signal }),
+      ).rejects.toThrow("parou aqui");
+    } finally {
+      globalThis.fetch = fetchOriginal;
+    }
+    expect(recebido).toBe(controle.signal);
+  });
+
   it("campanha (webhook_source) segue como hoje: nenhuma sincronização no caminho", async () => {
     const { supabase } = criarDubleDoHandler({ conversation: conversa(), templateRow: null });
 
