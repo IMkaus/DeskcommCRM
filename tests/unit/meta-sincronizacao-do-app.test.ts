@@ -325,6 +325,55 @@ describe("iniciarSincronizacaoDaConexao", () => {
     ).resolves.toBeUndefined();
   });
 
+  /** Sessão ilegível (erro ou ausente); a Central guarda os avisos inseridos. */
+  function bancoSemSessao(leitura: { data: null; error: { message: string } | null }) {
+    const avisos: Record<string, unknown>[] = [];
+    const from = (tabela: string) => {
+      const q: Record<string, unknown> = {};
+      for (const m of ["select", "eq", "is", "limit"]) q[m] = () => q;
+      q.maybeSingle = async () => (tabela === "channel_sessions" ? leitura : { data: null, error: null });
+      q.insert = async (linha: Record<string, unknown>) => {
+        if (tabela === "agent_inbox_items") avisos.push(linha);
+        return { data: null, error: null };
+      };
+      return q;
+    };
+    return { banco: { from }, avisos };
+  }
+
+  it("sessão que não se lê: o histórico não começa, e a Central diz o que fazer", async () => {
+    // Sem `meta_sync`, a varredura não tem o que retomar: o log sozinho deixaria
+    // os 180 dias se perderem sem ninguém saber.
+    vi.stubGlobal("fetch", vi.fn());
+    const { banco, avisos } = bancoSemSessao({ data: null, error: { message: "timeout" } });
+    await iniciarSincronizacaoDaConexao(banco as never, { organizationId: ORG, phoneNumberId: "PNID" }, AGORA);
+    expect(avisos).toHaveLength(1);
+    expect(avisos[0]).toMatchObject({ organization_id: ORG, kind: "channel_number_alert", severity: "warn" });
+    expect(String(avisos[0]!.body)).toMatch(/Conectar com o Facebook/);
+    vi.unstubAllGlobals();
+  });
+
+  it("exceção antes do marco também avisa", async () => {
+    vi.stubGlobal("fetch", vi.fn());
+    const avisos: Record<string, unknown>[] = [];
+    const banco = {
+      from: (tabela: string) => {
+        if (tabela === "channel_sessions") throw new Error("banco fora");
+        const q: Record<string, unknown> = {};
+        for (const m of ["select", "eq", "limit"]) q[m] = () => q;
+        q.maybeSingle = async () => ({ data: null, error: null });
+        q.insert = async (linha: Record<string, unknown>) => {
+          avisos.push(linha);
+          return { data: null, error: null };
+        };
+        return q;
+      },
+    };
+    await iniciarSincronizacaoDaConexao(banco as never, { organizationId: ORG, phoneNumberId: "PNID" }, AGORA);
+    expect(avisos).toHaveLength(1);
+    vi.unstubAllGlobals();
+  });
+
   it("sessão não achada: não pede nada à Meta", async () => {
     const q: Record<string, unknown> = {};
     for (const m of ["select", "eq", "is"]) q[m] = () => q;

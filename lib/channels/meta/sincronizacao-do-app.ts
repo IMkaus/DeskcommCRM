@@ -196,6 +196,32 @@ export async function sincronizarDadosDoApp(
   return conta;
 }
 
+/**
+ * Sem o marco `meta_sync` ninguém retoma: a varredura só olha sessão que o tem, e
+ * o histórico de 180 dias se perderia calado. O aviso é o único rastro na tela.
+ * Nunca lança: quem chama já está tratando uma falha.
+ */
+async function avisarQueOHistoricoNaoComecou(
+  admin: SupabaseClient,
+  organizationId: string,
+  apelido: string | null,
+): Promise<void> {
+  const quem = apelido ? `Conexão "${apelido}"` : "Número oficial";
+  try {
+    await registrarAviso(admin, organizationId, {
+      kind: "channel_number_alert",
+      severity: "warn",
+      title: `${quem}: o histórico do app WhatsApp Business não começou a ser trazido`,
+      body: "O número conectou e as mensagens novas chegam normalmente, mas o pedido de contatos e conversas do app não pôde começar. Para trazer o histórico, desconecte o número no app e conecte de novo pelo botão Conectar com o Facebook.",
+    });
+  } catch (e) {
+    logger.error("meta.sincronizacao_do_app.aviso_do_inicio_falhou", {
+      organizationId,
+      error: e instanceof Error ? e.message : String(e),
+    });
+  }
+}
+
 /** Na conexão em coexistência: começa o prazo de 24 h e faz os dois pedidos. */
 export async function iniciarSincronizacaoDoApp(
   admin: SupabaseClient,
@@ -204,28 +230,21 @@ export async function iniciarSincronizacaoDoApp(
 ): Promise<{ pedidos: number; falhas: number; vencidos: number }> {
   const inicio: MetaSync = { onboarding_em: agora.toISOString() };
   // Reconectar em coexistência é um onboarding novo: o estado anterior não vale.
-  const { error } = await admin
-    .from("channel_sessions")
-    .update({ metadata: { ...(sessao.metadata ?? {}), meta_sync: inicio } })
-    .eq("id", sessao.id)
-    .eq("organization_id", sessao.organization_id);
-  if (error) {
+  let erro: string | null;
+  try {
+    const { error } = await admin
+      .from("channel_sessions")
+      .update({ metadata: { ...(sessao.metadata ?? {}), meta_sync: inicio } })
+      .eq("id", sessao.id)
+      .eq("organization_id", sessao.organization_id);
+    erro = error?.message ?? null;
+  } catch (e) {
+    erro = e instanceof Error ? e.message : String(e);
+  }
+  if (erro !== null) {
     // Sem o marco, o prazo de 24 h nem começa e a varredura não tem o que retomar.
-    logger.error("meta.sincronizacao_do_app.inicio_falhou", { organizationId: sessao.organization_id, error: error.message });
-    // Sem o marco ninguém retoma: a varredura só olha sessão com `meta_sync`, e o
-    // histórico de 180 dias se perderia calado. O aviso é o único rastro na tela.
-    const apelido = sessao.display_name ?? sessao.phone_number ?? "sem nome";
-    await registrarAviso(admin, sessao.organization_id, {
-      kind: "channel_number_alert",
-      severity: "warn",
-      title: `Conexão "${apelido}": o histórico do app WhatsApp Business não começou a ser trazido`,
-      body: "O número conectou e as mensagens novas chegam normalmente, mas o pedido de contatos e conversas do app não pôde começar. Para trazer o histórico, desconecte o número no app e conecte de novo pelo botão Conectar com o Facebook.",
-    }).catch((e: unknown) =>
-      logger.error("meta.sincronizacao_do_app.aviso_do_inicio_falhou", {
-        organizationId: sessao.organization_id,
-        error: e instanceof Error ? e.message : String(e),
-      }),
-    );
+    logger.error("meta.sincronizacao_do_app.inicio_falhou", { organizationId: sessao.organization_id, error: erro });
+    await avisarQueOHistoricoNaoComecou(admin, sessao.organization_id, sessao.display_name ?? sessao.phone_number ?? null);
     return { pedidos: 0, falhas: 0, vencidos: 0 };
   }
   return sincronizarDadosDoApp(admin, { ...sessao, metadata: { ...(sessao.metadata ?? {}), meta_sync: inicio } }, agora);
@@ -241,6 +260,9 @@ export async function iniciarSincronizacaoDaConexao(
   alvo: { organizationId: string; phoneNumberId: string },
   agora: Date,
 ): Promise<void> {
+  // Depois de chegar a `iniciarSincronizacaoDoApp`, o marco é dele: ele avisa se
+  // não gravar, e uma exceção posterior a varredura refaz (o marco já existe).
+  let chegouAoInicio = false;
   try {
     const base = () =>
       admin
@@ -258,14 +280,17 @@ export async function iniciarSincronizacaoDaConexao(
         organizationId: alvo.organizationId,
         error: error?.message ?? "sem_sessao",
       });
+      await avisarQueOHistoricoNaoComecou(admin, alvo.organizationId, null);
       return;
     }
+    chegouAoInicio = true;
     await iniciarSincronizacaoDoApp(admin, data as unknown as SessaoDaSincronizacao, agora);
   } catch (e) {
     logger.error("meta.sincronizacao_do_app.inicio_lancou", {
       organizationId: alvo.organizationId,
       error: e instanceof Error ? e.message : String(e),
     });
+    if (!chegouAoInicio) await avisarQueOHistoricoNaoComecou(admin, alvo.organizationId, null);
   }
 }
 
