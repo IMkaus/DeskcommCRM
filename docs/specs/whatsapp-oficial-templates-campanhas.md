@@ -83,7 +83,9 @@ Em `lib/channels/meta/webhook.ts` + `app/api/v1/webhooks/meta/[token]/route.ts`:
 ### 2.3 Modelo em uso por campanha (F1.3)
 Função nova `campanhasQueUsamOModelo({org, conexão ou waba, nome, idioma})`: campanhas em `preparing,
 ready, scheduled, running, paused`. `executarGestao` a chama **antes** dos dois ramos, editar e apagar, e
-`confirmado: true` não a fura → o 409 `template_in_use` que já existe, com o nome da campanha em `usos`.
+`confirmado: true` não a fura → 409 com código próprio, `template_in_use_by_campaign`, e o nome da
+campanha. A tela mostra "A campanha X usa este modelo. Cancele ou conclua a campanha antes" sem botão de
+confirmar (o `template_in_use` confirmável viraria um laço).
 Rascunho não bloqueia. Erro na leitura recusa a operação. `usosDoModelo` (confirmável) fica como está.
 
 ### 2.4 Mídia (F1.4)
@@ -152,14 +154,16 @@ Rascunho não bloqueia. Erro na leitura recusa a operação. `usosDoModelo` (con
   **A mensagem não guarda o arquivo em `media_storage_path`:** anonimizar um contato e a retenção apagam todo
   caminho dessa coluna, e o arquivo é compartilhado. Ela guarda `metadata.template_media = { path, mime }`,
   escrito só pelo servidor (o do cliente é descartado), e a rota que assina a mídia da mensagem aceita esse
-  caminho apenas com o prefixo `{org}/templates/`. Teste: anonimizar o contato não enfileira o arquivo do modelo.
+  caminho apenas com o prefixo `{org}/templates/` **e** `isMediaPathInOrganization` (o prefixo sozinho
+  deixa passar `..`), na rota e em `completarMidiaDoCabecalho`. Teste: anonimizar o contato não enfileira o arquivo do modelo.
 - **F2.3 Janela fechada também barra a pessoa no servidor.** O 422 `janela_fechada` passa a valer para
   `user` e para a mensagem agendada (`lib/agendamento-mensagem/envio.ts`, cujo cabeçalho já promete isso;
   ela termina com motivo legível). A regra de automação e o envio institucional seguem como estão.
 - **F2.4 Modelo fora do espelho.** Só para `user` e `api_token`, e só no canal oficial direto: uma
   sincronização e, se continuar ausente, 422 `modelo_nao_encontrado` antes do insert. Erro de rede na
-  sincronização não barra (segue como hoje). Campanha, IA e follow-up seguem como hoje: na campanha, a
-  recusa 132001 já pausa o envio inteiro, e um 422 aqui falharia destinatário por destinatário.
+  sincronização não barra (segue como hoje). Nome que continuou ausente fica 60 s sem nova sincronização.
+  Campanha, IA e follow-up seguem como hoje; na campanha, `template_missing` entra em `CODIGO_DO_PRE_VOO`
+  e `DO_ENVIO_INTEIRO`, para pausar o envio em vez de falhar destinatário por destinatário.
 - **F2.5 Nova conversa no número oficial.** Um painel só, nesta ordem: para quem → por qual número (só
   aparece com 2 ou mais) → mensagem ou modelo. Número oficial sem janela aberta troca a caixa de texto
   pelo seletor. O estado da janela vem de `last_inbound_at` da conversa existente daquele contato naquele
@@ -205,18 +209,20 @@ Rascunho não bloqueia. Erro na leitura recusa a operação. `usosDoModelo` (con
   para em no máximo um envio.
 - **Teto global de 24 envios em voo no processo**, um semáforo único dividido por todas as campanhas (o
   `pool` do banco tem 10 conexões).
-- **"No máximo N por minuto" é contado no banco:** orçamento da rodada = `N` menos os envios daquela
-  campanha iniciados nos últimos 60 s. Aceite mede a janela móvel de 60 s, não o minuto do relógio.
+- **"No máximo N por minuto" vem do espaçamento**, e entre rodadas o primeiro início espera
+  `max(sending_at) da campanha + 60/ritmo`, lido do banco. Sem orçamento por minuto: ele faria as rodadas
+  alternarem cheia e vazia. Aceite mede a janela móvel de 60 s, não o minuto do relógio.
 - **Prazo absoluto da rodada** (50 s desde o início do cron, não da rajada) e agendador desta rota a 58 s.
 - **Trava com dono:** `campaigns.rajada_ate timestamptz` + `campaigns.rajada_dono uuid`, tomada em
   compare-and-set por 90 s e devolvida no fim só por quem a tomou. O tique seguinte não perde um minuto.
-- **Escolha do número continua sequencial**, com as regras de hoje (`ocupaONumero`, `numerosQueFalaram`);
-  só o envio corre em paralelo, uma campanha por número. Campanha que parou em `ritmo:` libera a próxima
-  daquele número na rodada seguinte.
+- **Escolha do número continua sequencial; só o envio corre em paralelo.** Na fase sequencial já se
+  confere ritmo do dia e limite da Meta: campanha que pararia em `ritmo:` não reserva número e a próxima é
+  avaliada na mesma rodada. Quem passa reserva o principal **e todos os vinculados**, até a rodada acabar.
+  Campanha com a trava tomada por outra rodada ocupa o número (desfecho próprio, nunca `ritmo:`).
 - Coexistência (`metadata.meta_coexistencia`): teto de 20 por segundo, acima do máximo de 600/min; nada a fazer.
 - **Aceite:** com o receptor local da Graph a 100 ms por envio, devolvendo limite de 24 h alto, e o banco
   local (latência medida e anotada), 1.200 destinatários a 600/min terminam em até 2 min 30 s, sem
-  repetição, contados no receptor; a 20/min nenhuma janela móvel de 60 s passa de 20; pausar no meio
+  repetição, contados no receptor; a 20/min nenhuma janela móvel de 60 s passa de 20; pausar a 20/min
   deixa sair no máximo 1 envio a mais; duas campanhas em números diferentes andam juntas.
 
 ### 4.2 Qualidade e limite do número (F3.2) — migration `98xx_qualidade_do_numero`
@@ -229,7 +235,8 @@ Rascunho não bloqueia. Erro na leitura recusa a operação. `usosDoModelo` (con
   não falhada, pelos números `meta_cloud` da organização, nas últimas 24 h. Limite conhecido e
   alcançado → `ritmo:limite_meta`, a campanha espera sem pausar. **Limite desconhecido não freia em
   silêncio:** assume 250 e a tela diz que o limite ainda não foi lido. Na rajada, `usados24h` é lido uma
-  vez por organização e rodada e vive num contador **compartilhado** por todas as campanhas da organização.
+  vez por organização e rodada e vive num contador **compartilhado** por todas as campanhas da organização,
+  somado antes de cada envio.
 - `phone_number_quality_update` e `business_capability_update` só zeram `meta_quality_checked_at`, para a
   próxima conferência ler da fonte.
 - Falta confirmar com número real os nomes e valores devolvidos (F0.2): os leitores aceitam ausência e
@@ -238,10 +245,13 @@ Rascunho não bloqueia. Erro na leitura recusa a operação. `usosDoModelo` (con
 ### 4.3 Entregue e lida (F3.3) — migration `98xx_ack_da_campanha`
 `fn_campanha_sincroniza_ack` (a última definição do baseline) casa por `message_id` **ou**, quando o
 destinatário ainda tem `message_id` nulo, por `metadata->>'campaign_recipient_id'` com a mesma organização,
-**só se** a mensagem tem `external_id` (a Meta aceitou) e é o 1º balão (`idempotency_key = 'campaign:'||id`);
+**só se** a mensagem tem `external_id` (a Meta aceitou) e é `type = 'template'` (nunca se divide em balões; em texto,
+o 2º balão que falhasse sumiria);
 uuid malformado não derruba o trigger. Recusa síncrona (sem `external_id`) não casa, senão o `failed` do
-handler tiraria da campanha quem devia voltar à fila no 130429/80007. O `campaign_recipient_id` vindo do
-cliente da API é descartado do metadata. Testes com o trigger real: ack antes da gravação do `message_id`;
+handler tiraria da campanha quem devia voltar à fila no 130429/80007. A rodada, no
+sucesso, limpa o erro anterior e grava `message_id` mesmo com o status já adiantado pelo ack. O
+`campaign_recipient_id` é descartado do metadata só quando o ator é `user`, `api_token` ou `ai_agent`: a
+campanha usa o mesmo campo, e perdê-lo faria o resgate enviar em dobro. Testes com o trigger real: ack antes da gravação do `message_id`;
 130429 devolve à fila; 80007 idem (F3.7 só depois deste).
 
 ### 4.4 Tempo estimado (F3.4)
