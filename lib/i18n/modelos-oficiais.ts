@@ -128,4 +128,11 @@ export const TEXTOS_MODELOS_OFICIAIS = {
   "Fala de algo que o cliente já combinou com você: horário, pedido, atendimento.": { es: "Habla de algo que el cliente ya acordó contigo: horario, pedido, atención." },
   "Chama o cliente para comprar, voltar ou conhecer uma novidade.": { es: "Invita al cliente a comprar, volver o conocer una novedad." },
   "Código de verificação.": { es: "Código de verificación." },
+  "Detalhe:": { es: "Detalle:" },
+  "Modelo apagado na Meta, mas ainda aparece aqui. Toque em Apagar de novo para tirar da lista.": { es: "Plantilla eliminada en Meta, pero todavía aparece aquí. Toca Eliminar de nuevo para quitarla de la lista." },
+  "Não sabemos se a Meta apagou o modelo. A lista foi atualizada: confira antes de tentar de novo.": { es: "No sabemos si Meta eliminó la plantilla. La lista se actualizó: revisa antes de intentar de nuevo." },
+  "Não consegui subir o arquivo. Confira a conexão e tente de novo.": { es: "No pude subir el archivo. Revisa la conexión e inténtalo de nuevo." },
+  "A Meta explicou o motivo em inglês:": { es: "Meta explicó el motivo en inglés:" },
+  "Texto da Meta:": { es: "Texto de Meta:" },
+  "Não consegui conferir as campanhas que usam este modelo. Nada foi alterado; tente de novo.": { es: "No pude revisar las campañas que usan esta plantilla. No se cambió nada; inténtalo de nuevo." },
 } as const;

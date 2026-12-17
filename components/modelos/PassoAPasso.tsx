@@ -309,7 +309,7 @@ export function PassoAPasso({
                 variant="outline"
                 className={TOQUE}
                 disabled={subindo}
-                aria-describedby={descrito}
+                aria-describedby={[descrito, erroDoArquivo ? "modelo-erro-do-arquivo" : null].filter(Boolean).join(" ") || undefined}
                 onClick={() => arquivo.current?.click()}
               >
                 <UploadSimple size={16} aria-hidden />
@@ -336,7 +336,7 @@ export function PassoAPasso({
               />
             </div>
             {erroDoArquivo && (
-              <p role="alert" className="text-sm text-error-fg">
+              <p id="modelo-erro-do-arquivo" role="alert" className="text-sm text-error-fg">
                 {erroDoArquivo}
               </p>
             )}

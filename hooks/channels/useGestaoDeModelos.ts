@@ -39,11 +39,16 @@ export function useSalvarModelo() {
 export function useApagarModelo() {
   const invalidar = useInvalidarModelos();
   return useMutation({
+    // Mesmo teto do salvar: o apagar consulta a Meta duas vezes antes de responder.
     mutationFn: (v: { name: string; language: string; confirmado: boolean }) =>
-      apiClient.post<Resposta>("/api/v1/channels/templates", { acao: "apagar", ...v }),
-    onSuccess: invalidar,
+      apiClient.post<Resposta>("/api/v1/channels/templates", { acao: "apagar", ...v }, { timeoutMs: 90_000 }),
+    // Também no erro: a falha pode ter vindo depois de a Meta apagar.
+    onSettled: invalidar,
   });
 }
+
+/** O servidor não respondeu, ou respondeu sem saber: a Meta pode ter feito o que se pediu. */
+export const semCerteza = (e: unknown) => !(e instanceof ApiError) || e.status >= 500;
 
 /** O motivo que a Meta escreveu, quando a recusa é dela. Não se traduz. */
 export function motivoDaPlataforma(e: unknown): string {

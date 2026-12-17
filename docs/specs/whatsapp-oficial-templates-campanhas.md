@@ -101,7 +101,7 @@ Rascunho não bloqueia. Erro na leitura recusa a operação. `usosDoModelo` (con
   novo; nunca derruba o sync.
 
 ### 2.5 Telas (F1.5 e F1.6)
-- **`/app/modelos`** ("Modelos de mensagem"), no `NAV_CATALOG` com `minRole: "agent"`, grupo canais.
+- **`/app/modelos`** ("Modelos de mensagem"), no `NAV_CATALOG` com `minRole: "agent"`, grupo crm, seção "Preparar a venda". *(Decidido na implementação, 17/12: o grupo Canais é só de quem administra, e o atendente também precisa ver os modelos.)*
   Lista legível: nome em português a partir do slug, estado em frase com o próximo passo, categoria com
   nome da Meta e uma linha de explicação, busca e filtro por estado, "Conferir agora" (admin).
   Quem não é admin vê "Só quem administra a conta cria e altera modelos" e nenhuma ação de escrita.

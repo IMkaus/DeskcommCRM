@@ -96,7 +96,9 @@ export function FormularioDaDefinicao({
 
   // O texto aprovado vira o formulário: quem edita uma vírgula não redigita a
   // definição inteira.
-  const componentsDePartida = editando?.components ?? partida?.components;
+  // O que já foi digitado no passo a passo vence o texto salvo: trocar de tela não
+  // pode jogar fora a edição.
+  const componentsDePartida = partida?.components ?? editando?.components;
   const inicial = componentsDePartida ? paraFormulario(lerConteudo(componentsDePartida)) : null;
 
   const [nome, setNome] = useState(editando?.name ?? partida?.nome ?? "");
@@ -305,6 +307,9 @@ export function FormularioDaDefinicao({
                     setMidiaUrl(j.data.url);
                     setCabecalho("");
                     setMidiaFormato(formatoDoMime(j.data.mime));
+                  } catch {
+                    // Rede caída ou resposta que não é JSON: sem isto o botão só voltava.
+                    toast.error(t("Não consegui subir o arquivo. Confira a conexão e tente de novo."));
                   } finally {
                     setSubindo(false);
                     e.target.value = "";
@@ -458,8 +463,8 @@ export function FormularioDaDefinicao({
              é recusada, e a recusa chega horas depois sem ninguém ligar uma
              coisa à outra. O formulário deixava digitar `{{1}}` e nunca
              pedia o exemplo. */
-          <div className="flex flex-col gap-1.5 rounded-md border border-amber-300 bg-amber-50/50 p-2 dark:border-amber-800/60 dark:bg-amber-950/20">
-            <p className="text-[11px] text-amber-900 dark:text-amber-200">
+          <div className="flex flex-col gap-1.5 rounded-md bg-warning-bg p-2">
+            <p className="text-[11px] text-warning-fg">
               {t("A revisão exige um exemplo de cada valor. Sem eles o modelo é recusado.")}
             </p>
             {Array.from({ length: nVariaveis }, (_, i) => {

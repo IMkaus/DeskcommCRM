@@ -24,7 +24,7 @@ vi.mock("@/hooks/auth/AuthProvider", async (original) => ({
   useLocaleDaOrgAtiva: () => null,
 }));
 vi.mock("@/lib/api/client", () => ({ apiClient: { post: h.post } }));
-vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
+vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn() } }));
 vi.mock("@/hooks/channels/useTemplates", () => ({
   useTemplates: () => ({ isError: false, data: { data: { waba: h.waba, templates: h.templates } } }),
   useSyncTemplates: () => ({ mutate: vi.fn(), isPending: false }),
@@ -107,6 +107,20 @@ describe("lista de modelos", () => {
     expect(screen.queryByRole("link", { name: /Novo modelo/ })).toBeNull();
     expect(screen.queryByRole("link", { name: /Editar/ })).toBeNull();
     expect(screen.queryByRole("button", { name: /Apagar/ })).toBeNull();
+  });
+
+  it("a recusa mostra também o texto que a Meta escreveu", () => {
+    h.templates = [
+      modelo({
+        name: "sem_codigo",
+        status: "REJECTED",
+        rejectedReason: "NONE: Placeholder at the end. Add text after it",
+        components: [{ type: "BODY", text: "Oi {{1}}" }],
+      }),
+    ];
+    montar(<ListaDeModelos podeAlterar />);
+    expect(screen.getByText("A Meta explicou o motivo em inglês:")).toBeTruthy();
+    expect(screen.getByText(/Placeholder at the end\. Add text after it/)).toBeTruthy();
   });
 
   it("busca sem acento acha o nome com acento", () => {
@@ -203,6 +217,23 @@ describe("passo a passo", () => {
       language: "pt_BR",
       campos: { "1": "primeiro_nome" },
     });
+  });
+
+  it("'Editar tudo numa página' leva o que foi digitado no passo a passo", () => {
+    montar(<EditorDeModelo alvo={{ name: "confirmar_horario", language: "pt_BR" }} />);
+    fireEvent.change(screen.getByTestId("modelo-texto"), {
+      target: { value: "Oi [Nome do cliente], mudou o horário." },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Editar tudo numa página" }));
+    const corpo = screen.getByPlaceholderText("Texto da mensagem. Use {{1}}, {{2}} para os valores que mudam.");
+    expect((corpo as HTMLTextAreaElement).value).toBe("Oi {{1}}, mudou o horário.");
+  });
+
+  it("sem mudança no passo a passo, a página única abre com o texto salvo", () => {
+    montar(<EditorDeModelo alvo={{ name: "confirmar_horario", language: "pt_BR" }} />);
+    fireEvent.click(screen.getByRole("button", { name: "Editar tudo numa página" }));
+    const corpo = screen.getByPlaceholderText("Texto da mensagem. Use {{1}}, {{2}} para os valores que mudam.");
+    expect((corpo as HTMLTextAreaElement).value).toBe("Oi {{1}}, tudo certo para amanhã?");
   });
 
   it("recusado com motivo que o CRM não sabe editar manda para o Gerenciador", () => {

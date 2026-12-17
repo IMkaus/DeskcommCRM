@@ -23,7 +23,12 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useActiveOrg, useLocaleDaOrgAtiva } from "@/hooks/auth/AuthProvider";
-import { motivoDaPlataforma, useSalvarModelo, type CorpoDaGestao } from "@/hooks/channels/useGestaoDeModelos";
+import {
+  motivoDaPlataforma,
+  semCerteza,
+  useSalvarModelo,
+  type CorpoDaGestao,
+} from "@/hooks/channels/useGestaoDeModelos";
 import { useTemplates, type TemplateView } from "@/hooks/channels/useTemplates";
 import { useT } from "@/hooks/i18n/useT";
 import { useDepoisDeMontar } from "@/hooks/ui/useDepoisDeMontar";
@@ -158,8 +163,6 @@ function Aberto({
   return <Editor modelo={modelo} daConta={daConta} chave={chave} rascunho={modelo ? null : rascunho} />;
 }
 
-/** O servidor não respondeu, ou respondeu sem saber: o modelo pode ter sido criado. */
-const semCerteza = (e: unknown) => !(e instanceof ApiError) || e.status >= 500;
 
 function Editor({
   modelo,
@@ -179,6 +182,11 @@ function Editor({
   const [passo, setPasso] = useState<Passo>(modelo ? "mensagem" : (rascunho?.passo ?? "partida"));
   const [retomado, setRetomado] = useState(rascunho !== null);
   const temPassoAPasso = !modelo || cabeNoPassoAPasso(modelo.components, modelo.campos);
+  // A página única recebe o que foi digitado só quando há o que levar: o passo a
+  // passo não guarda rodapé, botão de link nem o arquivo da Meta, e mandar o texto
+  // dele sem mudança nenhuma apagaria essas partes do modelo.
+  const mexeuNoPasso =
+    temPassoAPasso && (!modelo || JSON.stringify(dados) !== JSON.stringify(doModelo(modelo)));
   const [pagina, setPagina] = useState(!temPassoAPasso);
   const [confirmar, setConfirmar] = useState<CorpoDaGestao | null>(null);
   const [erro, setErro] = useState<ReactNode>(null);
@@ -208,6 +216,11 @@ function Editor({
             <Link href={LISTA} className="underline underline-offset-2">
               {t("Ver modelos")}
             </Link>
+            {e instanceof ApiError && e.message && (
+              <span className="mt-1 block text-xs">
+                {t("Detalhe:")} {e.message}
+              </span>
+            )}
           </>,
         );
       },
@@ -282,12 +295,16 @@ function Editor({
           {caixaDeErro}
           <FormularioDaDefinicao
             editando={modelo}
-            inicial={{
-              nome: slugDoNome(dados.nome),
-              idioma: dados.idioma,
-              categoria: dados.categoria,
-              components: montarDoPasso(dados).components,
-            }}
+            inicial={
+              mexeuNoPasso
+                ? {
+                    nome: slugDoNome(dados.nome),
+                    idioma: dados.idioma,
+                    categoria: dados.categoria,
+                    components: montarDoPasso(dados).components,
+                  }
+                : null
+            }
             salvando={salvar.isPending}
             rotaDeMidia="/api/v1/channels/templates/media"
             midias="todas"

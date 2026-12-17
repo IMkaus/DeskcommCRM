@@ -14,7 +14,7 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
-import { useApagarModelo, usosDoModelo } from "@/hooks/channels/useGestaoDeModelos";
+import { semCerteza, useApagarModelo, usosDoModelo } from "@/hooks/channels/useGestaoDeModelos";
 import { useSyncTemplates, useTemplates, type TemplateView } from "@/hooks/channels/useTemplates";
 import { useT } from "@/hooks/i18n/useT";
 import { ApiError } from "@/lib/api/types";
@@ -80,14 +80,23 @@ export function ListaDeModelos({ podeAlterar }: { podeAlterar: boolean }) {
     apagar.mutate(
       { name: alvo.name, language: alvo.language, confirmado },
       {
-        onSuccess: () => {
-          toast.success(t("Modelo apagado."));
+        onSuccess: (r) => {
+          if (r.data.incompleto) {
+            toast.warning(t("Modelo apagado na Meta, mas ainda aparece aqui. Toque em Apagar de novo para tirar da lista."));
+          } else {
+            toast.success(t("Modelo apagado."));
+          }
           setApagando(null);
         },
         onError: (e) => {
           const usos = usosDoModelo(e);
           if (usos) return setApagando({ ...alvo, usos });
           if (e instanceof ApiError && e.code === "template_in_use_by_campaign") setApagando(null);
+          if (semCerteza(e)) {
+            setApagando(null);
+            toast.error(t("Não sabemos se a Meta apagou o modelo. A lista foi atualizada: confira antes de tentar de novo."));
+            return;
+          }
           toast.error(t(e.message));
         },
       },
@@ -250,6 +259,8 @@ function CartaoDoModelo({
   const t = useT();
   const estado = estadoDoModelo(m.status);
   const recusa = codigoDaRecusa(m.rejectedReason);
+  // O webhook grava "CÓDIGO: o que a Meta escreveu"; o detalhe é dela e não se traduz.
+  const detalheDaMeta = m.rejectedReason?.includes(":") ? m.rejectedReason.slice(m.rejectedReason.indexOf(":") + 1).trim() : "";
   const categoria = categoriaConhecida(m.category);
   const anterior = categoriaConhecida(m.categoriaAnterior);
   const idioma = IDIOMAS_DA_DEFINICAO.find((i) => i.codigo === m.language);
@@ -269,7 +280,16 @@ function CartaoDoModelo({
         {t(PROXIMO_PASSO[estado])}
         {estado === "REJECTED" && (
           <span className="block text-error-fg">
-            {recusa ? t(MOTIVOS_DA_RECUSA[recusa]) : t("A Meta não detalhou o motivo.")}
+            {recusa
+              ? t(MOTIVOS_DA_RECUSA[recusa])
+              : detalheDaMeta
+                ? t("A Meta explicou o motivo em inglês:")
+                : t("A Meta não detalhou o motivo.")}
+          </span>
+        )}
+        {estado === "REJECTED" && detalheDaMeta && (
+          <span className="mt-1 block text-xs text-text-muted" lang="en">
+            {t("Texto da Meta:")} {detalheDaMeta}
           </span>
         )}
       </p>
