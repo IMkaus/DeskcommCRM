@@ -133,6 +133,8 @@ export function falhaDoEnvioInteiro(codigo: string | null): boolean {
  * não tem defeito nenhum — sai de novo daqui a pouco.
  *
  *   - `130429`: a plataforma, no limite de mensagens por segundo do número;
+ *   - `80007`: a plataforma, no limite de chamadas da conta (WABA) — o mesmo
+ *     pedido de calma, medido por conta em vez de por número;
  *   - `429` do provedor intermediado (`rate_limited`): a janela de requisições
  *     por minuto da equipe (60, 600 ou 1.200, pelo número de contas).
  *
@@ -140,7 +142,7 @@ export function falhaDoEnvioInteiro(codigo: string | null): boolean {
  * adaptador já o devolve como fila (`zernio_throttled`).
  */
 export function ehLimiteDeVelocidade(codigo: string | null, mensagem: string | null | undefined): boolean {
-  if (codigo === "130429") return true;
+  if (codigo === "130429" || codigo === "80007") return true;
   const texto = mensagem ?? "";
   return /\brate_limited\b/i.test(texto) || /^zernio_[a-z_]+: 429\b/.test(texto);
 }
@@ -163,6 +165,7 @@ export const FRASES_DA_PLATAFORMA: Record<string, string> = {
   "131047": "Passaram mais de 24 horas da última mensagem do cliente: fora da janela, só modelo aprovado.",
   "131056": "Muitas mensagens seguidas para a mesma pessoa. Espere alguns minutos.",
   "130429": "O número atingiu o limite de envio por segundo. Tente de novo em instantes.",
+  "80007": "A conta do WhatsApp atingiu o limite de pedidos por agora. A mensagem volta para a fila e sai em seguida.",
   "132015": "O modelo foi pausado pela plataforma por baixa qualidade.",
   "132016": "O modelo foi desativado pela plataforma.",
   "132000": "Os valores enviados não batem com as variáveis do modelo.",

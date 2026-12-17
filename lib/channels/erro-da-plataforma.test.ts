@@ -11,6 +11,7 @@ import {
   ehLimiteDeVelocidade,
   falhaDoEnvioInteiro,
   fraseDaFalha,
+  FRASES_DA_PLATAFORMA,
   recusaDoEnvioDeModelo,
 } from "./erro-da-plataforma";
 
@@ -85,6 +86,12 @@ describe("ehLimiteDeVelocidade", () => {
     expect(ehLimiteDeVelocidade("130429", "130429 Rate limit hit")).toBe(true);
     expect(ehLimiteDeVelocidade(null, "zernio_template_failed: 429 rate_limited: Rate limit exceeded")).toBe(true);
     expect(ehLimiteDeVelocidade(null, "zernio_template_failed: 429 Too Many Requests")).toBe(true);
+  });
+
+  it("80007 (limite de chamadas da conta do WhatsApp) também é pressa: volta para a fila", () => {
+    expect(ehLimiteDeVelocidade("80007", "meta_80007: (#80007) There have been too many calls to this WhatsApp Business account.")).toBe(true);
+    expect(codigoDaPlataforma("meta_error", "meta_80007: (#80007) There have been too many calls")).toBe("80007");
+    expect(FRASES_DA_PLATAFORMA["80007"]).toMatch(/limite/);
   });
 
   it("falha de verdade não é confundida com pressa", () => {

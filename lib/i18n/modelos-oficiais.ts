@@ -163,4 +163,5 @@ export const TEXTOS_MODELOS_OFICIAIS = {
   "O número desta conversa não está pronto para enviar. A mensagem ficou parada na conversa e não foi enviada.": { es: "El número de esta conversación no está listo para enviar. El mensaje quedó detenido en la conversación y no se envió." },
   "A conversa abriu, mas o modelo não foi enviado: ela não ficou com você.": { es: "La conversación se abrió, pero la plantilla no se envió: no quedó asignada a ti." },
   "A conversa abriu, mas a primeira mensagem não foi enviada: ela não ficou com você.": { es: "La conversación se abrió, pero el primer mensaje no se envió: no quedó asignada a ti." },
+  "A conta do WhatsApp atingiu o limite de pedidos por agora. A mensagem volta para a fila e sai em seguida.": { es: "La cuenta de WhatsApp alcanzó el límite de solicitudes por ahora. El mensaje vuelve a la cola y sale enseguida." },
 } as const;

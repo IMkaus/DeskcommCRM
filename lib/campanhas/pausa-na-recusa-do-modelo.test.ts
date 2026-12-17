@@ -208,4 +208,20 @@ describe("rodada: falha que é da pessoa ou passageira NÃO pausa", () => {
     expect(ana.status).toBe("pending");
     expect(ana.last_error_code).toBe("limite_de_velocidade");
   });
+
+  // F3.7 — o limite de chamadas da conta (80007) é o mesmo pedido de calma.
+  it("meta_80007: (#80007) muitas chamadas à conta → a pessoa volta para a fila", async () => {
+    mundo.falha = {
+      error_code: "meta_error",
+      error_message: "meta_80007: (#80007) There have been too many calls to this WhatsApp Business account.",
+    };
+    const { admin, tabelas } = cenario();
+
+    await rodarUmaRodadaDeCampanha(admin, AGORA);
+
+    expect(tabelas.campaigns![0]!.status).toBe("running");
+    const ana = tabelas.campaign_recipients!.find((d) => d.id === "r-ana")!;
+    expect(ana.status).toBe("pending");
+    expect(ana.last_error_code).toBe("limite_de_velocidade");
+  });
 });

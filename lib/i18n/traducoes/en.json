@@ -15487,5 +15487,6 @@
   "O número desta conversa está sem conexão. A mensagem ficou parada na conversa e não foi enviada.": "This conversation's number is offline. The message is stuck in the conversation and wasn't sent.",
   "O número desta conversa não está pronto para enviar. A mensagem ficou parada na conversa e não foi enviada.": "This conversation's number isn't ready to send. The message is stuck in the conversation and wasn't sent.",
   "A conversa abriu, mas o modelo não foi enviado: ela não ficou com você.": "The conversation opened, but the template wasn't sent: it wasn't assigned to you.",
-  "A conversa abriu, mas a primeira mensagem não foi enviada: ela não ficou com você.": "The conversation opened, but the first message wasn't sent: it wasn't assigned to you."
+  "A conversa abriu, mas a primeira mensagem não foi enviada: ela não ficou com você.": "The conversation opened, but the first message wasn't sent: it wasn't assigned to you.",
+  "A conta do WhatsApp atingiu o limite de pedidos por agora. A mensagem volta para a fila e sai em seguida.": "The WhatsApp account has reached its request limit for now. The message goes back to the queue and goes out shortly."
 }
