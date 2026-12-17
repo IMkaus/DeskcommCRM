@@ -34,6 +34,8 @@ import { appDaMeta } from "@/lib/channels/meta/app";
 import { lerEnvelopeMeta } from "@/lib/channels/meta/envelope";
 import { aplicarEventoDoModelo, MODELO_REENTREGAR } from "@/lib/channels/meta/eventos-do-modelo";
 import { aplicarSaidaDaCoexistencia, CONTA_REENTREGAR } from "@/lib/channels/meta/saida-da-coexistencia";
+import { EVENTO_FIO_DO_HISTORICO } from "@/lib/channels/meta/historico-do-app.handler";
+import { registrarRecusaDoHistorico } from "@/lib/channels/meta/sincronizacao-do-app";
 import {
   arquivarEntregaAceita,
   arquivarEntregaDaMeta,
@@ -186,6 +188,8 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<NextRespons
   }
 
   const eventos = parseMetaWebhook(leitura.envelope);
+  /** Teto de mensagens por evento do histórico: o payload do `event_log` fica pequeno. */
+  const MENSAGENS_POR_FIO = 500;
   const now = new Date().toISOString();
   /**
    * A entrega com mensagem recebida vai para o arquivo ANTES de processar
@@ -372,6 +376,66 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<NextRespons
       );
       if (desfecho === CONTA_REENTREGAR) pedirReentrega = true;
       desfechos.push(desfecho);
+      continue;
+    }
+
+    if (e.kind === "history_declined") {
+      // O dono recusou compartilhar o histórico no app: aviso informativo, nada a importar.
+      const recusa = await registrarRecusaDoHistorico(
+        admin,
+        { organizationId: session.organizationId, channelSessionId: session.id },
+        new Date(),
+      );
+      if (recusa === "falhou") pedirReentrega = true;
+      desfechos.push(`historico:recusa_${recusa}`);
+      continue;
+    }
+
+    if (e.kind === "history_chunk") {
+      // O histórico do app (coexistência) pode trazer centenas de conversas: aqui
+      // só se ENFILEIRA, uma conversa por evento, e quem grava é o consumidor
+      // (`lib/channels/meta/historico-do-app.handler.ts`), fora desta resposta.
+      let sessaoDoHistorico: string | null = session.id;
+      try {
+        if (e.phoneNumberId && e.phoneNumberId !== session.phoneNumberId) {
+          const waba = session.wabaId ?? e.wabaId;
+          sessaoDoHistorico = waba ? await metaSessaoDoStatus(session.organizationId, e.phoneNumberId, waba) : null;
+        }
+      } catch {
+        pedirReentrega = true;
+        desfechos.push("historico:sessao_indisponivel");
+        continue;
+      }
+      if (!sessaoDoHistorico) {
+        desfechos.push("historico:sem_sessao");
+        continue;
+      }
+      for (const fio of e.threads) {
+        for (let i = 0; i < fio.mensagens.length; i += MENSAGENS_POR_FIO) {
+          const { error: erroDoFio } = await admin.rpc("emit_event" as never, {
+            p_event_type: EVENTO_FIO_DO_HISTORICO,
+            p_entity_kind: "channel_session",
+            p_entity_id: sessaoDoHistorico,
+            p_payload: {
+              channel_session_id: sessaoDoHistorico,
+              display_phone: e.displayPhone,
+              contato: fio.contato,
+              mensagens: fio.mensagens.slice(i, i + MENSAGENS_POR_FIO),
+            },
+            p_metadata: { request_id: requestId },
+            p_organization_id: session.organizationId,
+          } as never);
+          if (erroDoFio) {
+            logger.warn("[meta.webhook] histórico não enfileirado", {
+              request_id: requestId,
+              organization_id: session.organizationId,
+              error: erroDoFio.message,
+            });
+            pedirReentrega = true;
+          }
+        }
+      }
+      desfechos.push(`historico:${e.threads.length}`);
       continue;
     }
 

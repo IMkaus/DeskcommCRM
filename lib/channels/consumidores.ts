@@ -6,9 +6,12 @@
  */
 import type { EventHandler } from "@/lib/event-log/dispatcher";
 
+import { historicoDoAppHandler } from "./meta/historico-do-app.handler";
 import { pinoReintentoHandler } from "./zernio/pino-reintento.handler";
 
 export const CONSUMIDORES_DOS_CANAIS: readonly EventHandler[] = [
   // O pino que entrou só com o marcador: a API do canal não respondeu a tempo.
   pinoReintentoHandler,
+  // O histórico do app WhatsApp Business (coexistência), uma conversa por evento.
+  historicoDoAppHandler,
 ];

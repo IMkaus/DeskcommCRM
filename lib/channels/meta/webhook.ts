@@ -300,8 +300,46 @@ export interface AccountUpdateEvent {
   phoneNumber: string | null;
 }
 
+/** Uma mensagem do histórico do app, já reduzida ao que o importador grava. */
+export interface MensagemDoHistorico {
+  /** `wamid` — o mesmo `external_id` do webhook ao vivo. */
+  id: string;
+  /** Telefone de quem mandou; `null` quando a Meta não tem o número do contato. */
+  from: string | null;
+  /** Epoch em segundos (hora do aparelho). */
+  timestamp: number;
+  type: string;
+  /** Texto da mensagem, ou legenda da mídia; `null` sem nenhum dos dois. */
+  body: string | null;
+}
+
+/**
+ * Um pedaço do histórico do app (F2.7, webhook `history`): até 180 dias antes
+ * da conexão, em fases e pedaços que podem chegar fora de ordem. Cada conversa
+ * é importada por um evento do `event_log`, fora da resposta do webhook.
+ */
+export interface HistoryChunkEvent {
+  kind: "history_chunk";
+  wabaId: string;
+  phoneNumberId: string;
+  /** O número do negócio, para saber o sentido de cada mensagem. */
+  displayPhone: string | null;
+  threads: Array<{ contato: string | null; mensagens: MensagemDoHistorico[] }>;
+}
+
+/** O negócio recusou compartilhar o histórico (erro 2593109). */
+export interface HistoryDeclinedEvent {
+  kind: "history_declined";
+  wabaId: string;
+  phoneNumberId: string;
+}
+
+export const ERRO_HISTORICO_RECUSADO = 2593109;
+
 export type MetaWebhookEvent =
   | AccountUpdateEvent
+  | HistoryChunkEvent
+  | HistoryDeclinedEvent
   | TemplateEvent
   | MessageStatusEvent
   | InboundMessageEvent
@@ -328,6 +366,26 @@ export type { MetaWebhookEnvelope } from "./envelope";
 export function normalizeRejectedReason(v: unknown): string | null {
   const s = typeof v === "string" && v.length > 0 ? v : null;
   return s === null || s.toUpperCase() === "NONE" ? null : s;
+}
+
+function mensagensDoHistorico(brutas: Record<string, unknown>[]): MensagemDoHistorico[] {
+  const out: MensagemDoHistorico[] = [];
+  for (const m of brutas) {
+    const id = str(m?.id);
+    const ts = typeof m?.timestamp === "number" ? m.timestamp : Number(str(m?.timestamp) ?? NaN);
+    // Sem id não há dedup; sem hora, a data seria inventada.
+    if (!id || !Number.isFinite(ts) || ts <= 0) continue;
+    const type = str(m.type) ?? "unknown";
+    const conteudo = (m[type] ?? {}) as Record<string, unknown>;
+    out.push({
+      id,
+      from: str(m.from) ?? null,
+      timestamp: ts,
+      type,
+      body: (type === "text" ? str(conteudo.body) : str(conteudo.caption)) ?? null,
+    });
+  }
+  return out;
 }
 
 function str(v: unknown): string | null {
@@ -643,6 +701,35 @@ export function parseMetaWebhook(envelope: MetaWebhookEnvelope): MetaWebhookEven
             name: str(contato.full_name) ?? str(contato.first_name),
             action: str(raw.action) ?? "add",
           });
+        }
+        continue;
+      }
+      // `history` com `value.messages[]` (a mídia dos últimos 14 dias, que chega
+      // depois) não entra: mídia antiga fica como "mídia anterior não disponível".
+      if (change.field === "history") {
+        if (Array.isArray(v.history)) {
+          const meta = (v.metadata ?? {}) as Record<string, unknown>;
+          const phoneNumberId = str(meta.phone_number_id) ?? "";
+          const displayPhone = str(meta.display_phone_number) ?? null;
+          for (const pedaco of v.history as Record<string, unknown>[]) {
+            const erros = Array.isArray(pedaco?.errors) ? (pedaco.errors as Record<string, unknown>[]) : [];
+            if (erros.some((er) => Number(er?.code) === ERRO_HISTORICO_RECUSADO)) {
+              out.push({ kind: "history_declined", wabaId, phoneNumberId });
+              continue;
+            }
+            if (!Array.isArray(pedaco?.threads)) continue;
+            out.push({
+              kind: "history_chunk",
+              wabaId,
+              phoneNumberId,
+              displayPhone,
+              threads: (pedaco.threads as Record<string, unknown>[]).map((t) => {
+                const contexto = (t?.context ?? {}) as Record<string, unknown>;
+                const brutas = Array.isArray(t?.messages) ? (t.messages as Record<string, unknown>[]) : [];
+                return { contato: str(t?.id) ?? str(contexto.wa_id) ?? null, mensagens: mensagensDoHistorico(brutas) };
+              }),
+            });
+          }
         }
         continue;
       }

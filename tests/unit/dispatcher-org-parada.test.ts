@@ -24,6 +24,7 @@ import {
 } from "@/lib/event-log/dispatcher";
 import { drainEventLog } from "@/lib/event-log/drain";
 import { ensureHandlersRegistered } from "@/lib/event-log/register-handlers";
+import { historicoDoAppHandler } from "@/lib/channels/meta/historico-do-app.handler";
 import { pinoReintentoHandler } from "@/lib/channels/zernio/pino-reintento.handler";
 import { reenvioDesaceleradoHandler } from "@/lib/messaging/reenvio-desacelerado.handler";
 import { automationRulesHandler } from "@/lib/automation/engine.handler";
@@ -64,6 +65,8 @@ import { lojaIntegradaOrderHandler } from "@/workers/loja-integrada-order.handle
 import { nuvemshopOrderHandler } from "@/workers/nuvemshop-order.handler";
 
 const RODA: EventHandler[] = [
+  // Importar o histórico do app só grava no banco; não fala com o cliente.
+  historicoDoAppHandler,
   followupReactivityHandler,
   campanhaRespostaHandler,
   avisoDeEtapaHandler,

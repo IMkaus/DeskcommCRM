@@ -32,6 +32,12 @@ vi.mock("@/lib/channels/meta/gravar-canal-oficial", () => ({
   mesclarNoMetadataDoCanalOficial: (org: string, extra: Record<string, unknown>) => mesclar(org, extra),
 }));
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => ({}) }));
+const sincronizar = vi.fn(async (_admin: unknown, _alvo: unknown, _agora: Date) => {
+  chamadas.push("sincronizar");
+});
+vi.mock("@/lib/channels/meta/sincronizacao-do-app", () => ({
+  iniciarSincronizacaoDaConexao: (a: unknown, b: unknown, c: Date) => sincronizar(a, b, c),
+}));
 vi.mock("@/lib/webhooks/secrets", () => ({ encryptWebhookSecret: async () => "pin-cifrado" }));
 
 import { POST } from "@/app/api/v1/channels/official/embedded-signup/route";
@@ -45,6 +51,7 @@ beforeEach(() => {
   numerosDaConta = [{ id: "555555" }];
   gravar.mockClear();
   mesclar.mockClear();
+  sincronizar.mockClear();
   vi.stubGlobal(
     "fetch",
     vi.fn(async (entrada: URL | string, init?: RequestInit) => {
@@ -75,6 +82,24 @@ describe("POST embedded-signup", () => {
     const entrada = gravar.mock.calls[0]![0] as { phoneNumberId: string; metadataExtra: Record<string, unknown> };
     expect(entrada.phoneNumberId).toBe("555555");
     expect(entrada.metadataExtra).toEqual({ meta_coexistencia: true });
+  });
+
+  it("coexistência aceita: começa a sincronização do app DEPOIS de gravar", async () => {
+    const r = await pedir({ waba_id: "222222", phone_number_id: "777777", modo: "coexistencia" });
+    expect(r.status).toBe(200);
+    expect(sincronizar).toHaveBeenCalledTimes(1);
+    expect(sincronizar.mock.calls[0]![1]).toEqual({
+      organizationId: "22222222-2222-4222-8222-222222222222",
+      phoneNumberId: "777777",
+    });
+    expect(chamadas.indexOf("sincronizar")).toBeGreaterThan(chamadas.indexOf("gravar"));
+  });
+
+  it("modo padrão e gravação recusada não pedem sincronização", async () => {
+    await pedir({ waba_id: "222222", phone_number_id: "777777" });
+    gravar.mockResolvedValueOnce(new Response(JSON.stringify({ error: { code: "plan_limit" } }), { status: 409 }));
+    await pedir({ waba_id: "222222", phone_number_id: "777777", modo: "coexistencia" });
+    expect(sincronizar).not.toHaveBeenCalled();
   });
 
   it("coexistência com número no corpo: não consulta a conta nem registra", async () => {

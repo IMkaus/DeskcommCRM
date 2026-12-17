@@ -27,6 +27,7 @@ import { appDaMeta, embeddedSignupDaInstalacao } from "@/lib/channels/meta/app";
 import { graphBaseUrl } from "@/lib/channels/meta/graph-base";
 import { gravarCanalOficial, mesclarNoMetadataDoCanalOficial } from "@/lib/channels/meta/gravar-canal-oficial";
 import { ORIGEM_DO_EMBEDDED_SIGNUP } from "@/lib/channels/meta/origem-da-conexao";
+import { iniciarSincronizacaoDaConexao } from "@/lib/channels/meta/sincronizacao-do-app";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { requireSupportWrite } from "@/lib/impersonate/support";
 import { logger } from "@/lib/logger";
@@ -197,7 +198,17 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
   // e o registro o tiraria de lá. O PIN vira o da verificação em duas etapas do
   // NÚMERO; registrar antes de gravar deixaria, numa gravação recusada (credencial,
   // cifra, limite do plano), um PIN aplicado que ninguém guardou.
-  if (coexistencia || !resposta.ok) return resposta;
+  if (!resposta.ok) return resposta;
+  if (coexistencia) {
+    // Coexistência: pede à Meta os contatos e o histórico do app WhatsApp
+    // Business. Só vale nas 24 h depois da conexão; nunca derruba a resposta.
+    await iniciarSincronizacaoDaConexao(
+      createAdminClient(),
+      { organizationId: authz.org.orgId, phoneNumberId: phone_number_id },
+      new Date(),
+    );
+    return resposta;
+  }
   const pin = String(randomInt(0, 1_000_000)).padStart(6, "0");
   const registro = await registrarNumero({ phoneNumberId: phone_number_id, token: troca.token, pin });
   if (!registro.ok) {

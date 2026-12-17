@@ -61,6 +61,11 @@ import { restartsEsgotados } from "@/lib/channels/starting-preso";
 import { normalizarIdioma, type Idioma } from "@/lib/i18n/idiomas";
 import { ehNomeDeSessaoE2E } from "@/lib/channels/sessoes-e2e";
 import { foraDoArPelaConta } from "@/lib/channels/meta/saida-da-coexistencia";
+import {
+  lerMetaSync,
+  passosDaSincronizacao,
+  sincronizarDadosDoApp,
+} from "@/lib/channels/meta/sincronizacao-do-app";
 import { logger } from "@/lib/logger";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { autorizaCron } from "@/lib/auth/cron-auth";
@@ -387,6 +392,38 @@ async function handle(req: NextRequest): Promise<Response> {
       if (foraDoArPelaConta(s.status_reason)) {
         desfechos.fora_do_ar_pela_conta = (desfechos.fora_do_ar_pela_conta ?? 0) + 1;
         continue;
+      }
+
+      // F2.7 — o pedido de contatos e histórico do app WhatsApp Business que
+      // falhou na conexão em coexistência é refeito aqui, até 24 h dela (a Meta
+      // não aceita depois). Só existe `meta_sync` em sessão oficial conectada em
+      // coexistência. Num try próprio: uma falha aqui não pode tirar a saúde da
+      // conexão desta rodada.
+      const passos = passosDaSincronizacao(lerMetaSync(s.metadata), new Date(agora));
+      if (passos.pedir.length > 0 || passos.vencer.length > 0) {
+        try {
+          await sincronizarDadosDoApp(
+            admin,
+            {
+              id: s.id,
+              organization_id: s.organization_id,
+              // Na sessão oficial, a referência da sessão é o `phone_number_id`.
+              meta_phone_number_id: sessionRef,
+              display_name: s.display_name,
+              phone_number: s.phone_number,
+              metadata: s.metadata,
+            },
+            new Date(agora),
+          );
+          desfechos.sincronizacao_do_app = (desfechos.sincronizacao_do_app ?? 0) + 1;
+        } catch (err) {
+          desfechos.sincronizacao_do_app_falhou = (desfechos.sincronizacao_do_app_falhou ?? 0) + 1;
+          logger.error("[channel-health] sincronização do app falhou", {
+            requestId,
+            session_id: s.id,
+            detail: err instanceof Error ? err.message : String(err),
+          });
+        }
       }
 
       // ─── UMA pergunta que falha não é uma conexão caída ──────────────────
