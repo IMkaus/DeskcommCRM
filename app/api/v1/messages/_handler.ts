@@ -1004,6 +1004,15 @@ export async function sendMessageHandler(
       );
     const lida = await lerDefinicao();
     let definicao = lida.data;
+    if (lida.error) {
+      // Não barra (o envio decide, como antes), mas o texto do modelo e a mídia
+      // do cabeçalho deixam de vir da definição: isso precisa de rastro.
+      logger.warn("[messages] leitura do modelo no espelho falhou, o envio segue", {
+        organizationId: c.organization_id,
+        requestId: ctx.requestId,
+        detail: lida.error.message,
+      });
+    }
     const sessaoOficial = c.channel_sessions?.provider === CHANNEL_PROVIDER_META ? c.channel_sessions : null;
     if (
       !lida.error &&

@@ -39,6 +39,8 @@ export interface OpcoesDoDubleDoHandler {
    * `select` pediu. Liga quem prova que uma coluna nova chega a quem a usa.
    */
   projetarModelo?: boolean;
+  /** A leitura do espelho (`meta_templates`) falha com esta mensagem. */
+  erroNoModelo?: string;
   /** Linhas que já estavam em `messages` antes deste envio (eco do webhook). */
   mensagensIniciais?: LinhaDoDuble[];
   /**
@@ -308,13 +310,16 @@ export function criarDubleDoHandler(
             capturas.filtros.meta_templates!.push({ coluna, valor });
             return cadeia;
           },
-          maybeSingle: async () => ({
-            data:
-              opcoes.templateRow && opcoes.projetarModelo === true
-                ? projetar(opcoes.templateRow, pedidas)
-                : (opcoes.templateRow ?? null),
-            error: null,
-          }),
+          maybeSingle: async () =>
+            opcoes.erroNoModelo
+              ? { data: null, error: { message: opcoes.erroNoModelo } }
+              : {
+                  data:
+                    opcoes.templateRow && opcoes.projetarModelo === true
+                      ? projetar(opcoes.templateRow, pedidas)
+                      : (opcoes.templateRow ?? null),
+                  error: null,
+                },
         };
         return {
           select: (colunas = "") => {

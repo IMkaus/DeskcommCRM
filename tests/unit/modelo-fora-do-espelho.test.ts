@@ -188,6 +188,21 @@ describe("F2.4 — modelo que o espelho não tem", () => {
     expect(await buscarModeloAusente("conexao-x", passos)).toEqual({ tipo: "sem_conferir", erro: null });
   });
 
+  it("a leitura do espelho falhou: o envio segue, sem sincronizar, e o erro fica no log", async () => {
+    const { logger } = await import("@/lib/logger");
+    const warn = vi.spyOn(logger, "warn").mockImplementation(() => {});
+    const { supabase } = criarDubleDoHandler({ conversation: conversa(), templateRow: null, erroNoModelo: "timeout" });
+
+    await sendMessageHandler(supabase, ctxTela, envio()).catch(() => null);
+
+    expect(sincronizar).not.toHaveBeenCalled();
+    expect(warn).toHaveBeenCalledWith(
+      "[messages] leitura do modelo no espelho falhou, o envio segue",
+      expect.objectContaining({ detail: "timeout" }),
+    );
+    warn.mockRestore();
+  });
+
   it("campanha (webhook_source) segue como hoje: nenhuma sincronização no caminho", async () => {
     const { supabase } = criarDubleDoHandler({ conversation: conversa(), templateRow: null });
 
