@@ -1231,7 +1231,7 @@ interface PersistOptions {
   handoffReason?: string;
 }
 
-async function persistAndDispatch(
+export async function persistAndDispatch(
   ctx: BotContext,
   response: BotResponse,
   finalText: string,
@@ -1249,7 +1249,7 @@ async function persistAndDispatch(
     status: "sending",
     body: finalText,
     sent_via: "ai" as const,
-    sent_at: new Date().toISOString(),
+    // F4.1: o banco carimba (`DEFAULT now()`), no relógio do atendimento.
     metadata: {
       ai_generated: true,
       agent_id: ctx.agent.id,

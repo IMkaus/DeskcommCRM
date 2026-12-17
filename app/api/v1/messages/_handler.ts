@@ -1602,7 +1602,9 @@ export async function sendMessageHandler(
     // A PESSOA, não o token (#1613). Só chega aqui pelo ctx validado na rota
     // — ver a recusa acima —, e fica na coluna para consulta e auditoria.
     sent_on_behalf_of_user_id: ehInstitucional ? null : ctx.onBehalfOf?.userId ?? null,
-    sent_at: now,
+    // F4.1: sem `sent_at` — o `DEFAULT now()` do banco carimba, o mesmo relógio
+    // de `service_started_at`. Com o relógio do app, um app atrasado gravava a
+    // abertura antes do atendimento que ela abriu, e o agente não a via.
     metadata: {
       // As chaves da derivação de mídia (âncora do dreno, marca de foto adiada)
       // são do servidor: o dreno converte a âncora em data e o cron pede visão
