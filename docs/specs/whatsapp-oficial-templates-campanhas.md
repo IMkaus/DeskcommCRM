@@ -214,7 +214,8 @@ Rascunho não bloqueia. Erro na leitura recusa a operação. `usosDoModelo` (con
 - **"No máximo N por minuto" vem do espaçamento**, e entre rodadas o primeiro início espera
   `max(sending_at) da campanha + 60/ritmo`, lido do banco. Sem orçamento por minuto: ele faria as rodadas
   alternarem cheia e vazia. Aceite mede a janela móvel de 60 s, não o minuto do relógio.
-- **Prazo absoluto da rodada** (50 s desde o início do cron, não da rajada) e agendador desta rota a 58 s.
+- **Prazo absoluto da rodada** (53 s desde o início da rota, não da rajada) e agendador desta rota a 58 s.
+  Média resultante ~9 msg/s por número, pico 10/s — aceita pelo dono em 17/12.
 - **Trava com dono:** `campaigns.rajada_ate timestamptz` + `campaigns.rajada_dono uuid`, tomada em
   compare-and-set por 90 s e devolvida no fim só por quem a tomou. O tique seguinte não perde um minuto.
 - **Escolha do número continua sequencial; só o envio corre em paralelo.** Na fase sequencial já se
@@ -223,7 +224,8 @@ Rascunho não bloqueia. Erro na leitura recusa a operação. `usosDoModelo` (con
   Campanha com a trava tomada por outra rodada ocupa o número (desfecho próprio, nunca `ritmo:`).
 - Coexistência (`metadata.meta_coexistencia`): teto de 20 por segundo, acima do máximo de 600/min; nada a fazer.
 - **Aceite:** com o receptor local da Graph a 100 ms por envio, devolvendo limite de 24 h alto, e o banco
-  local (latência medida e anotada), 1.200 destinatários a 600/min terminam em até 2 min 30 s, sem
+  local (latência medida e anotada), 1.200 destinatários a 600/min terminam em até 2 min 30 s contados do
+primeiro tique, sem
   repetição, contados no receptor; a 20/min nenhuma janela móvel de 60 s passa de 20; pausar a 20/min
   deixa sair no máximo 1 envio a mais; duas campanhas em números diferentes andam juntas.
 
@@ -250,10 +252,12 @@ destinatário ainda tem `message_id` nulo, por `metadata->>'campaign_recipient_i
 **só se** a mensagem tem `external_id` (a Meta aceitou) e é `type = 'template'` (nunca se divide em balões; em texto,
 o 2º balão que falhasse sumiria);
 uuid malformado não derruba o trigger. Recusa síncrona (sem `external_id`) não casa, senão o `failed` do
-handler tiraria da campanha quem devia voltar à fila no 130429/80007. A rodada, no
-sucesso, limpa o erro anterior e grava `message_id` mesmo com o status já adiantado pelo ack. O
-`campaign_recipient_id` é descartado do metadata só quando o ator é `user`, `api_token` ou `ai_agent`: a
-campanha usa o mesmo campo, e perdê-lo faria o resgate enviar em dobro. Testes com o trigger real: ack antes da gravação do `message_id`;
+handler tiraria da campanha quem devia voltar à fila no 130429/80007. O ramo por metadata também exige
+`campaign_id` igual ao do destinatário e o destinatário em `queued`/`sending`; ao casar, o próprio trigger
+grava `message_id` (coalesce) e limpa o erro anterior. A rodada grava em dois passos (`message_id` onde
+ainda é nulo; status onde ainda é `sending` com o `sending_at` da reserva). O `campaign_recipient_id` só
+sobrevive no metadata quando o ator é `webhook_source` com id `campaign:<campaign_id>` (lista de
+permissão); de qualquer outro ator é descartado. Testes com o trigger real: ack antes da gravação do `message_id`;
 130429 devolve à fila; 80007 idem (F3.7 só depois deste).
 
 ### 4.4 Tempo estimado (F3.4)
@@ -266,7 +270,7 @@ na conta do WhatsApp", com link da tabela da Meta, sem valor.
 
 ### 4.5 Vendas (F3.5) — migration `98xx_vendas_da_campanha`
 `campaigns.atribuicao_dias integer not null default 7` (1–30) e `fn_vendas_da_campanha(p_campaign_id)`,
-`security invoker`, com a regra de último toque: negócio `won` do mesmo contato, `closed_at` entre
+`security invoker` (cada papel soma só os negócios que enxerga), com a regra de último toque: negócio `won` do mesmo contato, `closed_at` entre
 `sent_at` e `sent_at + N × 24 h`, sem envio de outra campanha depois e antes do fechamento. Devolve por
 moeda: vendas e valor de quem respondeu antes de fechar e de quem não respondeu. Duas linhas do mesmo
 negócio nunca contam duas vezes. Vale para QR e oficial. Tela: "Vendas" na página da campanha, com as

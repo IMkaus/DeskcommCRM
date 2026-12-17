@@ -8,11 +8,17 @@
 >
 > **v2 (17/12):** responde ao plan-critic da v1 (BLOQUEADO: B1, H1–H10, M1–M9, N1–N4). Cada correção
 > está marcada com o código do achado entre colchetes.
+> **v2.1 (17/12):** rodada 2 do plan-critic APROVOU COM MUDANÇAS; os itens dela entram marcados
+> `[r2-A1]`…`[r2-N5]`. Spec §4 e `features.json` alinhados no mesmo commit [r2-M6].
 
 ## Decisões do dono que este plano assume
 
 - **Velocidade [H7]:** decidido em 17/12 — **média de ~9 msg/s por número** (pico de 10/s), com o
   agendador de minuto em minuto. Não se cria laço novo no worker nem cron novo.
+- **Vendas da campanha [r2-A2]:** fica `security invoker`, como a spec aprovada: cada papel vê a soma
+  só dos negócios que enxerga (o agent no modo `own_and_unassigned` vê menos). Um definer que mostrasse
+  tudo revelaria o valor de negócio que a regra de visibilidade esconde. Vai ao relatório como escolha
+  feita, reversível se o dono preferir números da organização inteira para manager+.
 - **Custo por venda (D3)** fica fora desta fase: a F3.6 é só do super-admin e não cruza com venda.
   Vai ao relatório como pendente.
 - **Numeração de migration [H6]:** 9801–9805 são provisórias. Antes de cada commit de schema,
@@ -65,7 +71,11 @@ Por isso as duas metades abaixo vão juntas, e a 9801 sozinha já é segura para
    3. update só `delivered_at` (status continua `sent`, como `status-update.ts`);
    4. a gravação real da rodada (função exportada do passo 3, chamada contra o banco) →
       destinatário `delivered`, `message_id` preenchido, `last_error_*` nulos.
-   Variantes: entregue antes do passo 2 terminar; leitura antes da gravação da rodada; eco de
+   O passo 3 monta o patch com `statusUpdate()` de verdade, não à mão [r2-M5]; a gravação da rodada
+   roda contra o banco pelo adaptador `tests/pg-como-supabase.ts` (conferir que `.eq("sending_at", iso)`
+   compara `timestamptz`).
+   Variantes: destinatário já em `pending` ou `failed` quando o `marcarEnviada` chega → não casa
+   [r2-M1]; entregue antes do passo 2 terminar; leitura antes da gravação da rodada; eco de
    transmissão via `ligarEcoAoDestinatario`; `failed` síncrono sem `external_id` não casa (130429/80007
    seguem voltando à fila pela rodada) [N2]; `failed` assíncrono com `external_id` casa e vira `failed`;
    `type='text'` não casa; uuid malformado no metadata não lança; `campaign_id` do metadata diferente
@@ -76,6 +86,10 @@ Por isso as duas metades abaixo vão juntas, e a 9801 sozinha já é segura para
      new.type = 'template' and r.organization_id = new.organization_id and
      r.campaign_id::text = new.metadata->>'campaign_id' and r.id = <uuid seguro>)`; uuid seguro =
      regex antes do cast (malformado vira nulo);
+   - o ramo por metadata exige também `r.status in ('queued','sending')` [r2-M1]: um `marcarEnviada`
+     tardio (fetch lento) não liga a mensagem velha a quem o resgate já devolveu à fila ou falhou;
+     o uuid seguro só é calculado quando `type='template'` e há `external_id` [r2-N1] (conferir com
+     EXPLAIN que o `or` vira BitmapOr sobre `idx_campaign_recipients_message` e a PK);
    - quando casa por metadata: `message_id = coalesce(r.message_id, new.id)` [B1a] e, em
      `sent/delivered/read`, `last_error_code/detail = null`;
    - a definição anterior fica copiada, comentada, no cabeçalho da migration, para rollback [H10].
@@ -84,14 +98,17 @@ Por isso as duas metades abaixo vão juntas, e a 9801 sozinha já é segura para
    - passo A: `message_id` (e `conversation_id`) onde `id = alvo` e `message_id is null`;
    - passo B: status/`sent_at`/`last_error_*` onde `id = alvo`, `status = 'sending'` e
      `sending_at = <o da reserva>` (reserva nova do resgate não é sobrescrita);
-   - erro de qualquer passo é logado (`campanha.desfecho.escrita_falhou`), nunca engolido.
+   - erro de qualquer passo é logado (`campanha.desfecho.escrita_falhou`), nunca engolido;
+   - a mesma guarda de `sending_at` entra na volta à fila do limite (`rodada.ts:937-948`) e em
+     `registrarExcecaoDoEnvio` (`:1026-1034`) [r2-M1].
 4. **Handler — allowlist** [H3]: `metadata.campaign_recipient_id` só sobrevive quando
    `actor.type === "webhook_source" && actor.id === "campaign:" + metadata.campaign_id`; em qualquer
    outro caso (user, api_token, ai_agent, module) o campo é descartado. Antes, conferir que nenhum
    caminho externo constrói `webhook_source` com id `campaign:`. Testes com `module` e `api_token`.
-5. **Status sem dono** [H2]: status da Meta que chega antes de existir `external_id` hoje some com 200.
-   Mínimo desta fase: log estruturado `meta.status.sem_mensagem` com contagem; nunca 5xx (coexistência
-   reentrega em laço). Guardar e reaplicar fica no relatório como pendente.
+5. **Status sem dono** [H2][r2-M4]: status da Meta que chega antes de existir `external_id` hoje some
+   com 200. Mínimo desta fase: log `meta.status.sem_mensagem` quando a leitura prévia
+   (`route.ts:538-544`) volta `null` e quando `linha` é nulo no ramo de falha (`:501`); sempre 200
+   (coexistência reentrega em laço). Guardar e reaplicar fica no relatório como pendente aceito.
 6. Baseline: apêndice **antes** do bloco final da 9651 (`baseline.sql:101967`) [N1]; MANIFEST;
    `pnpm test:db` no invariante novo + `ack-da-api-oficial-alcanca-o-destinatario.test.ts`.
 
@@ -109,14 +126,14 @@ números; lista vazia.
 1. **Invariante vermelho** `tests/invariants/vendas-da-campanha.test.ts`: dentro, fora e borda da
    janela; último toque (envio **não falhado** de outra campanha entre o envio e o fechamento tira a
    venda; um falhado não tira) [M5]; "respondeu" = `replied_at < closed_at`; sem valor (conta, soma 0);
-   duas moedas; mesmo negócio nunca conta duas vezes; papéis `viewer`, `agent`, `admin` veem os mesmos
-   números; usuário de outra organização recebe erro, não zeros.
+   duas moedas; mesmo negócio nunca conta duas vezes; papéis conforme o item 2.
 2. **Migration 9802:** `campaigns.atribuicao_dias integer not null default 7 check (between 1 and 30)`;
-   `fn_vendas_da_campanha(p_campaign_id uuid)` **`security definer`** [M5] que confere
-   `organization_id in (select fn_user_org_ids())` e devolve **só agregados** (contagens e somas por
-   moeda); revoke de `public, anon`, grant a `authenticated`.
+   `fn_vendas_da_campanha(p_campaign_id uuid)` **`security invoker`** [r2-A2], `stable`,
+   `set search_path = public`, filtro explícito de `organization_id` em toda tabela lida, devolve só
+   agregados por moeda; revoke de `public, anon`, grant a `authenticated`. Teste: o agent em
+   `own_and_unassigned` soma só os negócios que enxerga; manager soma todos; outra organização vê zero.
 3. API `GET /api/v1/campaigns/[id]/vendas` (cookie; `ok()`/`fail()`; Zod no id); `atribuicao_dias`
-   editável (1–30) por admin.
+   editável (1–30) por manager+, como `campaigns_write` [r2-N4].
 4. Tela "Vendas" no detalhe; teste de componente; pt/es/en.
 
 ## 4. F3.6 — custo da Meta para o super-admin (9803)
@@ -125,16 +142,20 @@ números; lista vazia.
    prévia da rota** (`route.ts:538-544`): `pricing` só entra no UPDATE quando a linha lida tem
    `pricing_type` nulo — nunca como `where pricing_type is null`, que derrubaria `delivered_at`/`read_at`
    [H4]. Teste: `sent`+pricing e depois `delivered`+pricing → `delivered_at` gravado, pricing intacto.
-   Categoria sem preço → "sem preço cadastrado", nunca 0.
+   Categoria sem preço → "sem preço cadastrado", nunca 0. `pricing_type` entra no `select` da leitura
+   prévia (`route.ts:540`); `sent` e `delivered` simultâneos podem gravar duas vezes o mesmo valor —
+   aceito e registrado [r2-N2]. Parser feito em 25da974eae.
 2. **Migration 9803:** `messages.pricing_type`, `messages.pricing_category`;
    `platform_meta_precos (id, categoria, pais, moeda, preco_micros bigint, vigente_desde date)` com RLS
    ligada sem policy e **`revoke all ... from public, anon, authenticated`** explícito [H5];
-   `fn_custo_meta_por_dia(p_de, p_ate)` com revoke de `public, anon, authenticated` e grant só a
+   `fn_custo_meta_por_dia(p_de, p_ate)` (dia por `messages.sent_at at time zone 'America/Sao_Paulo'`,
+   teste na virada da meia-noite [r2-N3]) com revoke de `public, anon, authenticated` e grant só a
    `service_role` [H5]. Teste de banco sob o prelude com o default ACL do Supabase.
 3. `/admin/meta/custos` com `requirePlatformAdmin`, porta em `lib/admin/navegacao.ts`, escrita da tabela
    de preços com audit. Rótulo "estimativa".
-4. **Varredura** [M6]: teste que procura `preco_micros`, `pricing_` e `custo_meta` em `app/app`,
-   `components`, `lib/campanhas` e nas respostas de `/api/v1` fora do admin; zero ocorrências.
+4. **Varredura** [M6][r2-M7]: teste que procura `preco_micros`, `pricing_` e `custo_meta` em `app/app`,
+   `components`, `lib/campanhas` e `app/api/v1/**` exceto `admin/**` e `webhooks/meta/**`; mais um teste
+   de que `GET /api/v1/messages` não devolve chave `pricing_*`.
 
 ## 5. F3.2 — qualidade e limite do número (9804)
 
@@ -143,8 +164,13 @@ números; lista vazia.
    `qualidade_do_numero_baixa` (código novo em `lib/api/errors.ts`) [N3]; YELLOW envia e avisa pelo
    `channel_number_alert` já existente [M4]; desconhecida envia e diz "ainda não classificada"; leitor
    tolera campo ausente e valor novo.
-   Freio de 24 h [M3]: `usados24h` relido **a cada rodada**; com vários números vale o **menor** limite;
-   alcançado → `ritmo:limite_meta` (espera, não pausa); desconhecido → 250. A semântica do limite
+   Freio de 24 h [M3][r2-A1]: `usados24h` lido uma vez por organização e rodada e guardado num
+   **contador em memória compartilhado** pelas rajadas da organização, somado **antes de cada início**;
+   com vários números vale o **menor** limite; alcançado → `ritmo:limite_meta` (espera, não pausa);
+   desconhecido → 250 **com aviso na tela** [r2-M3]. Teste: limite 250, usados 240, ritmo 600 → no
+   máximo 10 envios na rodada.
+   `conferirQualidade` nos **quatro** pontos [r2-M3]: iniciar, retomar, `promoverAgendadas` (todos RED →
+   `paused` com aviso, teste próprio) e escolha do número. A semântica do limite
    (portfólio × número) não é verificável sem número real e vai ao relatório.
 2. **Migration 9804:** `channel_sessions.meta_quality_rating`, `meta_messaging_limit`,
    `meta_quality_checked_at`.
@@ -158,9 +184,14 @@ números; lista vazia.
 
 1. **Relógio e prazo** [H8][M1]: o prazo conta do **início da rota**, não do primeiro envio; a fase
    sequencial (escolha de número, qualidade, reserva) é medida e descontada. O agendador passa de
-   `-m 45` para `-m 58` nesta rota e o prazo de envio fica em `-m − 5 s`; um teste lê
+   `-m 45` para `-m 58` nesta rota e o prazo de envio fica em `-m − 5 s` (53 s); um teste lê
    `docker/scheduler/entrypoint.sh` e reprova se `-m` ≤ prazo + margem. Mexe no kit: `pnpm test:shell`,
-   e chega à VPS só com a imagem nova do `scheduler`.
+   e chega à VPS só com a imagem nova do `scheduler`. Os comentários velhos de
+   `entrypoint.sh:74-77` e do cabeçalho de `rajada.ts` ("45 s", "uma mensagem por número") mudam junto
+   [r2-N5].
+   **Tempo limite no envio à Graph** [r2-M2]: `send-template.ts:119` ganha `AbortSignal.timeout(15 s)`;
+   prazo (53) + tempo limite (15) + margem < trava (90). Tempo limite estourado = desfecho
+   desconhecido: a linha fica para o resgate, nunca `failed` (não reenvia em dobro).
 2. **Testes vermelhos** em `lib/campanhas/rajada.test.ts` (relógio dublado): janela deslizante — um
    início a cada `60/ritmo` s sem esperar lote; `aindaEmAndamento` antes de cada início; entre rodadas o
    primeiro início espera `max(last_attempt_at) + 60/ritmo` [M2]; "≤ ritmo por 60 s" medido em
@@ -193,8 +224,12 @@ envio"). Teste de componente por frase; pt/es/en; prova pela tela na bancada.
 
 - A 9801 é compatível com o código antigo (o gatilho grava `message_id` sozinho); pode entrar antes da
   imagem nova. As demais só acrescentam colunas e funções.
+- **Ordem** [r2-A3]: 9801 → imagem nova do `scheduler` (`-m 58`) → imagem nova do **app** (prazo 53 s;
+  é no app que vivem a rodada, o handler e o webhook da Meta). Na ordem inversa o `curl -m 45` corta a
+  rota todo minuto e o log enche de "FALHOU".
 - Rollback do gatilho: a definição anterior está no cabeçalho da 9801. Rollback do ritmo:
-  `ritmo_por_minuto = null`. Rollback do worker: imagem 43b38133e.
+  `ritmo_por_minuto = null`. Rollback do **app**: a imagem em produção antes do corte (a memória diz
+  a40acb2c0 — conferir na VPS no dia). O worker (43b38133e) não muda nesta fase.
 - Aplicação em produção só depois de prova em banco descartável e com o dono (D7: avisar antes de
   qualquer passo que tire o André do ar).
 
@@ -211,3 +246,5 @@ envio"). Teste de componente por frase; pt/es/en; prova pela tela na bancada.
 
 Formato real de `quality_rating`/`messaging_limit`, de `pricing` (sent × delivered), semântica do limite
 (portfólio × número), cotação e moeda da conta, comportamento do 80007 em produção e RTT VPS→Supabase.
+Também não verificado: se `next start` aplica `maxDuration`, se a rota percebe a desconexão do `curl`,
+e se a Vercel ainda chama o `campaign-worker` (desligar até 08/01).

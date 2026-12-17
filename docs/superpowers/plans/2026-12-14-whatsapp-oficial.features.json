@@ -168,7 +168,7 @@
       "phase": 3,
       "title": "Velocidade por campanha até 600 por minuto",
       "acceptance": [
-        "1.200 destinatários a 600/min terminam em até 2min30 contra o receptor a 100 ms, sem repetição",
+        "1.200 destinatários a 600/min terminam em até 2min30, contados do primeiro tique, contra o receptor a 100 ms, sem repetição (média aceita pelo dono: ~9/s)",
         "20/min manda no máximo 20 em um minuto, inclusive com rodadas sobrepostas (teste)",
         "duas campanhas em números diferentes correm em paralelo (teste)"
       ],
