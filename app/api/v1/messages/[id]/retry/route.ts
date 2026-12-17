@@ -91,8 +91,8 @@ export async function POST(req: NextRequest, ctx: Ctx): Promise<Response> {
     return fail("confirmacao_necessaria", t("Confirme antes de enviar de novo."), 409, { requestId });
   }
 
-  // O handler não confere a janela de 24h para envio humano (a tela já barra o
-  // composer). Aqui não há composer: a conferência é desta rota.
+  // O reenvio confere a janela aqui, antes de qualquer outra coisa: a recusa
+  // sai com a frase desta rota, e a do handler (F2.3) fica de segunda guarda.
   const { data: conversa } = await supabase.from("conversations")
     .select("id, last_inbound_at, channel_sessions:channel_session_id(provider)")
     .eq("id", lida.conversation_id).eq("organization_id", orgId).maybeSingle();

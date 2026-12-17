@@ -33,8 +33,8 @@ coexistência com o app WhatsApp Business, a Meta não manda `smb_*` nem `histor
 | `smb_app_state_sync` | Contatos criados ou editados no app (coexistência) |
 | `history` | O histórico de conversas do celular, importado uma vez (coexistência) |
 | `account_update` | O número saiu da coexistência ou foi reconectado |
-| `phone_number_quality_update` | A qualidade e o limite de envio do número mudaram |
-| `business_capability_update` | O limite de envio da conta mudou |
+| `phone_number_quality_update` | Ainda nada: a qualidade e o limite de envio do número entram numa próxima versão. Assinar agora deixa pronto |
+| `business_capability_update` | Ainda nada: o limite de envio da conta entra numa próxima versão. Assinar agora deixa pronto |
 
 A fonte desta lista é `CAMPOS_DO_WEBHOOK_DA_META`, em `lib/channels/meta/campos-do-webhook.ts`; a tela
 de conexão mostra a mesma constante, e `tests/unit/campos-do-webhook-da-meta.test.ts` reprova quando
