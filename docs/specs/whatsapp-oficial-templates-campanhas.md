@@ -118,10 +118,23 @@ com o nome da campanha em `usos`. Rascunho não bloqueia. Erro na leitura de uso
   numa página"** abre o formulário do original com o que já foi digitado. Modelo com `field_map` válido
   reabre no passo a passo; os outros, no formulário. Modelo com partes que o CRM não edita mostra "Edite
   no Gerenciador do WhatsApp".
-- Rascunho no `localStorage` por organização. Prévia = `PreviaDoModelo` existente, ao lado no
-  computador e recolhível no celular. Texto preservado em qualquer erro; rede sem resposta orienta
+- Rascunho no `localStorage` por organização. Prévia ao lado no computador
+  e recolhível no celular. Texto preservado em qualquer erro; rede sem resposta orienta
   "Conferir agora" em vez de reenviar.
 - A aba Conexões › Oficial › Modelos continua existindo para o admin e ganha o link para `/app/modelos`.
+- **Editar (Fase A das telas, 17/12).** Modelo em análise não mostra Editar. Nos demais, salvar pede
+  confirmação: "Ao salvar, a Meta analisa de novo. Até aprovar, este modelo não pode ser enviado", e diz o
+  limite da Meta para modelo aprovado (1 edição em 24 h, 10 em 30 dias). Apagar diz que o nome fica
+  bloqueado por 30 dias.
+- **Formulário de uma página:** ao abrir um modelo com `field_map`, avisa "Nesta página os campos aparecem
+  como números"; o mapa é preservado se os `{{n}}` do corpo continuarem os mesmos, senão é descartado.
+- **Carregando, falha e vazio são três estados** na lista e no seletor; falha tem "Tentar de novo".
+- `[Data]`/`[Horário]` avisam ao inserir: "Este modelo não poderá ser usado em campanha".
+- Só existe uma prévia na tela nova: o balão de WhatsApp de `PreviaDaDefinicao`, com os campos como
+  etiquetas de nome, nunca `{{1}}`. No celular, vem antes do botão de enviar.
+- Campos com rótulo visível, 44 px de toque e 16 px de texto no celular; envio de arquivo alcançável pelo
+  teclado; erro ligado ao campo (`aria-describedby`, `aria-invalid`).
+- Depois de enviar: tela final "Enviado para análise; avisamos na Central quando a Meta responder".
 
 ## 3. Fase 2 — conversa
 
@@ -140,12 +153,21 @@ com o nome da campanha em `usos`. Rascunho não bloqueia. Erro na leitura de uso
 - **F2.4 Modelo fora do espelho.** Em vez de falhar depois de criar a linha: uma sincronização daquele
   nome e, se continuar ausente, 422 `modelo_nao_encontrado` antes do insert. Erro de rede na
   sincronização não barra (segue como hoje). Vale só no canal oficial direto.
-- **F2.5 Nova conversa no número oficial.** `PainelIniciarConversa`: com o canal escolhido sem janela
-  aberta, a área de texto dá lugar ao mesmo seletor de modelo da conversa, e o envio sai com modelo.
-- **F2.6 Seletor.** Um componente só, usado na janela fechada e na nova conversa: busca, categoria em
-  linguagem simples, campos já preenchidos pelo `field_map` (nome do contato) e editáveis, data e
-  horário com campo próprio, prévia. Sem modelo aprovado: explica e, para admin, leva a `/app/modelos`.
-  Também abre com a janela aberta, pelo menu do composer ("Enviar modelo").
+- **F2.5 Nova conversa no número oficial.** Um painel só, nesta ordem: para quem → por qual número (só
+  aparece com 2 ou mais) → mensagem ou modelo. Número oficial sem janela aberta troca a caixa de texto
+  pelo seletor. O estado da janela vem de `last_inbound_at` da conversa existente daquele contato naquele
+  número; contato sem conversa = janela fechada. Se a conversa for criada e o modelo não sair, a tela abre
+  a conversa e diz que o modelo não foi enviado. As respostas rápidas deixam de se chamar "Modelo de
+  mensagem" e viram "Usar resposta rápida".
+- **F2.6 Seletor.** Um componente só, usado na janela fechada e na nova conversa (embutido, sem outro
+  diálogo): folha inferior no celular, diálogo no computador. Busca; cada item mostra nome legível, começo
+  do texto e categoria em linguagem simples. Campos já preenchidos pelo `field_map` e editáveis; contato
+  sem nome = campo vazio e obrigatório; sem `field_map` = "Campo 1", com o exemplo aprovado como dica.
+  Com `header_media_path`: miniatura, sem campo de link. Prévia com os valores. Estados: carregando;
+  falha com "Tentar de novo"; nenhum aprovado mas N em análise; nenhum modelo (admin: leva a
+  `/app/modelos`; atendente: "Peça a quem administra a conta"); busca sem resultado; envio aceito com
+  `failed` (já tratado hoje, preservar). Também abre com a janela aberta, pelo menu do composer
+  ("Enviar modelo").
 - **F2.7 Histórico do celular (C2).** Depois de um onboarding em coexistência, dois pedidos a
   `POST /{phone_id}/smb_app_data` (`smb_app_state_sync` e `history`), uma vez cada, com o estado em
   `channel_sessions.metadata.meta_sync = { tipo: { pedido_em, estado, erro } }`. Nova tentativa pelo
