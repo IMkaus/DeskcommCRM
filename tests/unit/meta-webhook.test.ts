@@ -252,6 +252,33 @@ describe("parseMetaWebhook", () => {
     });
   });
 
+  it("lê o pricing do status; ausente ou torto vira null sem lançar (F3.6)", () => {
+    const comStatuses = (statuses: unknown[]) =>
+      parseMetaWebhook({
+        object: "whatsapp_business_account",
+        entry: [{ id: "w", changes: [{ field: "messages", value: { statuses } }] }],
+      });
+    const [cobrada] = comStatuses([
+      {
+        id: "wamid.P",
+        status: "sent",
+        pricing: { billable: true, pricing_model: "PMP", category: "marketing", type: "regular" },
+      },
+    ]);
+    expect(cobrada).toMatchObject({
+      kind: "message_status",
+      pricing: { billable: true, model: "PMP", category: "marketing", type: "regular" },
+    });
+    const [semPricing, torto, vazio] = comStatuses([
+      { id: "wamid.Q", status: "read" },
+      { id: "wamid.R", status: "delivered", pricing: "marketing" },
+      { id: "wamid.S", status: "delivered", pricing: {} },
+    ]);
+    expect(semPricing).toMatchObject({ pricing: null });
+    expect(torto).toMatchObject({ pricing: null });
+    expect(vazio).toMatchObject({ pricing: null });
+  });
+
   it("campo desconhecido é IGNORADO, não erro — senão a Meta re-entrega em loop", () => {
     const eventos = parseMetaWebhook({
       object: "whatsapp_business_account",

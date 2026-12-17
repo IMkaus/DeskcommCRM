@@ -14,6 +14,7 @@ function evento(over: Partial<MessageStatusEvent>): MessageStatusEvent {
     recipient: "5571992894634",
     errorCode: null,
     errorTitle: null,
+    pricing: null,
     ...over,
   };
 }

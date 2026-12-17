@@ -184,6 +184,11 @@ export interface MessageStatusEvent {
   recipient: string | null;
   errorCode: number | null;
   errorTitle: string | null;
+  /**
+   * Cobrança da Meta (`statuses[].pricing`). Só o super-admin vê o custo (F3.6);
+   * `null` quando ausente ou fora do formato — nunca lança, senão a Meta reentrega.
+   */
+  pricing: { billable: boolean; model: string | null; category: string; type: string | null } | null;
 }
 
 /**
@@ -633,6 +638,7 @@ export function parseMetaWebhook(envelope: MetaWebhookEnvelope): MetaWebhookEven
             recipient: str(raw.recipient_id),
             errorCode: typeof first.code === "number" ? first.code : null,
             errorTitle: str(first.title),
+            pricing: lerPricing(raw.pricing),
           });
         }
       }
@@ -760,4 +766,12 @@ export function parseMetaWebhook(envelope: MetaWebhookEnvelope): MetaWebhookEven
     }
   }
   return out;
+}
+
+function lerPricing(raw: unknown): MessageStatusEvent["pricing"] {
+  if (!raw || typeof raw !== "object") return null;
+  const p = raw as Record<string, unknown>;
+  const category = str(p.category);
+  if (!category) return null;
+  return { billable: p.billable === true, model: str(p.pricing_model), category, type: str(p.type) };
 }
