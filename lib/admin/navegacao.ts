@@ -170,6 +170,13 @@ export const ADMIN_DESTINATIONS: readonly AdminDestination[] = [
     icon: WebhooksLogo,
   },
   {
+    href: "/admin/meta/custos",
+    label: "Custo da Meta",
+    description: "Estimativa do que a Meta cobra pelas mensagens do WhatsApp oficial, por empresa",
+    group: "canais",
+    icon: ChartBar,
+  },
+  {
     href: "/admin/email",
     label: "E-mail",
     description: "Servidor SMTP: host, porta, remetente e senha",

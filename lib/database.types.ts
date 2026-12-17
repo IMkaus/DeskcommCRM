@@ -11590,6 +11590,8 @@ export type Database = {
           metadata: NonNullable<Json>;
           organization_id: string;
           read_at: string | null;
+          pricing_category: string | null;
+          pricing_type: string | null;
           reply_to_message_id: string | null;
           revoked_at: string | null;
           sent_at: string;
@@ -11631,6 +11633,8 @@ export type Database = {
           metadata?: NonNullable<Json>;
           organization_id: string;
           read_at?: string | null;
+          pricing_category?: string | null;
+          pricing_type?: string | null;
           reply_to_message_id?: string | null;
           revoked_at?: string | null;
           sent_at?: string;
@@ -11671,6 +11675,8 @@ export type Database = {
           metadata?: NonNullable<Json>;
           organization_id?: string;
           read_at?: string | null;
+          pricing_category?: string | null;
+          pricing_type?: string | null;
           reply_to_message_id?: string | null;
           revoked_at?: string | null;
           sent_at?: string;

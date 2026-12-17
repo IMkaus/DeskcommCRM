@@ -129,3 +129,44 @@ describe("statusUpdate", () => {
     });
   });
 });
+
+describe("statusUpdate: o pricing da Meta é gravado uma vez (F3.6)", () => {
+  const PRICING = { billable: true, model: "PMP", category: "marketing", type: "regular" };
+
+  it("primeiro status com pricing grava tipo e categoria", () => {
+    const u = statusUpdate(evento({ status: "sent", pricing: PRICING }), AGORA, { pricing_type: null });
+    expect(u).toMatchObject({ pricing_type: "regular", pricing_category: "marketing" });
+  });
+
+  it("delivered com pricing depois do sent: grava a entrega e NÃO toca o pricing", () => {
+    const u = statusUpdate(
+      evento({ status: "delivered", pricing: { ...PRICING, category: "utility" } }),
+      AGORA,
+      { pricing_type: "regular", delivered_at: null },
+    );
+    expect(u.delivered_at).toBe(AGORA);
+    expect(u).not.toHaveProperty("pricing_type");
+    expect(u).not.toHaveProperty("pricing_category");
+  });
+
+  it("status sem pricing não apaga o que já está gravado", () => {
+    const u = statusUpdate(evento({ status: "read", pricing: null }), AGORA, { pricing_type: null });
+    expect(u).not.toHaveProperty("pricing_type");
+    expect(u).not.toHaveProperty("pricing_category");
+  });
+
+  it("payload antigo sem `type`: cobrada vira regular, gratuita vira free", () => {
+    const cobrada = statusUpdate(
+      evento({ pricing: { billable: true, model: "CBP", category: "utility", type: null } }),
+      AGORA,
+      {},
+    );
+    const gratuita = statusUpdate(
+      evento({ pricing: { billable: false, model: "CBP", category: "service", type: null } }),
+      AGORA,
+      {},
+    );
+    expect(cobrada.pricing_type).toBe("regular");
+    expect(gratuita.pricing_type).toBe("free");
+  });
+});

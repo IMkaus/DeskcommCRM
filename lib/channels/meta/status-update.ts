@@ -38,6 +38,8 @@ import type { MessageStatusEvent } from "./webhook";
 export type CarimbosAnteriores = {
   delivered_at?: string | null;
   read_at?: string | null;
+  /** F3.6: com valor, o pricing já foi gravado e não muda mais. */
+  pricing_type?: string | null;
 };
 
 export function statusUpdate(
@@ -57,6 +59,15 @@ export function statusUpdate(
     update.delivered_at = now;
   }
   if (e.status === "read" && !anterior.read_at) update.read_at = now;
+
+  // F3.6 — a cobrança da Meta pode vir no `sent` E no `delivered`; vale a
+  // primeira. A guarda é a linha LIDA antes (`anterior`), nunca um
+  // `where pricing_type is null` no UPDATE, que derrubaria junto o carimbo de
+  // entrega. Payload sem `type` (modelo antigo) deriva do `billable`.
+  if (e.pricing && !anterior.pricing_type) {
+    update.pricing_type = e.pricing.type ?? (e.pricing.billable ? "regular" : "free");
+    update.pricing_category = e.pricing.category;
+  }
 
   if (e.status === "failed") {
     // `error_code` é texto no banco (o canal não-oficial grava rótulos ali).

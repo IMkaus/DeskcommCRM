@@ -537,7 +537,7 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<NextRespons
       // mover a hora em que o cliente abriu a mensagem.
       const { data: carimbos, error: erroDosCarimbos } = await admin
         .from("messages")
-        .select("delivered_at, read_at")
+        .select("delivered_at, read_at, pricing_type")
         .eq("organization_id", session.organizationId)
         .eq("channel_session_id", sessaoDoStatus)
         .eq("external_id", e.externalId)
