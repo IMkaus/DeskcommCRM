@@ -368,6 +368,7 @@ export const DICIONARIO: Traducoes = {
   "Na fila de envio": { es: "En la cola de envío" },
   "cancelada na conversa": { es: "cancelado en la conversación" },
   "o número estava desconectado": { es: "el número estaba desconectado" },
+  "a janela de 24 horas estava fechada; use um modelo aprovado": { es: "la ventana de 24 horas estaba cerrada; use una plantilla aprobada" },
   "quem agendou não tem mais acesso": { es: "quien lo programó ya no tiene acceso" },
   "contato anonimizado": { es: "contacto anonimizado" },
   "o anexo não estava disponível no armazenamento": { es: "el adjunto no estaba disponible en el almacenamiento" },

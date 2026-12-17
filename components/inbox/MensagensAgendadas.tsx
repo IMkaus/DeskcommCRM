@@ -100,6 +100,8 @@ function rotuloDoMotivo(motivo: string | null, t: (texto: string) => string): st
       return t("contato anonimizado");
     case "anexo_indisponivel":
       return t("o anexo não estava disponível no armazenamento");
+    case "janela_fechada":
+      return t("a janela de 24 horas estava fechada; use um modelo aprovado");
     default:
       return motivo;
   }

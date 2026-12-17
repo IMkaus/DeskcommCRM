@@ -12,7 +12,10 @@
  *   2. janela ABERTA + texto livre + token → segue aceitando como antes;
  *   3. modelo aprovado com a janela fechada → segue saindo (é a saída que o
  *      422 manda usar);
- *   4. canal por QR (sem janela) e quem digita na tela → intocados.
+ *   4. canal por QR (sem janela) → intocado;
+ *   5. (F2.3, oficial) quem digita na tela e a mensagem AGENDADA também recebem
+ *      o 422 — a tela barra antes, mas a régua do servidor é a que vale; a regra
+ *      de automação segue com o contrato de antes.
  *
  * Dublê compartilhado (`tests/helpers/duble-do-handler`): um sexto dublê local
  * é exatamente o que o gate `send-message-handler-nao-ganha-novo-duble` proíbe.
@@ -190,16 +193,53 @@ describe("envio por token respeita a janela de 24h", () => {
     expect((msg as { status: string }).status).toBe("queued");
   });
 
-  it("quem digita na tela não passa por aqui: a tela já barre o composer", async () => {
-    // Escopo da #1614: quem integra por token. O operador é barrado no cliente
-    // com a MESMA régua (estadoDaJanela), então o contrato dele não muda.
+  it("quem digita na tela também é recusado no servidor (F2.3)", async () => {
+    // A tela barra o composer com a MESMA régua; o servidor confere de novo,
+    // porque aba velha, conversa reaberta e outro cliente não passam pela tela.
     const { supabase, capturas } = criarDubleDoHandler({
       conversation: conversa({ lastInboundAt: horasAtras(30) }),
     });
 
-    const msg = await sendMessageHandler(supabase, ctxTela, texto());
+    const erro = await sendMessageHandler(supabase, ctxTela, texto()).catch((e) => e);
+
+    expect((erro as ApiError).code).toBe("janela_fechada");
+    expect(capturas.inserts.messages).toHaveLength(0);
+  });
+
+  it("mensagem agendada com a janela fechada é recusada (F2.3)", async () => {
+    const { supabase, capturas } = criarDubleDoHandler({
+      conversation: conversa({ lastInboundAt: horasAtras(30) }),
+    });
+    const ctxAgendada: HandlerCtx = {
+      organization_id: ORG,
+      actor: { type: "webhook_source", id: "scheduled:ag-1" },
+      requestId: "scheduled:ag-1",
+    };
+
+    const erro = await sendMessageHandler(supabase, ctxAgendada, {
+      ...texto(),
+      metadata: { source: "scheduled_message", scheduled_message_id: "ag-1" },
+    } as SendMessageInput).catch((e) => e);
+
+    expect((erro as ApiError).code).toBe("janela_fechada");
+    expect(capturas.inserts.messages).toHaveLength(0);
+  });
+
+  it("regra de automação segue com o contrato de antes", async () => {
+    const { supabase, capturas } = criarDubleDoHandler({
+      conversation: conversa({ lastInboundAt: horasAtras(30) }),
+    });
+    const ctxAutomacao: HandlerCtx = {
+      organization_id: ORG,
+      actor: { type: "webhook_source", id: "automation:r-1" },
+      requestId: "automation:r-1",
+    };
+
+    await sendMessageHandler(supabase, ctxAutomacao, {
+      ...texto(),
+      metadata: { source: "automation_rule" },
+    } as SendMessageInput).catch(() => null);
 
     expect(capturas.inserts.messages).toHaveLength(1);
-    expect((msg as { status: string }).status).not.toBe("failed");
   });
 });

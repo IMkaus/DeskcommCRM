@@ -169,6 +169,9 @@ function conversaCompleta(forma: Forma = {}): Row {
     is_group: false,
     group_chat_id: null,
     provider_conversation_id: forma.providerConversationId ?? null,
+    // O cliente escreveu agora: este arquivo é sobre a thread, não sobre a
+    // janela de 24 h (que barra quem digita desde o F2.3).
+    last_inbound_at: new Date().toISOString(),
     contacts: { phone_number: "+595991733685", wa_identity: null, wa_lid: "999888", is_blocked: false },
     channel_sessions: {
       provider,

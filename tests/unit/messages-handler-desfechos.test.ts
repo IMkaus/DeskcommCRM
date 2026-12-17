@@ -65,6 +65,8 @@ function conversationRow(shape: ConversationShape = {}): Row {
     channel_session_id: SESSION,
     is_group: shape.isGroup ?? false,
     group_chat_id: shape.groupChatId ?? null,
+    // Janela aberta: os desfechos aqui não são sobre a janela de 24 h.
+    last_inbound_at: new Date().toISOString(),
     contacts: {
       phone_number: shape.phoneNumber === undefined ? '+5531999998888' : shape.phoneNumber,
       wa_identity: shape.waIdentity ?? null,
