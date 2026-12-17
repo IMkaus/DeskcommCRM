@@ -274,6 +274,25 @@ describe("F3.1: rajadas em paralelo na rodada", () => {
     expect(r.detalhe).toContain("camp-a:rajada:travada");
   });
 
+  it("⭐ rápida fora da própria janela não segura o número: a gradual do mesmo número envia", async () => {
+    const tabelas = {
+      campaigns: [
+        // 11h em São Paulo, janela das 20h às 22h: a rápida pararia em `ritmo:`.
+        rapida("camp-a", "A", { janela_inicio_hora: 20, janela_fim_hora: 22 }),
+        campanha("camp-g", "A", { started_at: "2026-10-20T11:00:05.000Z" }),
+      ],
+      campaign_recipients: [pendente("ra-0", "camp-a", "a0"), pendente("rg-0", "camp-g", "g0")],
+      campaign_channel_sessions: [],
+      channel_sessions: [oficial("A")],
+    };
+    const admin = fakeAdmin(tabelas) as unknown as { travas: unknown[] };
+    const r = await rodarUmaRodadaDeCampanha(admin as never, AGORA, { contexto: contexto({}) });
+    expect(mundo.envios).toEqual(["conv:g0:A"]);
+    expect(r.detalhe).toContain("camp-a:ritmo:");
+    // Nem a trava ela toma: não vai mandar nada nesta rodada.
+    expect(admin.travas).toHaveLength(0);
+  });
+
   it("⭐ a trava é devolvida no fim, só pelo dono", async () => {
     const tabelas = {
       campaigns: [rapida("camp-a", "A")],

@@ -27,7 +27,8 @@
  * voo terminam. Um envio que não responde em `prazoDeUmEnvioMs` devolve a vaga
  * e fica sem desfecho (`sem_desfecho`): o destinatário continua reservado, e
  * quem fecha é o próprio envio quando responder, ou o resgate dos órfãos
- * (`resgate.ts`) — nunca um reenvio.
+ * (`resgate.ts`) — nunca um reenvio. E a rajada para ali: nenhum início novo
+ * enquanto a plataforma não responde.
  *
  * ═══ Quando a rajada para antes ═══
  *
@@ -190,8 +191,10 @@ const chavePadrao = (alvo: unknown): string =>
   alvo && typeof alvo === "object" && "id" in alvo ? String((alvo as { id: unknown }).id) : String(alvo);
 
 // `org_nao_operante` devolve o destinatário a `pending`: sem parar aqui, o lote
-// seguinte o escolheria de novo até o prazo acabar.
-const PARA_A_RAJADA = /^(pausada:|ritmo:|canal:|limite:|erro_na_reserva|org_nao_operante)/;
+// seguinte o escolheria de novo até o prazo acabar. `sem_desfecho` é a Graph
+// sem responder: seguir começando envios numa queda deixaria cada destinatário
+// sem confirmação, e o resgate os encerra sem reenviar — a queda gastaria a lista.
+const PARA_A_RAJADA = /^(pausada:|ritmo:|canal:|limite:|erro_na_reserva|org_nao_operante|sem_desfecho)/;
 
 /** O desfecho vale para os envios seguintes também — a rajada não insiste. */
 export function desfechoParaARajada(detalhe: string): boolean {

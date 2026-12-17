@@ -352,6 +352,14 @@ test.describe("Campanhas — número oficial manda modelo aprovado", () => {
     await expect(page.getByText(/Falta um dado que a mensagem usa/)).toBeVisible();
     await page.screenshot({ path: path.join(EVIDENCIA, "02-publico-com-quem-fica-de-fora.png"), fullPage: true });
 
+    // F3.1: no número oficial a campanha nova começa rápida, a 20 por minuto.
+    const velocidadeNova = page.getByTestId("velocidade-da-campanha");
+    await expect(velocidadeNova.getByRole("radio", { name: "Rápido" })).toBeChecked();
+    await expect(page.getByLabel("Mensagens por minuto")).toHaveValue("20");
+    // Esta é a campanha gradual da jornada: o teste do envio rápido a troca depois.
+    await velocidadeNova.getByRole("radio", { name: "Gradual" }).check();
+    await expect(page.getByLabel("Mensagens por minuto")).toHaveCount(0);
+
     await page.getByRole("button", { name: "Salvar rascunho" }).click();
     await page.waitForURL(/\/app\/campaigns\/[0-9a-f-]{36}$/, { timeout: 60_000 });
     campanhaId = page.url().split("/").pop()!;
@@ -445,16 +453,21 @@ test.describe("Campanhas — número oficial manda modelo aprovado", () => {
 
     const velocidade = page.getByTestId("velocidade-da-campanha");
     await expect(velocidade).toBeVisible({ timeout: 30_000 });
-    // Campanha que já existia é gradual: a rápida é escolha, nunca padrão.
+    // A campanha salva como gradual continua gradual: trocar é escolha.
     await expect(velocidade.getByRole("radio", { name: "Gradual" })).toBeChecked();
     await velocidade.getByRole("radio", { name: "Rápido" }).check();
+    // Quem passa para a rápida começa nos 20 por minuto (F3.1).
+    await expect(page.getByLabel("Mensagens por minuto")).toHaveValue("20");
     // Na rápida o intervalo não vale, e a tela não o oferece.
     await expect(page.locator("#r-intervalo")).toHaveCount(0);
     await page.getByRole("button", { name: "Salvar ritmo" }).click();
     await expect(page.getByText("Ritmo salvo.")).toBeVisible({ timeout: 30_000 });
 
-    const { data: salva } = await admin.from("campaigns").select("velocidade").eq("id", campanhaId).single();
-    expect((salva as { velocidade: string }).velocidade).toBe("rapida");
+    const { data: salva } = await admin.from("campaigns").select("velocidade, ritmo_por_minuto").eq("id", campanhaId).single();
+    expect(salva as { velocidade: string; ritmo_por_minuto: number | null }).toMatchObject({
+      velocidade: "rapida",
+      ritmo_por_minuto: 20,
+    });
 
     await page.getByRole("button", { name: "Iniciar envio" }).click();
     await expect(page.getByText(/Envio rápido: sai tudo em cerca de 1 min\./)).toBeVisible();

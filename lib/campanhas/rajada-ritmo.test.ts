@@ -232,7 +232,7 @@ describe("o agendador espera a rodada da rajada (F3.1)", () => {
 });
 
 describe("envio que não responde (F3.1)", () => {
-  it("⭐ libera a vaga em 15 s, sem desfecho, e a rajada termina", async () => {
+  it("⭐ devolve a vaga em 15 s, sem desfecho, e a rajada termina em vez de ficar presa", async () => {
     const c = cenario({ pendentes: 3, duracaoMs: 200 });
     let travados = 0;
     const enviarDeVerdade = c.dep.enviarUm;
@@ -245,14 +245,40 @@ describe("envio que não responde (F3.1)", () => {
       enviarUm: (id: string) =>
         id === "0" ? (travados++, new Promise<DesfechoDeUm>(() => {})) : enviarDeVerdade(id),
     };
-    const semaforo = criarSemaforo(1);
+    const semaforo = criarSemaforo(2);
     const r = await rodar(rodarEmRajada(dep, config(600, { emVoo: semaforo })));
 
     expect(travados).toBe(1);
-    // Com UMA vaga, os outros dois só saem porque o preso devolveu a dele.
     expect(c.enviados.sort()).toEqual(["1", "2"]);
-    expect(c.inicios[0]!).toBeGreaterThanOrEqual(RAJADA.prazoDeUmEnvioMs);
     expect(r.detalhe).toContain("sem_desfecho×1");
+    expect(r.detalhe).toMatch(/:sem_desfecho$/);
     expect(r.enviadas).toBe(2);
+    // A vaga voltou: um semáforo de 2 aceita 2 de novo na hora.
+    await semaforo.tomar();
+    await semaforo.tomar();
+  });
+});
+
+describe("Meta fora do ar (F3.1)", () => {
+  it("⭐ o primeiro envio sem resposta para a rajada: nada novo começa depois dele", async () => {
+    const c = cenario({ pendentes: 50, duracaoMs: 200 });
+    const presos: number[] = [];
+    const dep = {
+      ...c.dep,
+      buscarLote: async (n: number) => (await c.dep.buscarLote(n + 50)).filter((id) => !presos.includes(Number(id))).slice(0, n),
+      // Toda chamada fica presa: a Graph caiu.
+      enviarUm: (id: string) => {
+        presos.push(Number(id));
+        c.inicios.push(Date.now());
+        return new Promise<DesfechoDeUm>(() => {});
+      },
+    };
+    const r = await rodar(rodarEmRajada(dep, config(600, { emVoo: criarSemaforo(24) })));
+
+    // Só o que começou antes do primeiro prazo de 15 s: nenhum início depois dele.
+    expect(c.inicios.every((t) => t < RAJADA.prazoDeUmEnvioMs)).toBe(true);
+    // Nada saiu: o desfecho volta cru, e cru ele ocupa o número (a mensagem pode ter saído).
+    expect(r.detalhe).toBe("sem_desfecho");
+    expect(r.enviadas).toBe(0);
   });
 });

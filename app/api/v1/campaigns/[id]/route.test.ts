@@ -519,6 +519,30 @@ describe("PATCH do ritmo da rajada (F3.1)", () => {
     expect(escritas).toHaveLength(0);
   });
 
+  it("gradual → rápida sem ritmo pedido ganha os 20 da campanha nova", async () => {
+    const oficial = PROVIDERS_DE_MENSAGEM.find((p) => modoDeCampanhaDoCanal(p) === "template")!;
+    const { escritas } = bancada(
+      [linha({ status: "running", message_mode: "template", velocidade: "gradual", channel_session_id: NUMERO, ritmo_por_minuto: null })],
+      { channel_sessions: [{ id: NUMERO, organization_id: ORG, provider: oficial }] },
+    );
+    const res = await editar({ velocidade: "rapida" });
+
+    expect(res.status, JSON.stringify(await res.clone().json())).toBe(200);
+    expect(escritas[0]!.corpo).toMatchObject({ velocidade: "rapida", ritmo_por_minuto: 20 });
+  });
+
+  it("rápida antiga (ritmo nulo) que só reenvia a velocidade continua no ritmo que tinha", async () => {
+    const oficial = PROVIDERS_DE_MENSAGEM.find((p) => modoDeCampanhaDoCanal(p) === "template")!;
+    const { escritas } = bancada(
+      [linha({ status: "running", message_mode: "template", velocidade: "rapida", channel_session_id: NUMERO, ritmo_por_minuto: null })],
+      { channel_sessions: [{ id: NUMERO, organization_id: ORG, provider: oficial }] },
+    );
+    const res = await editar({ velocidade: "rapida", janela_inicio_hora: 8 });
+
+    expect(res.status, JSON.stringify(await res.clone().json())).toBe(200);
+    expect(escritas[0]!.corpo).not.toHaveProperty("ritmo_por_minuto");
+  });
+
   it("o detalhe devolve ritmo_por_minuto, e o select o pede", async () => {
     const { consultas } = bancada([linha({ ritmo_por_minuto: 45 })]);
     const res = await chamar();

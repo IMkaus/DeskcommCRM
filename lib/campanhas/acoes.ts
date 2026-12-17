@@ -79,6 +79,8 @@ export interface CampanhaCarregada {
   provider_template_variables: unknown;
   /** Migration 0711: `rapida` = rajada na rodada (só com modelo); 0712: `transmissao`. */
   velocidade: VelocidadeDaCampanha;
+  /** Migration 9805 (F3.1): mensagens por minuto da rápida; nulo = o padrão do despacho. */
+  ritmo_por_minuto: number | null;
   /** Migration 0712: o id da transmissão no provedor, depois que a lista foi entregue. */
   provider_broadcast_id: string | null;
   /** Migration 0765: texto sai em balões, um por parágrafo. */
@@ -112,7 +114,7 @@ const COLUNAS =
   "pipeline_id, stage_id, agent_id, " +
   "intervalo_segundos, intervalo_max_segundos, janela_inicio_hora, janela_fim_hora, teto_diario, teto_horario, " +
   "message_mode, email_subject, provider_template_name, provider_template_language, " +
-  "provider_template_variables, velocidade, provider_broadcast_id, split_messages, " +
+  "provider_template_variables, velocidade, ritmo_por_minuto, provider_broadcast_id, split_messages, " +
   "midia_storage_path, midia_media_mime, midia_media_size_bytes";
 
 export async function carregarCampanha(

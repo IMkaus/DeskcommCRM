@@ -22,6 +22,7 @@ import {
   fraseDaRecusa,
   lerModoDoCanal,
 } from "@/lib/campanhas/conteudo-do-canal";
+import { RITMO_DA_CAMPANHA_NOVA } from "@/lib/campanhas/rajada";
 import { colunasDaMidia, lerMidiaDaCampanha } from "@/lib/campanhas/midia";
 import { variaveisDaCampanhaSchema } from "@/lib/campanhas/modelo";
 import { avisoDoModoDeTesteDoCanal } from "@/lib/campanhas/modo-de-teste-do-canal";
@@ -450,6 +451,17 @@ export async function PATCH(
       );
     }
     mudanca.velocidade = velocidade.velocidade;
+    // Quem PASSA para a rápida sem dizer o ritmo começa nos 20 da campanha nova
+    // (F3.1), por qualquer caminho (tela, MCP, token). A rápida antiga, de ritmo
+    // nulo, não passa por aqui e segue no ritmo que já tinha.
+    if (
+      velocidade.velocidade === "rapida" &&
+      campanha.velocidade !== "rapida" &&
+      entrada.ritmo_por_minuto === undefined &&
+      campanha.ritmo_por_minuto == null
+    ) {
+      mudanca.ritmo_por_minuto = RITMO_DA_CAMPANHA_NOVA;
+    }
   }
 
   // O compare-and-set prende o estado que foi CONFERIDO acima — não o literal

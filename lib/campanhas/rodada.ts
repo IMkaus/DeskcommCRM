@@ -373,6 +373,15 @@ export async function rodarUmaRodadaDeCampanha(
       if (principaisOcupados.size >= NUMEROS_POR_RODADA) break;
 
       if (emRajada(campanha)) {
+        // Parada no próprio ritmo (janela fechada, teto do dia), a rápida não
+        // manda nada nesta rodada: não toma a trava nem segura o número — a
+        // mesma régua da gradual (`ocupaONumero`, #3102). Conferir só depois da
+        // reserva seria tarde: as campanhas seguintes do número já teriam passado.
+        const { doRitmo } = await ritmoDaCampanhaAgora(admin, campanha, agora);
+        if (!doRitmo.pode) {
+          detalhes.push(`${campanha.id.slice(0, 8)}:ritmo:${doRitmo.motivo}`);
+          continue;
+        }
         // A trava antes de tudo: com outra rodada dirigindo esta campanha, o
         // número está em uso por ela — ocupa, e o desfecho diz por quê.
         const trava = await tomarARajada(admin, campanha.id, daRodada.dono);
@@ -687,6 +696,44 @@ async function ultimoInicioDaCampanha(admin: SupabaseClient, campanhaId: string)
   return v ? Date.parse(v) : null;
 }
 
+/**
+ * O ritmo DA CAMPANHA (janela e tetos dela) deixa mandar agora? O envio de
+ * sempre pergunta antes de escolher o número; a rodada pergunta antes de dar a
+ * vez a uma rajada (F3.1, spec §4.1), para a rápida parada no próprio ritmo não
+ * tomar a trava nem segurar o número das outras campanhas na rodada.
+ */
+async function ritmoDaCampanhaAgora(admin: SupabaseClient, campanha: CampanhaRow, agora: Date) {
+  const ritmo: RitmoDaCampanha = {
+    // Na rápida o intervalo não vale: a rajada tem o próprio espaçamento, e um
+    // intervalo de campanha a reduziria a uma mensagem por rodada.
+    intervaloSegundos: emRajada(campanha) ? null : campanha.intervalo_segundos,
+    intervaloMaxSegundos: emRajada(campanha) ? null : campanha.intervalo_max_segundos,
+    janelaInicioHora: campanha.janela_inicio_hora,
+    janelaFimHora: campanha.janela_fim_hora,
+    tetoDiario: campanha.teto_diario,
+    tetoHorario: campanha.teto_horario,
+  };
+  // O fuso da janela da campanha é o do número PRINCIPAL: ela é uma decisão da
+  // campanha, e precisa de um relógio só — três números em fusos diferentes
+  // fariam a mesma campanha abrir e fechar a janela três vezes.
+  const knobsDoPrincipal = await loadChannelKnobs(
+    getRequestPool(),
+    campanha.organization_id,
+    campanha.channel_session_id,
+  );
+  // ⚠️ O estado do ritmo é lido DEPOIS dos knobs porque precisa do MESMO fuso
+  // que a janela usa. Com `setUTCHours`, o "dia" virava 21h no horário de
+  // Brasília — DENTRO da janela de envio —, e uma campanha que já tinha batido
+  // o teto diário voltava a enviar com uma hora de janela pela frente.
+  // Sem intervalo nem teto, o estado não decide nada — e na rajada lê-lo seria
+  // reler todos os enviados do dia a cada mensagem.
+  const usaEstado = ritmo.intervaloSegundos !== null || ritmo.tetoDiario !== null || ritmo.tetoHorario !== null;
+  const estado = usaEstado
+    ? await estadoDeEnvio(admin, campanha.id, agora, knobsDoPrincipal.knobs.timezone)
+    : { ultimoEnvio: null, enviadasHoje: 0, enviadasNaUltimaHora: 0 };
+  return { doRitmo: podeMandarAgora(ritmo, estado, agora, knobsDoPrincipal.knobs.timezone), knobsDoPrincipal };
+}
+
 async function rodarUmaCampanha(
   admin: SupabaseClient,
   campanha: CampanhaRow,
@@ -793,32 +840,8 @@ async function rodarUmaCampanha(
   // campanha em branco e herda o de cada número; quem põe 60s aqui manda uma a
   // cada 60s no total, com um número ou com cinco.
   const pool = getRequestPool();
-  const ritmo: RitmoDaCampanha = {
-    // Na rápida o intervalo não vale: a rajada tem o próprio espaçamento, e um
-    // intervalo de campanha a reduziria a uma mensagem por rodada.
-    intervaloSegundos: emRajada(campanha) ? null : campanha.intervalo_segundos,
-    intervaloMaxSegundos: emRajada(campanha) ? null : campanha.intervalo_max_segundos,
-    janelaInicioHora: campanha.janela_inicio_hora,
-    janelaFimHora: campanha.janela_fim_hora,
-    tetoDiario: campanha.teto_diario,
-    tetoHorario: campanha.teto_horario,
-  };
   const numeros = await numerosDaCampanha(admin, campanha);
-  // O fuso da janela da campanha é o do número PRINCIPAL: ela é uma decisão da
-  // campanha, e precisa de um relógio só — três números em fusos diferentes
-  // fariam a mesma campanha abrir e fechar a janela três vezes.
-  const knobsDoPrincipal = await loadChannelKnobs(pool, campanha.organization_id, campanha.channel_session_id);
-  // ⚠️ O estado do ritmo é lido DEPOIS dos knobs porque precisa do MESMO fuso
-  // que a janela usa. Com `setUTCHours`, o "dia" virava 21h no horário de
-  // Brasília — DENTRO da janela de envio —, e uma campanha que já tinha batido
-  // o teto diário voltava a enviar com uma hora de janela pela frente.
-  // Sem intervalo nem teto, o estado não decide nada — e na rajada lê-lo seria
-  // reler todos os enviados do dia a cada mensagem.
-  const usaEstado = ritmo.intervaloSegundos !== null || ritmo.tetoDiario !== null || ritmo.tetoHorario !== null;
-  const estado = usaEstado
-    ? await estadoDeEnvio(admin, campanha.id, agora, knobsDoPrincipal.knobs.timezone)
-    : { ultimoEnvio: null, enviadasHoje: 0, enviadasNaUltimaHora: 0 };
-  const doRitmo = podeMandarAgora(ritmo, estado, agora, knobsDoPrincipal.knobs.timezone);
+  const { doRitmo, knobsDoPrincipal } = await ritmoDaCampanhaAgora(admin, campanha, agora);
   if (!doRitmo.pode) {
     // Espera não é falha: grava QUANDO tentar de novo para a fila não ser varrida
     // a cada tique por uma campanha que só volta amanhã.
