@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  aJanelaBarraQuemDigita,
   aJanelaRegulatoriaSeAplica,
   canalAceitaTextoLivreAgora,
   estadoDaJanela,
@@ -54,6 +55,24 @@ describe("aJanelaRegulatoriaSeAplica — o escopo vem da capacidade do canal", (
     // escrita à mão: quem responde é a matriz de `capabilities.ts`.
     expect(aJanelaRegulatoriaSeAplica("whatsapp")).toBe(false);
     expect(aJanelaRegulatoriaSeAplica("meta")).toBe(false);
+  });
+});
+
+describe("aJanelaBarraQuemDigita — a régua de 24 h só barra a tela no WhatsApp com modelo", () => {
+  it("API oficial e parceiros de WhatsApp: barra", () => {
+    expect(aJanelaBarraQuemDigita("meta_cloud")).toBe(true);
+    expect(aJanelaBarraQuemDigita("zernio")).toBe(true);
+  });
+
+  it("rede social tem janela própria (48 h no TikTok): a de 24 h não barra quem digita", () => {
+    expect(aJanelaRegulatoriaSeAplica("zernio_social")).toBe(true);
+    expect(aJanelaBarraQuemDigita("zernio_social")).toBe(false);
+  });
+
+  it("QR, ausente ou desconhecido: não barra", () => {
+    expect(aJanelaBarraQuemDigita("waha")).toBe(false);
+    expect(aJanelaBarraQuemDigita(null)).toBe(false);
+    expect(aJanelaBarraQuemDigita("nao_existe")).toBe(false);
   });
 });
 

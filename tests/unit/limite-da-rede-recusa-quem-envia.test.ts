@@ -128,6 +128,14 @@ describe("envio no TikTok respeita o limite da rede", () => {
     expect((erro as ApiError).details).toMatchObject({ codigo: "janela_da_rede_fechada" });
   });
 
+  it("quem digita na tela com 30 h: dentro das 48 h da rede, a régua de 24 h NÃO recusa", async () => {
+    // A janela de 24 h do servidor é a do WhatsApp; no TikTok quem decide é a rede
+    // (48 h). Estender aquela régua a quem digita não pode encurtar esta.
+    const { erro } = await recusa(ctxEquipe, horasAtras(30), 0);
+    expect(erro instanceof ApiError && erro.code === "janela_fechada").toBe(false);
+    expect(erro instanceof ApiError && erro.code === "limite_da_rede").toBe(false);
+  });
+
   it("cliente que nunca escreveu: janela fechada, e a contagem nem é lida", async () => {
     mockedContar.mockClear();
     const { erro } = await recusa(ctxEquipe, null, 0);

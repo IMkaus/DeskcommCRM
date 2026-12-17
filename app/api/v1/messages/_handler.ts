@@ -66,7 +66,7 @@ import {
   MODO_DE_ENVIO_INSTITUCIONAL,
   conversaEncerradaParaEnvioInstitucional,
 } from "@/lib/messaging/modo-de-envio";
-import { estadoDaJanela } from "@/lib/channels/janela";
+import { aJanelaBarraQuemDigita, estadoDaJanela } from "@/lib/channels/janela";
 import { decidirLimiteDaRede, limitesDaRede } from "@/lib/channels/social/limites-da-rede";
 import { instanteDoBanco } from "@/lib/tempo/agora";
 import { contarRespostasNaJanela } from "@/lib/channels/social/respostas-na-janela";
@@ -929,11 +929,13 @@ export async function sendMessageHandler(
   const ehAgendada =
     ctx.actor.type === "webhook_source" &&
     (input.metadata as { source?: unknown } | undefined)?.source === "scheduled_message";
+  // Quem digita e a agendada só entram onde a régua de 24 h é a da PLATAFORMA
+  // (WhatsApp com modelo); na rede social quem decide é a janela da rede, abaixo.
+  const provedorDaJanela = c.channel_sessions?.provider ?? DEFAULT_CHANNEL_PROVIDER;
   if (
     (ctx.actor.type === "api_token" ||
       ctx.actor.type === "ai_agent" ||
-      ctx.actor.type === "user" ||
-      ehAgendada) &&
+      ((ctx.actor.type === "user" || ehAgendada) && aJanelaBarraQuemDigita(provedorDaJanela))) &&
     input.type !== "template"
   ) {
     const janela = estadoDaJanela(

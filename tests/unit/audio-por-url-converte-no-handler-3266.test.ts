@@ -105,6 +105,8 @@ function plano(provider: "zernio" | "waha", extra: Record<string, unknown> = {})
     is_group: false,
     group_chat_id: null,
     provider_conversation_id: THREAD,
+    // Cliente escreveu há pouco: a janela de 24 h está aberta (F2.3 barra quem digita fora dela).
+    last_inbound_at: new Date(Date.now() - 60_000).toISOString(),
     contacts: {
       phone_number: "+595****3685",
       wa_identity: null,

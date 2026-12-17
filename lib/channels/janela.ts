@@ -75,6 +75,24 @@ export function aJanelaRegulatoriaSeAplica(provider: string | null | undefined):
 }
 
 /**
+ * A janela de 24 h barra também QUEM DIGITA na tela e a mensagem agendada?
+ *
+ * Só nos canais de WhatsApp com modelo (`requiresTemplates`): lá a régua de 24 h
+ * é a da plataforma, e fora dela só modelo aprovado sai. Na rede social a janela
+ * é da própria rede (48 h no TikTok, com régua própria em `limitesDaRede`), e
+ * aplicar a de 24 h a quem digita encurtaria a janela que a rede dá. Quem
+ * integra por token segue com `aJanelaRegulatoriaSeAplica`, como antes.
+ */
+export function aJanelaBarraQuemDigita(provider: string | null | undefined): boolean {
+  if (!aJanelaRegulatoriaSeAplica(provider)) return false;
+  try {
+    return capabilitiesOf(provider as ChannelProvider).requiresTemplates === true;
+  } catch {
+    return false;
+  }
+}
+
+/**
  * O estado da janela desta conversa, agora.
  *
  * `provider` nulo devolve `sem_restricao` — conversa sem sessão resolvida não

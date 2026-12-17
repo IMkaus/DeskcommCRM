@@ -86,6 +86,8 @@ function conversaCompleta(forma: Forma = {}): Row {
     is_group: false,
     group_chat_id: null,
     provider_conversation_id: forma.providerConversationId ?? null,
+    // Cliente escreveu há pouco: a janela de 24 h está aberta (F2.3 barra quem digita fora dela).
+    last_inbound_at: new Date(Date.now() - 60_000).toISOString(),
     contacts: { phone_number: "+595991733685", wa_identity: null, wa_lid: null, is_blocked: false },
     channel_sessions: {
       provider,
