@@ -8,8 +8,9 @@
  * outro motivo (credencial, varredura, parceiro removido) não é religada por um
  * evento que fala de outra coisa.
  *
- * Idempotente: a reentrega do mesmo evento não escreve de novo, e o aviso tem
- * dedup por episódio em `sincronizarSaudeDaConexao`.
+ * Idempotente: a reentrega do mesmo evento não escreve a sessão de novo, mas
+ * confere o aviso outra vez (dedup por episódio em `sincronizarSaudeDaConexao`):
+ * é o que repara um aviso que não abriu ou não fechou na primeira entrega.
  *
  * Isolamento: a organização vem da sessão do TOKEN do caminho; o corpo só diz
  * QUAL número, nunca de quem. A busca filtra organização, provedor e conta.
@@ -95,20 +96,39 @@ export async function aplicarSaidaDaCoexistencia(
     // Só desfaz a troca de aparelho (OFFBOARDED). PARTNER_REMOVED é o cliente
     // desligando a conexão no app: voltar é conectar de novo pelo botão, e um
     // RECONNECTED solto não prova que o parceiro foi readicionado.
-    if (s.status_reason !== `${PREFIXO_DA_SAIDA_DA_CONTA}ACCOUNT_OFFBOARDED`) return "conta_sem_mudanca";
+    const fecharAviso = () =>
+      sincronizarSaudeDaConexao(
+        admin,
+        { id: s.id, organization_id: alvo.organizationId, status: "WORKING", status_reason: null },
+        { reachable: true, status: "WORKING", detail: null },
+        apelido,
+        "empurrao",
+      );
+    const motivoDaTroca = `${PREFIXO_DA_SAIDA_DA_CONTA}ACCOUNT_OFFBOARDED`;
+    if (s.status_reason !== motivoDaTroca) {
+      // Já de pé: é a reentrega de um RECONNECTED cujo aviso pode não ter
+      // fechado (a escrita da sessão passou, a da Central não). A varredura não
+      // fecha episódio aberto pelo empurrão, então só esta conferência repara.
+      // Sem episódio aberto, ela não faz nada.
+      if (s.status === "WORKING" && s.status_reason === null) await fecharAviso();
+      return "conta_sem_mudanca";
+    }
     const { error: erro } = await admin
       .from("channel_sessions")
       .update({ status: "WORKING", status_reason: null, last_status_change_at: agora })
       .eq("id", s.id)
-      .eq("organization_id", alvo.organizationId);
-    if (erro) return CONTA_REENTREGAR;
-    await sincronizarSaudeDaConexao(
-      admin,
-      { id: s.id, organization_id: alvo.organizationId, status: "WORKING", status_reason: null },
-      { reachable: true, status: "WORKING", detail: null },
-      apelido,
-      "empurrao",
-    );
+      .eq("organization_id", alvo.organizationId)
+      // Outra causa que derrubou a sessão depois da leitura não vira WORKING.
+      .eq("status_reason", motivoDaTroca);
+    if (erro) {
+      logger.warn("meta.account_update.escrita_falhou", {
+        organizationId: alvo.organizationId,
+        evento: evento.evento,
+        error: erro.message,
+      });
+      return CONTA_REENTREGAR;
+    }
+    await fecharAviso();
     return "conta_religada";
   }
 
@@ -119,7 +139,14 @@ export async function aplicarSaidaDaCoexistencia(
       .update({ status: "FAILED", status_reason: motivo, last_status_change_at: agora })
       .eq("id", s.id)
       .eq("organization_id", alvo.organizationId);
-    if (erro) return CONTA_REENTREGAR;
+    if (erro) {
+      logger.warn("meta.account_update.escrita_falhou", {
+        organizationId: alvo.organizationId,
+        evento: evento.evento,
+        error: erro.message,
+      });
+      return CONTA_REENTREGAR;
+    }
   }
   await sincronizarSaudeDaConexao(
     admin,

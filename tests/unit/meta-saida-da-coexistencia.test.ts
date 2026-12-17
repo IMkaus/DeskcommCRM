@@ -39,7 +39,7 @@ vi.mock("@/lib/channels/health", async (original) => ({
 import type * as Health from "@/lib/channels/health";
 import type * as Session from "@/lib/channels/meta/session";
 import type * as Saida from "@/lib/channels/meta/saida-da-coexistencia";
-import { avisoDaConexao } from "@/lib/channels/health";
+import { avisoDaConexao, sincronizarSaudeDaConexao } from "@/lib/channels/health";
 import { parseMetaWebhook, type MetaWebhookEnvelope } from "@/lib/channels/meta/webhook";
 import {
   aplicarSaidaDaCoexistencia,
@@ -335,7 +335,10 @@ describe("aplicarSaidaDaCoexistencia", () => {
     expect(linhas[0]!.status).toBe("FAILED");
   });
 
-  it("ACCOUNT_RECONNECTED repetido não faz nada", async () => {
+  it("ACCOUNT_RECONNECTED repetido não escreve a sessão, mas confere o aviso de novo", async () => {
+    // A reentrega é o único caminho que repara um aviso que não fechou: a
+    // varredura não fecha episódio aberto pelo empurrão. Conferir de novo é
+    // idempotente (sem episódio aberto, `sincronizarSaudeDaConexao` não faz nada).
     const linhas = [sessao()];
     const { banco, updates } = bancoFalso(linhas);
     expect(
@@ -345,6 +348,45 @@ describe("aplicarSaidaDaCoexistencia", () => {
       }),
     ).toBe("conta_sem_mudanca");
     expect(updates).toHaveLength(0);
+    expect(ESTADO.sincronizar).toHaveLength(1);
+    const [, sess, saude, , origem] = ESTADO.sincronizar[0]!;
+    expect(sess).toMatchObject({ status: "WORKING", status_reason: null });
+    expect(saude).toMatchObject({ reachable: true, status: "WORKING" });
+    expect(origem).toBe("empurrao");
+  });
+
+  it("aviso que falhou ao fechar fecha na reentrega do RECONNECTED", async () => {
+    const linhas = [sessao({ status: "FAILED", status_reason: "meta_conta:ACCOUNT_OFFBOARDED" })];
+    const { banco } = bancoFalso(linhas);
+    const sincronizar = vi.mocked(sincronizarSaudeDaConexao);
+    sincronizar.mockImplementationOnce(async () => {
+      throw new Error("banco caiu no meio");
+    });
+    await expect(
+      aplicarSaidaDaCoexistencia(banco as never, alvo(), {
+        evento: "ACCOUNT_RECONNECTED",
+        phoneNumber: "5511999990001",
+      }),
+    ).rejects.toThrow("banco caiu no meio");
+    // A sessão já ficou de pé; a reentrega da Meta tem de chegar ao aviso.
+    expect(linhas[0]).toMatchObject({ status: "WORKING", status_reason: null });
+    await aplicarSaidaDaCoexistencia(banco as never, alvo(), {
+      evento: "ACCOUNT_RECONNECTED",
+      phoneNumber: "5511999990001",
+    });
+    expect(ESTADO.sincronizar.at(-1)![4]).toBe("empurrao");
+  });
+
+  it("ACCOUNT_RECONNECTED só religa se o motivo ainda é a troca de aparelho", async () => {
+    // A atualização carrega o motivo lido: se outra causa derrubou a sessão
+    // entre a leitura e a escrita, ela não é sobrescrita com WORKING.
+    const linhas = [sessao({ status: "FAILED", status_reason: "meta_conta:ACCOUNT_OFFBOARDED" })];
+    const { banco, updates } = bancoFalso(linhas);
+    await aplicarSaidaDaCoexistencia(banco as never, alvo(), {
+      evento: "ACCOUNT_RECONNECTED",
+      phoneNumber: "5511999990001",
+    });
+    expect(updates[0]!.filtros).toContainEqual(["status_reason", "meta_conta:ACCOUNT_OFFBOARDED"]);
   });
 
   it("banco fora pede reentrega em vez de perder o evento", async () => {
