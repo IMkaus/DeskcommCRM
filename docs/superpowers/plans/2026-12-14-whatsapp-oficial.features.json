@@ -184,7 +184,7 @@
         "limite de 24 h segura sem pausar; desconhecido = 250 com aviso na tela (testes)"
       ],
       "passes": false,
-      "evidence": null
+      "evidence": "IMPLEMENTADO, AINDA NÃO VERIFICADO por verificador separado (passes segue false). Commit 449e503414 (17/12). test:db INSTALL+UPDATE: qualidade-do-numero + hardening-definer-varredura + custo-da-meta 12/12; sabotagem (tirar filtro failed; revogar só anon) 2 failed e baseline restaurado. Rodada: qualidade-na-rodada + rodizio-na-rodada 25/25; sabotagem (sem continue; freio desligado) 5 failed. iniciarAcao 3/3, sabotagem 1 failed. Webhook 29/29 (com coexistência); reset por WABA 3/3, vermelho antes visto. Componente 5/5; módulo 33/33. Contrato do handler (type/sent_at/channel_session_id) 5/5. Vizinhança em 4 lotes: 3.474 testes, 4 falhas = 2 tempo esgotado sob carga (passam sozinhas, 7/7) + 2 de cerca-de-metadata-do-modulo-nas-rotas que já falham na bancada intocada 91616f38f1 (provável separador de caminho no Windows, NÃO confirmado)."
     },
     {
       "id": "F3.3",
@@ -194,7 +194,7 @@
         "ack antes do message_id chega ao destinatário e o vínculo é gravado (teste de banco na ordem real)"
       ],
       "passes": false,
-      "evidence": null
+      "evidence": "IMPLEMENTADO, AINDA NÃO VERIFICADO (passes segue false). Commit b4980a209b. As saídas de teste ficaram no transcript da sessão de 17/12 e não foram copiadas aqui: reconferir na verificação."
     },
     {
       "id": "F3.4",
@@ -216,7 +216,7 @@
         "tela mostra respondeu e não respondeu separados"
       ],
       "passes": false,
-      "evidence": null
+      "evidence": "IMPLEMENTADO, AINDA NÃO VERIFICADO (passes segue false). Commit ef1ce26f1e. Invariante 33/33; sabotagem 3 failed; componente 10/10; rota 22/22 + 4; vizinhança 1044 passed."
     },
     {
       "id": "F3.6",
@@ -229,7 +229,7 @@
         "admin de organização recebe 403/redirect; nenhuma tela de cliente mostra dinheiro"
       ],
       "passes": false,
-      "evidence": null
+      "evidence": "IMPLEMENTADO, AINDA NÃO VERIFICADO (passes segue false). Commit 81c7ca9511. custo unit 17/17; varredura 6/6 + sabotagem; precos 9/9 + sabotagem; invariante 4/4 com INSTALL/UPDATE + sabotagem 2 failed; guarda audit-resource-id-e-uuid corrigida (12/12)."
     },
     {
       "id": "F3.7",
@@ -239,7 +239,7 @@
         "teste ao lado do 130429"
       ],
       "passes": false,
-      "evidence": null
+      "evidence": "IMPLEMENTADO, AINDA NÃO VERIFICADO (passes segue false). Commit 50b1837d37. 38/38; sabotagem 2 failed."
     },
     {
       "id": "F4.1",
