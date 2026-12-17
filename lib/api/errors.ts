@@ -271,6 +271,8 @@ export const ApiErrorCodes = {
   // POST /messages numa rede com limite próprio de resposta (TikTok, A21): a janela de 48 h fechou,
   // as 10 respostas já saíram, ou as 2 últimas são da equipe e quem pediu é o agente por token.
   limite_da_rede: "limite_da_rede",
+  // POST /messages de modelo que o espelho não tem, no número oficial direto, mesmo depois de uma sincronização (F2.4).
+  modelo_nao_encontrado: "modelo_nao_encontrado",
   janela_fechada: "janela_fechada", // POST /messages por token/agente com texto livre fora das 24h em canal com restrição (131047) — a saída é modelo aprovado (#1614)
   // POST /api/v1/messages/{id}/retry (lib/messaging/reenvio.ts): a regra não permite reenviar (403),
   // a mensagem pode ter chegado e falta a confirmação (409), ou outro toque já travou a linha (409).

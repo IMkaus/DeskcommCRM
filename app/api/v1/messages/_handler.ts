@@ -109,7 +109,8 @@ import {
 import { emitirFalhaDeEntrega } from "@/lib/messaging/falha-de-entrega";
 import { previaDaMensagem } from "@/lib/messaging/previa-da-mensagem";
 import { recebidasQueARespostaLe } from "@/lib/messaging/recebidas-a-ler";
-import { canalMarcaLidasPorMensagem, notaDeVozDoCanal } from "@/lib/channels/capabilities";
+import { CHANNEL_PROVIDER_META, canalMarcaLidasPorMensagem, notaDeVozDoCanal } from "@/lib/channels/capabilities";
+import { buscarModeloAusente, sincronizarModelosDaConexao } from "@/lib/channels/meta/modelo-ausente";
 import { mascararTextoRetido, perfisDoTextoRetido } from "@/lib/messaging/texto-retido";
 import { pedirReenvioDoDesacelerado, reenvioDesaceleradoAtende } from "@/lib/messaging/reenvio-desacelerado";
 import { esperaPedidaPeloCanal } from "@/lib/channels/erro-da-plataforma";
@@ -978,20 +979,73 @@ export async function sendMessageHandler(
   // guarda o caminho em `metadata.template_media` (nunca `media_storage_path`,
   // que a anonimização e a retenção apagam — e o arquivo é do modelo, não da
   // conversa); o link assinado é feito só na hora do transporte, abaixo.
+  //
+  // Modelo que o espelho não tem (F2.4), só para quem digita ou integra e só no
+  // número oficial direto: uma sincronização e, se continuar ausente, a recusa é
+  // aqui, antes do insert — e não uma bolha vermelha depois. Erro de leitura ou
+  // de sincronização não barra: o envio segue e decide, como antes.
+  // Campanha, IA, follow-up e o parceiro seguem como estão.
   let midiaDoModelo: { path: string; mime: string } | null = null;
   if (input.type === "template") {
     const nome = input.template_name ?? "";
     const idioma = input.template_language ?? "";
-    const { data: definicao } = await linhaDoEspelho<{
-      components: unknown;
-      parameter_format: string | null;
-      header_media_path: string | null;
-      header_media_mime: string | null;
-    }>(
-      supabase,
-      "components, parameter_format, header_media_path, header_media_mime",
-      { organizationId: c.organization_id, channelSessionId: c.channel_session_id ?? null, name: nome, language: idioma },
-    );
+    const lerDefinicao = () =>
+      linhaDoEspelho<{
+        components: unknown;
+        parameter_format: string | null;
+        header_media_path: string | null;
+        header_media_mime: string | null;
+      }>(
+        supabase,
+        "components, parameter_format, header_media_path, header_media_mime",
+        { organizationId: c.organization_id, channelSessionId: c.channel_session_id ?? null, name: nome, language: idioma },
+      );
+    const lida = await lerDefinicao();
+    let definicao = lida.data;
+    const sessaoOficial = c.channel_sessions?.provider === CHANNEL_PROVIDER_META ? c.channel_sessions : null;
+    if (
+      !lida.error &&
+      !definicao &&
+      sessaoOficial &&
+      c.channel_session_id &&
+      (ctx.actor.type === "user" || ctx.actor.type === "api_token")
+    ) {
+      const channelSessionId = c.channel_session_id;
+      const busca = await buscarModeloAusente(channelSessionId, {
+        sincronizar: () =>
+          sincronizarModelosDaConexao(createAdminClient(), {
+            organizationId: c.organization_id,
+            channelSessionId,
+            phoneNumberId: resolveSessionRef(sessaoOficial),
+          }),
+        reler: async () => {
+          const relida = await lerDefinicao();
+          if (relida.error) throw new Error(relida.error.message);
+          definicao = relida.data;
+          return definicao !== null;
+        },
+      });
+      if (busca.tipo === "ausente") {
+        throw new ApiError(
+          422,
+          "modelo_nao_encontrado",
+          { codigo: "modelo_nao_encontrado", template_name: nome, template_language: idioma },
+          ctx.requestId,
+          traduzir(
+            "Este modelo não está na conta oficial deste número. Confira o nome e o idioma, ou crie o modelo em Modelos.",
+            ctx.idioma ?? "pt-BR",
+          ),
+        );
+      }
+      if (busca.tipo === "sem_conferir" && busca.erro) {
+        logger.warn("[messages] modelo fora do espelho: a sincronização falhou, o envio segue", {
+          organizationId: c.organization_id,
+          channelSessionId,
+          requestId: ctx.requestId,
+          detail: busca.erro,
+        });
+      }
+    }
     midiaDoModelo = midiaDoCabecalhoParaOEnvio(definicao, input.template_values ?? {}, ctx.organization_id);
     if (definicao && (ctx.actor.type === "user" || ctx.actor.type === "api_token")) {
       const texto = renderTemplateBody(definicao.components, input.template_values ?? {}, {

@@ -3668,6 +3668,7 @@
   "Quando uma mensagem não for entregue": "When a message isn't delivered",
   "Código do erro": "Error code",
   "Janela de 24 horas fechada: texto livre é recusado pela plataforma (131047). Envie um modelo aprovado ou aguarde o cliente escrever.": "24-hour window closed: free text is rejected by the platform (131047). Send an approved template or wait for the client to write.",
+  "Este modelo não está na conta oficial deste número. Confira o nome e o idioma, ou crie o modelo em Modelos.": "This template is not in this number's official account. Check the name and language, or create the template in Templates.",
   "Quando um lead ganhar uma tag": "When a lead gets a tag",
   "Quando um contato ganhar uma tag": "When a contact gets a tag",
   "Quando um contato ganhar um telefone": "When a contact gets a phone number",

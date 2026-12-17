@@ -47,6 +47,11 @@ describe("codigoDaPlataforma", () => {
     expect(codigoDaPlataforma("zernio_error", 'template_not_approved: "x" (es) está PAUSED')).toBe("template_not_approved");
   });
 
+  it("F2.4 — modelo que não está na conta: o código é `template_missing`, e não confunde com o de valores", () => {
+    expect(codigoDaPlataforma("meta_error", "template_missing: oferta (pt_BR) não está no espelho")).toBe("template_missing");
+    expect(codigoDaPlataforma("meta_error", "template_missing_values: 1, 2")).toBe("template_missing_values");
+  });
+
   it("sem código nenhum: null", () => {
     expect(codigoDaPlataforma("send_failed", "timeout")).toBeNull();
     expect(codigoDaPlataforma(null, null)).toBeNull();
@@ -55,7 +60,7 @@ describe("codigoDaPlataforma", () => {
 
 describe("falhaDoEnvioInteiro", () => {
   it("modelo pausado, número restringido e pagamento param a campanha", () => {
-    for (const c of ["132015", "132016", "131048", "131042", "368", "message_allowance_exceeded", "template_not_approved"]) {
+    for (const c of ["132015", "132016", "131048", "131042", "368", "message_allowance_exceeded", "template_not_approved", "template_missing"]) {
       expect(falhaDoEnvioInteiro(c), c).toBe(true);
     }
   });

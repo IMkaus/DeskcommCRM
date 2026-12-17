@@ -54,8 +54,10 @@ const DO_ENVIO_INTEIRO = new Set([
   "INVALID_TEMPLATE_BUTTON_PARAM",
   "TEMPLATE_REQUIRED",
   "message_allowance_exceeded",
-  // Recusa do pré-voo deste sistema (`conferirDefinicao`).
+  // Recusa do pré-voo deste sistema (`conferirDefinicao`) e modelo que não está
+  // na conta (`template_missing`, F2.4): o próximo destinatário falharia igual.
   "template_not_approved",
+  "template_missing",
 ]);
 
 const CODIGO_MARCADO = /\[plataforma:([A-Za-z0-9_]+)\]/;
@@ -63,7 +65,7 @@ const CODIGO_NO_COMECO = /^\s*(\d{2,6})\b/;
 const CODIGO_DEPOIS_DO_CANAL = /^\s*[a-z]+_(\d{1,6}):/;
 const CODIGO_DO_PARCEIRO =
   /\b(INVALID_TEMPLATE_PARAMS|INVALID_TEMPLATE_HEADER|INVALID_TEMPLATE_BUTTON_PARAM|TEMPLATE_REQUIRED|message_allowance_exceeded)\b/;
-const CODIGO_DO_PRE_VOO = /^(template_not_approved|template_missing_values)\b/;
+const CODIGO_DO_PRE_VOO = /^(template_not_approved|template_missing_values|template_missing)\b/;
 
 /**
  * O código que explica a falha, ou `null` quando ela não traz nenhum.
@@ -105,9 +107,10 @@ export function codigoDaPlataforma(
  *
  * O texto do provedor sai cortado em 300 caracteres, o mesmo teto de `fraseDaFalha`.
  *
- * `codigoDaPlataforma` não lê este prefixo — e ensiná-lo mudaria também quando a
- * campanha pausa (`falhaDoEnvioInteiro`), que é decisão de outro conserto. Quem
- * só quer a FRASE (a tela da conversa) lê os dois.
+ * `codigoDaPlataforma` lê só `template_missing` deste prefixo (F2.4: a campanha
+ * pausa em vez de falhar destinatário por destinatário); os demais seguem fora,
+ * porque ensiná-los mudaria quando a campanha pausa. Quem só quer a FRASE (a
+ * tela da conversa) lê os dois.
  */
 const RECUSA_DO_MODELO = /^(?:[a-z]+_(\d{1,6}|erro)|(template_missing|template_stale)):\s*/;
 

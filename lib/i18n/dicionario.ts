@@ -369,6 +369,9 @@ export const DICIONARIO: Traducoes = {
   "cancelada na conversa": { es: "cancelado en la conversación" },
   "o número estava desconectado": { es: "el número estaba desconectado" },
   "a janela de 24 horas estava fechada; use um modelo aprovado": { es: "la ventana de 24 horas estaba cerrada; use una plantilla aprobada" },
+  "Este modelo não está na conta oficial deste número. Confira o nome e o idioma, ou crie o modelo em Modelos.": {
+    es: "Esta plantilla no está en la cuenta oficial de este número. Revise el nombre y el idioma, o cree la plantilla en Plantillas.",
+  },
   "quem agendou não tem mais acesso": { es: "quien lo programó ya no tiene acceso" },
   "contato anonimizado": { es: "contacto anonimizado" },
   "o anexo não estava disponível no armazenamento": { es: "el adjunto no estaba disponible en el almacenamiento" },
