@@ -151,6 +151,30 @@ describe("parseMetaWebhook — account_update", () => {
     expect(parseMetaWebhook(envelope({ event: "VERIFIED_ACCOUNT" }))).toEqual([]);
     expect(parseMetaWebhook(envelope({}))).toEqual([]);
   });
+
+  it("o que cai fora deixa rastro: o evento ignorado e o corpo sem evento ficam no log", async () => {
+    const { logger } = await import("@/lib/logger");
+    const info = vi.spyOn(logger, "info").mockImplementation(() => {});
+    const warn = vi.spyOn(logger, "warn").mockImplementation(() => {});
+    parseMetaWebhook(envelope({ event: "VERIFIED_ACCOUNT" }));
+    parseMetaWebhook(envelope({ outra: "coisa" }));
+    expect(info).toHaveBeenCalledWith("meta.account_update.ignorado", { evento: "VERIFIED_ACCOUNT" });
+    expect(warn).toHaveBeenCalledWith("meta.account_update.sem_evento", { chaves: ["outra"] });
+    info.mockRestore();
+    warn.mockRestore();
+  });
+
+  it("pedaço do histórico sem fios nem recusa deixa rastro no log", async () => {
+    const { logger } = await import("@/lib/logger");
+    const warn = vi.spyOn(logger, "warn").mockImplementation(() => {});
+    const eventos = parseMetaWebhook({
+      object: "whatsapp_business_account",
+      entry: [{ id: "WABA", changes: [{ field: "history", value: { history: [{ formato: "novo" }] } }] }],
+    } as MetaWebhookEnvelope);
+    expect(eventos).toEqual([]);
+    expect(warn).toHaveBeenCalledWith("meta.history.pedaco_sem_fios", { chaves: ["formato"] });
+    warn.mockRestore();
+  });
 });
 
 describe("o aviso da Central diz o que aconteceu e o que fazer", () => {
@@ -287,6 +311,20 @@ describe("aplicarSaidaDaCoexistencia", () => {
 
   it("ACCOUNT_RECONNECTED não ressuscita sessão que caiu por outro motivo", async () => {
     const linhas = [sessao({ status: "FAILED", status_reason: null })];
+    const { banco, updates } = bancoFalso(linhas);
+    const desfecho = await aplicarSaidaDaCoexistencia(banco as never, alvo(), {
+      evento: "ACCOUNT_RECONNECTED",
+      phoneNumber: "5511999990001",
+    });
+    expect(desfecho).toBe("conta_sem_mudanca");
+    expect(updates).toHaveLength(0);
+    expect(linhas[0]!.status).toBe("FAILED");
+  });
+
+  it("ACCOUNT_RECONNECTED não religa o número cujo parceiro foi REMOVIDO", async () => {
+    // PARTNER_REMOVED é o cliente desconectando a Scalium no app: voltar exige
+    // conectar de novo pelo botão. O RECONNECTED é da troca de aparelho (OFFBOARDED).
+    const linhas = [sessao({ status: "FAILED", status_reason: "meta_conta:PARTNER_REMOVED" })];
     const { banco, updates } = bancoFalso(linhas);
     const desfecho = await aplicarSaidaDaCoexistencia(banco as never, alvo(), {
       evento: "ACCOUNT_RECONNECTED",

@@ -4,8 +4,9 @@
  * `PARTNER_REMOVED` e `ACCOUNT_OFFBOARDED` põem a sessão em `FAILED` com o
  * motivo `meta_conta:<EVENTO>` e abrem o aviso na Central pelo vigia de saúde,
  * como empurrão do provedor. `ACCOUNT_RECONNECTED` desfaz só o que este módulo
- * fez: sessão que caiu por outro motivo (credencial, varredura) não é religada
- * por um evento que fala de outra coisa.
+ * fez, e só a troca de aparelho (`ACCOUNT_OFFBOARDED`): sessão que caiu por
+ * outro motivo (credencial, varredura, parceiro removido) não é religada por um
+ * evento que fala de outra coisa.
  *
  * Idempotente: a reentrega do mesmo evento não escreve de novo, e o aviso tem
  * dedup por episódio em `sincronizarSaudeDaConexao`.
@@ -91,7 +92,10 @@ export async function aplicarSaidaDaCoexistencia(
   const agora = new Date().toISOString();
 
   if (evento.evento === "ACCOUNT_RECONNECTED") {
-    if (!foraDoArPelaConta(s.status_reason)) return "conta_sem_mudanca";
+    // Só desfaz a troca de aparelho (OFFBOARDED). PARTNER_REMOVED é o cliente
+    // desligando a conexão no app: voltar é conectar de novo pelo botão, e um
+    // RECONNECTED solto não prova que o parceiro foi readicionado.
+    if (s.status_reason !== `${PREFIXO_DA_SAIDA_DA_CONTA}ACCOUNT_OFFBOARDED`) return "conta_sem_mudanca";
     const { error: erro } = await admin
       .from("channel_sessions")
       .update({ status: "WORKING", status_reason: null, last_status_change_at: agora })

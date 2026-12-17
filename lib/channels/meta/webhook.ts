@@ -19,6 +19,7 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 
 import { parseMetaInboundContact } from "@/lib/channels/meta/contact-card";
 import type { SharedContact } from "@/lib/messaging/contact-card";
+import { logger } from "@/lib/logger";
 import type { MetaWebhookEnvelope } from "./envelope";
 
 /** Assinatura da Meta: `sha256=<hex>` no header `X-Hub-Signature-256`. */
@@ -717,7 +718,12 @@ export function parseMetaWebhook(envelope: MetaWebhookEnvelope): MetaWebhookEven
               out.push({ kind: "history_declined", wabaId, phoneNumberId });
               continue;
             }
-            if (!Array.isArray(pedaco?.threads)) continue;
+            if (!Array.isArray(pedaco?.threads)) {
+              // O formato do `history` não tem fonte medida: o que não casa
+              // fica no log, para a primeira entrega real dizer o que mudou.
+              logger.warn("meta.history.pedaco_sem_fios", { chaves: Object.keys(pedaco ?? {}) });
+              continue;
+            }
             out.push({
               kind: "history_chunk",
               wabaId,
@@ -742,6 +748,11 @@ export function parseMetaWebhook(envelope: MetaWebhookEnvelope): MetaWebhookEven
             evento: evento as EventoDaConta,
             phoneNumber: str(v.phone_number) ?? null,
           });
+        } else if (evento) {
+          // Outros eventos da conta existem e não são da coexistência: só rastro.
+          logger.info("meta.account_update.ignorado", { evento });
+        } else {
+          logger.warn("meta.account_update.sem_evento", { chaves: Object.keys(v) });
         }
         continue;
       }
