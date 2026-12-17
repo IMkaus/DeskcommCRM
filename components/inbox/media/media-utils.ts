@@ -24,6 +24,23 @@ export function mediaDownloadSrc(messageId: string): string {
 }
 
 /**
+ * O arquivo do cabeçalho que uma mensagem de MODELO levou (F2.2), lido de
+ * `metadata.template_media`. A bolha só precisa saber que existe e de que tipo
+ * é: quem assina o caminho, com a régua da organização, é a rota
+ * `/api/v1/messages/{id}/media`.
+ */
+export function midiaDoModeloNaBolha(
+  type: string | null | undefined,
+  metadata: unknown,
+): { path: string; mime: string | null } | null {
+  if (type !== "template") return null;
+  const bruto = (metadata as Record<string, unknown> | null | undefined)?.["template_media"];
+  const { path, mime } = (bruto ?? {}) as { path?: unknown; mime?: unknown };
+  if (typeof path !== "string" || !path) return null;
+  return { path, mime: typeof mime === "string" ? mime : null };
+}
+
+/**
  * Nome ORIGINAL do documento quando a ingestão o persistiu em
  * `metadata.media_filename` (#2613). O path de storage é canônico
  * (`{org}/{conversa}/{mensagem}.{ext}`) e não guarda o nome que o cliente

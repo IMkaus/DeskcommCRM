@@ -6,7 +6,7 @@ import type { Message } from "@/lib/types/messaging";
 import { AudioPlayer } from "./AudioPlayer";
 import { DocumentCard } from "./DocumentCard";
 import { ImageMedia } from "./ImageMedia";
-import { nomeOriginalDoDocumento } from "./media-utils";
+import { midiaDoModeloNaBolha, nomeOriginalDoDocumento } from "./media-utils";
 import { StickerMedia } from "./StickerMedia";
 import { VideoMedia } from "./VideoMedia";
 
@@ -107,6 +107,26 @@ export function MediaRenderer({
       return <VideoMedia messageId={message.id} />;
     case "contact":
       return null;
+    case "template": {
+      // O cabeçalho do modelo (F2.2): imagem, vídeo ou documento — o tipo vem
+      // do arquivo guardado, porque a linha é `template` para todos.
+      const doModelo = midiaDoModeloNaBolha(message.type, message.metadata);
+      if (!doModelo) return null;
+      if (doModelo.mime?.startsWith("image/")) {
+        return <ImageMedia messageId={message.id} alt={t("Imagem recebida")} />;
+      }
+      if (doModelo.mime?.startsWith("video/")) return <VideoMedia messageId={message.id} />;
+      return (
+        <DocumentCard
+          messageId={message.id}
+          mime={doModelo.mime}
+          sizeBytes={null}
+          storagePath={doModelo.path}
+          isOutbound={isOutbound}
+          fileName={null}
+        />
+      );
+    }
     default:
       return (
         <DocumentCard

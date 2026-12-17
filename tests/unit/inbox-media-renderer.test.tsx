@@ -99,3 +99,41 @@ describe("MessageBubble com mídia", () => {
     expect(screen.queryByAltText("Imagem recebida")).not.toBeInTheDocument();
   });
 });
+
+describe("MessageBubble de modelo com mídia no cabeçalho (F2.2)", () => {
+  // A mensagem de modelo não tem anexo próprio: aponta o arquivo do MODELO em
+  // `metadata.template_media`, e a rota `/messages/{id}/media` assina esse caminho.
+  const doModelo = (mime: string, ext: string) =>
+    msg({
+      type: "template",
+      direction: "outbound",
+      sent_via: "user",
+      body: "Oi Maria, segue o cardápio.",
+      media_url: null,
+      metadata: { template_media: { path: `org-1/templates/abc.${ext}`, mime } },
+    });
+
+  it("imagem do cabeçalho aparece na bolha, junto do texto", () => {
+    render(<MessageBubble message={doModelo("image/jpeg", "jpg")} />);
+    expect(screen.getByAltText("Imagem recebida")).toBeInTheDocument();
+    expect(screen.getByText("Oi Maria, segue o cardápio.")).toBeInTheDocument();
+  });
+
+  it("vídeo do cabeçalho vira player", () => {
+    const { container } = render(<MessageBubble message={doModelo("video/mp4", "mp4")} />);
+    expect(container.querySelector("video")).not.toBeNull();
+  });
+
+  it("documento do cabeçalho vira cartão de documento", () => {
+    render(<MessageBubble message={doModelo("application/pdf", "pdf")} />);
+    expect(screen.getByRole("link", { name: /baixar documento pdf/i })).toBeInTheDocument();
+  });
+
+  it("modelo sem mídia no cabeçalho não mostra mídia nenhuma", () => {
+    const { container } = render(
+      <MessageBubble message={msg({ type: "template", direction: "outbound", body: "Oi", media_url: null })} />,
+    );
+    expect(screen.queryByAltText("Imagem recebida")).not.toBeInTheDocument();
+    expect(container.querySelector("video")).toBeNull();
+  });
+});
