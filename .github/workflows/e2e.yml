@@ -1709,12 +1709,21 @@ jobs:
       # em `cobranca-revendedor`, contra o dublê que assina os avisos de
       # verdade. Só esta prova que a Stripe real ainda responde o contrato da
       # versão fixada. Sem a chave, ela pula; o cabeçalho tem a receita.
+      #
+      # `modelos-passo-a-passo-cria-na-meta` entrou aqui em 2026-12-17 (F1.6 do
+      # WhatsApp oficial): a criação do modelo vai à Graph, e o que ela prova é
+      # o pedido que chega lá. Isso exige o `next start` com META_GRAPH_BASE_URL
+      # no receptor local e META_PHONE_NUMBER_ID/META_SYSTEM_USER_TOKEN da
+      # conexão semeada — ambiente do servidor, que mudaria o que as outras
+      # specs medem (o CI aponta a Graph para uma porta que recusa). Sem o
+      # receptor ela pula; o comando está no cabeçalho da spec.
       FORA_DO_CI: >-
         cadastro-sem-confirmacao-de-email.spec.ts
         aviso-de-caso-chega-no-whatsapp.spec.ts
         jev-chave-real.spec.ts
         modelos-do-parceiro-editar-apagar.spec.ts
         cobranca-stripe-teste.spec.ts
+        modelos-passo-a-passo-cria-na-meta.spec.ts
     steps:
       # ── O RELÓGIO DESTA PARTE: ONDE O TETO DE 30 MIN COMEÇA A CONTAR ──────
       #
