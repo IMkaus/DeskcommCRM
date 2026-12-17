@@ -62,6 +62,8 @@ export interface CampanhaDetalhada extends CampanhaDaLista {
   janela_fim_hora: number | null;
   teto_diario: number | null;
   teto_horario: number | null;
+  /** F3.5: dias depois do envio em que um negócio ganho conta como venda (1–30). */
+  atribuicao_dias?: number;
   /** Migration 0711: `rapida` = tudo de uma vez pelo número oficial; `gradual` = uma por minuto. */
   velocidade?: "gradual" | "rapida" | "transmissao";
   /** Migration 0712: o id do broadcast no provedor, depois que a lista foi entregue. */
@@ -165,6 +167,26 @@ export function useMetricasDaCampanha(id: string, status?: StatusDaCampanha) {
   });
 }
 
+/** Vendas atribuídas à campanha, por moeda (F3.5). Valor em centavos. */
+export interface VendasDaCampanha {
+  atribuicao_dias: number;
+  moedas: Array<{
+    currency: string | null;
+    vendas_com_resposta: number;
+    valor_com_resposta_cents: number;
+    vendas_sem_resposta: number;
+    valor_sem_resposta_cents: number;
+  }>;
+}
+
+export function useVendasDaCampanha(id: string) {
+  return useQuery({
+    queryKey: ["campanha-vendas", id],
+    queryFn: async () =>
+      (await apiClient.get<{ data: VendasDaCampanha }>(`/api/v1/campaigns/${id}/vendas`)).data,
+  });
+}
+
 export function useDestinatarios(id: string, filtros: { status?: string }) {
   return useInfiniteQuery({
     queryKey: ["campanha-destinatarios", id, filtros],
@@ -248,6 +270,7 @@ export function useEditarCampanha(id: string) {
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ["campanha", id] });
       void qc.invalidateQueries({ queryKey: ["campanhas"] });
+      void qc.invalidateQueries({ queryKey: ["campanha-vendas", id] });
     },
     onError: (err) => showApiError(err),
   });

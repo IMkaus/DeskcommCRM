@@ -4839,6 +4839,7 @@ export type Database = {
       campaigns: {
         Row: {
           agent_id: string | null;
+          atribuicao_dias: number;
           audience_filter: NonNullable<Json>;
           audience_version: number;
           base_legal: string;
@@ -4888,6 +4889,7 @@ export type Database = {
         ComputedFields: never;
         Insert: {
           agent_id?: string | null;
+          atribuicao_dias?: number;
           audience_filter?: NonNullable<Json>;
           audience_version?: number;
           base_legal: string;
@@ -4936,6 +4938,7 @@ export type Database = {
         };
         Update: {
           agent_id?: string | null;
+          atribuicao_dias?: number;
           audience_filter?: NonNullable<Json>;
           audience_version?: number;
           base_legal?: string;

@@ -46,6 +46,7 @@ import { oQueSegura } from "@/lib/campanhas/o-que-segura";
 
 import { AvisoDeModoDeTeste } from "../_components/AvisoDeModoDeTeste";
 import { ModeloDaCampanhaNoDetalhe } from "../_components/ModeloDaCampanhaNoDetalhe";
+import { VendasDaCampanha } from "../_components/VendasDaCampanha";
 import {
   VelocidadeDaCampanha,
   minutosParaEnviar,
@@ -269,6 +270,8 @@ export function DetalheDaCampanha({ id }: { id: string }) {
           <OQueSeguraOEnvio campanha={c} metricas={m} />
         </Card>
       )}
+
+      {m && m.contagem.enviados > 0 && <VendasDaCampanha id={c.id} />}
 
       <DestinoDaCampanha campanha={c} />
 

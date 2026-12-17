@@ -104,6 +104,7 @@ vi.mock("@/hooks/campanhas/useCampanhas", () => ({
   useAcaoDeCampanha: () => ({ mutate: vi.fn(), isPending: false }),
   useEditarCampanha: () => ({ mutate: vi.fn(), mutateAsync: vi.fn(), isPending: false }),
   useModelosDaCampanha: () => ({ data: undefined, isLoading: false }),
+  useVendasDaCampanha: () => ({ isPending: true, isError: false }),
 }));
 vi.mock("@/hooks/channels/useChannelSessions", () => ({
   useChannelSessions: () => ({ data: [], isLoading: false }),

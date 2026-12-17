@@ -40,7 +40,7 @@ const COLUNAS =
   "audience_filter, audience_version, content_version, snapshot_total, snapshot_eligible, " +
   "snapshot_excluded, scheduled_at, prepared_at, started_at, paused_at, completed_at, " +
   "cancelled_at, failure_code, failure_detail, intervalo_segundos, intervalo_max_segundos, janela_inicio_hora, janela_fim_hora, " +
-  "teto_diario, teto_horario, pipeline_id, stage_id, agent_id, created_at, created_by, " +
+  "teto_diario, teto_horario, atribuicao_dias, pipeline_id, stage_id, agent_id, created_at, created_by, " +
   "message_mode, provider_template_name, provider_template_language, provider_template_variables, velocidade, " +
   "provider_broadcast_id, split_messages, midia_storage_path, midia_media_mime, midia_media_size_bytes";
 
@@ -132,6 +132,28 @@ export async function PATCH(
   }
   const campanha = carregada.campanha;
 
+  // ═══ A janela de vendas muda em qualquer estado (F3.5) ═══
+  //
+  // Ela não toca o envio: só decide quais negócios ganhos a tela de vendas soma.
+  // As vendas fecham DEPOIS que a campanha termina — recusar a mudança numa
+  // concluída seria recusar justamente quando ela importa. Sozinha, então, passa
+  // em qualquer estado; junto de outro campo, segue as regras de sempre.
+  const soJanelaDeVendas =
+    entrada.atribuicao_dias !== undefined &&
+    Object.entries(entrada).every(([campo, valor]) => valor === undefined || campo === "atribuicao_dias");
+  if (soJanelaDeVendas) {
+    const { data, error } = await supabase
+      .from("campaigns")
+      .update({ atribuicao_dias: entrada.atribuicao_dias, updated_by: autor })
+      .eq("organization_id", org.orgId)
+      .eq("id", id)
+      .select(COLUNAS)
+      .maybeSingle();
+    if (error) return fail("internal_error", error.message, 500, { requestId });
+    if (!data) return fail("campanha_nao_encontrada", t("Campanha não encontrada."), 404, { requestId });
+    return ok({ ...(data as object), channel_session_ids: await lerPoolExtra(supabase, org.orgId, id) }, { requestId });
+  }
+
   // ═══ Duas classes de campo, duas permissões ═══
   //
   // CONTEÚDO e PÚBLICO só mudam em rascunho: depois da preparação cada
@@ -152,6 +174,7 @@ export async function PATCH(
     "teto_horario",
     "velocidade",
     "split_messages",
+    "atribuicao_dias",
   ] as const;
   const mexeEmConteudo = Object.entries(entrada).some(
     ([campo, valor]) =>
@@ -258,6 +281,7 @@ export async function PATCH(
     "janela_fim_hora",
     "teto_diario",
     "teto_horario",
+    "atribuicao_dias",
     "split_messages",
     "channel_session_id",
     "pipeline_id",

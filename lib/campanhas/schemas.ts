@@ -193,6 +193,8 @@ export const editarCampanhaSchema = z
     pipeline_id: baseDaCampanha.pipeline_id,
     stage_id: baseDaCampanha.stage_id,
     agent_id: baseDaCampanha.agent_id,
+    /** F3.5: dias depois do envio em que um negócio ganho ainda conta como venda (1–30). */
+    atribuicao_dias: z.number().int().min(1).max(30).optional(),
   })
   .merge(ritmoSchema);
 

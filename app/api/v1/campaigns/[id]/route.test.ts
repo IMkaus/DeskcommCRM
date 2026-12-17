@@ -452,3 +452,44 @@ describe("PATCH /api/v1/campaigns/:id — legenda da campanha com mídia (#5310)
     expect(campanha).toMatchObject({ message_body: "Legenda nova", ...MIDIA });
   });
 });
+
+describe("PATCH da janela de vendas (F3.5)", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("campanha CONCLUÍDA aceita só a janela de vendas, e grava só ela", async () => {
+    const { escritas } = bancada([linha({ status: "completed", atribuicao_dias: 7 })]);
+    const res = await editar({ atribuicao_dias: 14 });
+
+    expect(res.status, JSON.stringify(await res.clone().json())).toBe(200);
+    expect(((await res.json()).data as Record<string, unknown>).atribuicao_dias).toBe(14);
+    expect(escritas).toHaveLength(1);
+    expect(Object.keys(escritas[0]!.corpo ?? {}).sort()).toEqual(["atribuicao_dias", "updated_by"]);
+    expect(escritas[0]!.url.searchParams.get("organization_id")).toBe(`eq.${ORG}`);
+  });
+
+  it("janela junto de outro campo numa concluída segue recusada, sem escrita", async () => {
+    const { escritas } = bancada([linha({ status: "completed" })]);
+    const res = await editar({ atribuicao_dias: 14, name: "Outro nome" });
+
+    expect(res.status).toBe(409);
+    expect(escritas).toHaveLength(0);
+  });
+
+  it("fora de 1 a 30 é 422", async () => {
+    const { escritas } = bancada([linha({ status: "completed" })]);
+    for (const dias of [0, 31, 2.5]) {
+      expect((await editar({ atribuicao_dias: dias })).status).toBe(422);
+    }
+    expect(escritas).toHaveLength(0);
+  });
+
+  it("campanha de outra organização: 404, sem escrita", async () => {
+    const { escritas } = bancada([linha({ status: "completed", organization_id: "99999999-9999-4999-8999-999999999999" })]);
+    const res = await editar({ atribuicao_dias: 14 });
+
+    expect(res.status).toBe(404);
+    expect(escritas).toHaveLength(0);
+  });
+});

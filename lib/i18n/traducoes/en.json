@@ -15488,5 +15488,14 @@
   "O número desta conversa não está pronto para enviar. A mensagem ficou parada na conversa e não foi enviada.": "This conversation's number isn't ready to send. The message is stuck in the conversation and wasn't sent.",
   "A conversa abriu, mas o modelo não foi enviado: ela não ficou com você.": "The conversation opened, but the template wasn't sent: it wasn't assigned to you.",
   "A conversa abriu, mas a primeira mensagem não foi enviada: ela não ficou com você.": "The conversation opened, but the first message wasn't sent: it wasn't assigned to you.",
-  "A conta do WhatsApp atingiu o limite de pedidos por agora. A mensagem volta para a fila e sai em seguida.": "The WhatsApp account has reached its request limit for now. The message goes back to the queue and goes out shortly."
+  "A conta do WhatsApp atingiu o limite de pedidos por agora. A mensagem volta para a fila e sai em seguida.": "The WhatsApp account has reached its request limit for now. The message goes back to the queue and goes out shortly.",
+  "Não foi possível carregar as vendas da campanha.": "Couldn't load the campaign's sales.",
+  "venda": "sale",
+  "Conta o negócio ganho do mesmo contato em até {n} dias depois do envio, se nenhuma outra campanha falou com ele nesse meio-tempo.": "Counts a won deal from the same contact up to {n} days after the send, if no other campaign reached them in the meantime.",
+  "Nenhuma venda atribuída a esta campanha até agora.": "No sales attributed to this campaign so far.",
+  "Responderam antes de fechar": "Replied before closing",
+  "Não responderam": "Didn't reply",
+  "Janela de vendas (dias)": "Sales window (days)",
+  "Use de 1 a 30 dias.": "Use 1 to 30 days.",
+  "Campanha não encontrada.": "Campaign not found."
 }
