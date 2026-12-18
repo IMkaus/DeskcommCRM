@@ -79,7 +79,13 @@ async function tentarMfa(page: Page, secret: string, tentativas: number): Promis
     ultimoCodigoEnviado = codigo;
 
     const digito = page.locator('input[aria-label="Dígito 1"]');
-    await digito.waitFor({ state: "visible", timeout: 15_000 });
+    // O código anterior pode ter valido e só a primeira carga ter sido lenta
+    // (servidor recém-subido): aí o campo não volta, e a saída é a URL do app.
+    const entrou = page.waitForURL(/\/app\//, { timeout: 60_000, waitUntil: "commit" }).then(() => true);
+    const pedeCodigo = digito.waitFor({ state: "visible", timeout: 60_000 }).then(() => false);
+    entrou.catch(() => {});
+    pedeCodigo.catch(() => {});
+    if (await Promise.any([entrou, pedeCodigo])) return true;
     // O campo desabilita enquanto o código anterior é verificado.
     for (let espera = 0; espera < 20 && (await digito.isDisabled()); espera++) {
       await page.waitForTimeout(500);

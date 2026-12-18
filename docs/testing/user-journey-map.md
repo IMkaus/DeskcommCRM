@@ -4924,3 +4924,25 @@ A coluna "Prova" inclui o que o agente enxerga, lido do mesmo banco por `listarM
 
 **Sem spec de tela no CI.** **Não provado pela tela:** o agente mandando o arquivo pelo WhatsApp depois da edição (a
 rodada não subiu WAHA nem chave de IA).
+
+## J79 — WhatsApp oficial: do modelo em análise à venda atribuída `[P0]` (2026-12-18)
+
+Percorrida com `next build` + `next start` sobre um Supabase local, com um servidor HTTP no lugar da Graph da Meta.
+Spec: `tests/e2e/jornada-whatsapp-oficial.spec.ts`. Capturas em `evidence/jornada-whatsapp-oficial/`.
+
+| Caso | O quê | Prioridade | Prova | Onde |
+|---|---|---|---|---|
+| J79.1 | O modelo em análise vira aprovado pelo webhook, sem apertar nada | P0 | A tela Modelos mostra "Aprovado" | `10-modelo-aprovado.png` |
+| J79.2 | Conversa com a janela de 24 h fechada | P0 | O texto livre fica desabilitado e aparece "Escolher modelo" | `20-conversa-com-janela-fechada.png` |
+| J79.3 | O cliente responde | P0 | O texto livre volta a funcionar e a resposta sai | `21-cliente-respondeu-texto-livre.png` |
+| J79.4 | Campanha com modelo, objetivo, aviso de cobrança e tempo estimado | P0 | "Leva cerca de 1 min." antes de confirmar e "Faltam 3 de 3." depois | `30` a `32` |
+| J79.5 | Entregues, lidas, respostas e vendas da campanha | P0 | 3 entregues, 1 lida, 1 resposta, vendas de R$ 1.500 e R$ 400 | `40-campanha-com-vendas.png`, `41` (375 px) |
+| J79.6 | O admin da empresa não vê o custo da Meta | P0 | `/admin/meta/custos` não abre para ele | `50-custo-fechado-para-a-empresa.png` |
+| J79.7 | O super-admin vê o custo | P0 | Sem preço avisa "cobradas sem preço"; com preço soma | `51-custo-sem-preco.png`, `52-custo-com-preco.png` |
+| J79.8 | Carga: 1.200 mensagens a 600 por minuto | P1 | Até 2min30, ninguém recebe duas vezes | `60-carga.json` |
+
+**Achados corrigidos:** a tela de custo lia `organizations.name`, coluna que não existe, e falharia na primeira
+mensagem cobrada; a campanha não mostrava as lidas; a etiqueta da janela fechada vazava da pílula.
+
+**Fora do CI** (motivo em `FORA_DO_CI`, `.github/workflows/e2e.yml`). **Não provado:** número real, cobrança real e
+limite diário real da Meta; a conexão pelo botão do Facebook.

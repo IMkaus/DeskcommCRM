@@ -1717,6 +1717,10 @@ jobs:
       # conexão semeada — ambiente do servidor, que mudaria o que as outras
       # specs medem (o CI aponta a Graph para uma porta que recusa). Sem o
       # receptor ela pula; o comando está no cabeçalho da spec.
+      #
+      # `jornada-whatsapp-oficial` entrou aqui em 2026-12-18, pelo mesmo motivo
+      # (receptor da Graph e META_APP_SECRET no ambiente do servidor), e porque
+      # traz a carga de 1.200 mensagens, que leva minutos de relógio real.
       FORA_DO_CI: >-
         cadastro-sem-confirmacao-de-email.spec.ts
         aviso-de-caso-chega-no-whatsapp.spec.ts
@@ -1724,6 +1728,7 @@ jobs:
         modelos-do-parceiro-editar-apagar.spec.ts
         cobranca-stripe-teste.spec.ts
         modelos-passo-a-passo-cria-na-meta.spec.ts
+        jornada-whatsapp-oficial.spec.ts
     steps:
       # ── O RELÓGIO DESTA PARTE: ONDE O TETO DE 30 MIN COMEÇA A CONTAR ──────
       #
