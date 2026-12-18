@@ -7,6 +7,7 @@ import { lerLinhasDoCusto, totalizarCusto, type TotalDoCusto } from "@/lib/chann
 import { tagDeIdioma } from "@/lib/i18n/datas";
 import { traduzir } from "@/lib/i18n/dicionario";
 import type { Idioma } from "@/lib/i18n/idiomas";
+import { logger } from "@/lib/logger";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 import { TabelaDePrecos, type PrecoDaTabela } from "./_precos";
@@ -142,9 +143,13 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ d
   const linhas = lerLinhasDoCusto(custo.data);
   const orgIds = [...new Set(linhas.map((l) => l.organization_id))];
   const orgs = orgIds.length
-    ? await admin.from("organizations").select("id, name").in("id", orgIds)
-    : { data: [] as { id: string; name: string }[], error: null };
-  const nomeDaOrg = new Map((orgs.data ?? []).map((o) => [o.id as string, o.name as string]));
+    ? await admin.from("organizations").select("id, display_name").in("id", orgIds)
+    : { data: [] as { id: string; display_name: string }[], error: null };
+  const erroDaLeitura = custo.error ?? orgs.error ?? precos.error;
+  if (erroDaLeitura) {
+    logger.error("[admin/meta/custos] leitura falhou", { code: erroDaLeitura.code, error: erroDaLeitura.message });
+  }
+  const nomeDaOrg = new Map((orgs.data ?? []).map((o) => [o.id as string, o.display_name as string]));
 
   const totalDoPeriodo = totalizarCusto(linhas, () => "total").get("total");
   const porEmpresa = [...totalizarCusto(linhas, (l) => l.organization_id)]

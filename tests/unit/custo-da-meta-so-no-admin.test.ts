@@ -47,4 +47,17 @@ describe("custo da Meta só no admin (F3.6)", () => {
     expect(colunas, "MSG_COLS mudou de forma; ajuste a sonda").toBeTruthy();
     expect(colunas).not.toMatch(/pricing|\*/);
   });
+
+  it("a tela do custo só pede colunas que existem em organizations", () => {
+    // A página usa o admin client sem tipos: pedir `name` (é `display_name`)
+    // compilava e só falhava com a primeira mensagem cobrada.
+    const tipos = readFileSync("lib/database.types.ts", "utf8");
+    const linha = /\n {6}organizations: \{\s+Row: \{([^}]+)\}/.exec(tipos)?.[1];
+    const existentes = [...(linha ?? "").matchAll(/^\s+(\w+):/gm)].map((m) => m[1]);
+    expect(existentes, "o tipo de organizations mudou de forma; ajuste a sonda").toContain("id");
+    const tela = readFileSync("app/admin/(protected)/meta/custos/page.tsx", "utf8");
+    const pedidas = /from\("organizations"\)\s*\.select\("([^"]+)"\)/.exec(tela)?.[1]?.split(/,\s*/);
+    expect(pedidas, "a consulta de empresas mudou de forma; ajuste a sonda").toBeTruthy();
+    expect(pedidas!.filter((c) => !existentes.includes(c))).toEqual([]);
+  });
 });
