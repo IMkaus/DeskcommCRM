@@ -24,7 +24,7 @@ export interface MetaWebhookSession {
 
 /**
  * Sessão amarrada a este token de webhook. `null` = token desconhecido (a rota
- * responde 404 sem revelar por quê).
+ * responde 404 sem revelar por quê). Falha do banco LANÇA: não é "desconhecido".
  *
  * O token no path é o que amarra o payload a UMA organização. O App Secret da Meta
  * é do APP e vale para todas as WABAs de todos os tenants — sozinho, ele autentica
@@ -50,11 +50,12 @@ export async function metaSessionByWebhookToken(
       .select("id, organization_id, meta_waba_id, meta_phone_number_id")
       .eq("webhook_path_token", token)
       .eq("provider", CHANNEL_PROVIDER_META);
-  const { data } = await queryTolerantToMissingArchived(
+  const { data, error } = await queryTolerantToMissingArchived(
     () => base().is(ARCHIVED_AT, null).maybeSingle(),
     () => base().maybeSingle(),
   );
 
+  if (error) throw new Error(`busca da conexão pelo token do webhook falhou: ${error.code} ${error.message}`);
   if (!data) return null;
   return {
     id: data.id,

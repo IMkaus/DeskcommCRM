@@ -78,9 +78,23 @@ interface RouteCtx {
   params: Promise<{ token: string }>;
 }
 
+/** `undefined` = o banco não respondeu: 503, para a Meta reentregar, com rastro no log. */
+async function sessaoDoToken(token: string, requestId: string) {
+  try {
+    return await metaSessionByWebhookToken(token);
+  } catch (e) {
+    logger.error("[meta.webhook] busca da conexão falhou", {
+      requestId,
+      error: e instanceof Error ? e.message : String(e),
+    });
+    return undefined;
+  }
+}
+
 export async function GET(req: NextRequest, ctx: RouteCtx): Promise<NextResponse> {
   const { token } = await ctx.params;
-  const session = await metaSessionByWebhookToken(token);
+  const session = await sessaoDoToken(token, randomUUID());
+  if (session === undefined) return comIdDaRequisicao(new NextResponse("unavailable", { status: 503 }), req);
   if (!session) return comIdDaRequisicao(new NextResponse("not found", { status: 404 }), req);
 
   // Do BANCO (platform_meta_app, migration 0257), com o `.env` como piso: é a
@@ -102,7 +116,8 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<NextRespons
   const requestId = randomUUID();
   const { token } = await ctx.params;
 
-  const session = await metaSessionByWebhookToken(token);
+  const session = await sessaoDoToken(token, requestId);
+  if (session === undefined) return fail("unavailable", "connection lookup failed", 503, { requestId });
   if (!session) return fail("not_found", "unknown webhook token", 404, { requestId });
 
   const rawBody = await req.text();
