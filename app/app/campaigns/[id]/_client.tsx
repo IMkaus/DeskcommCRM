@@ -243,10 +243,11 @@ export function DetalheDaCampanha({ id }: { id: string }) {
         />
       )}
 
-      <div className="grid gap-4 sm:grid-cols-4">
+      <div className="grid gap-4 grid-cols-2 sm:grid-cols-3 lg:grid-cols-5">
         <Numero titulo={t("Na lista")} valor={c.snapshot_eligible} />
         <Numero titulo={t("Enviadas")} valor={m?.contagem.enviados ?? null} />
         <Numero titulo={t("Entregues")} valor={m?.contagem.entregues ?? null} />
+        <Numero titulo={t("Lidas")} valor={m?.contagem.lidos ?? null} />
         <Numero titulo={t("Responderam")} valor={m?.contagem.responderam ?? null} />
       </div>
 
