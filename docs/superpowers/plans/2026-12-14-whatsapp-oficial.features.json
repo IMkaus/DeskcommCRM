@@ -250,7 +250,7 @@
         "mensagem do atendimento anterior continua fora"
       ],
       "passes": false,
-      "evidence": null
+      "evidence": "fc242577d5. test:db em 18/12: 3 arquivos, 11/11 (INSTALL e UPDATE com ON_ERROR_STOP=1), exit=0. relogio-do-banco-na-saida: abertura com relógio do app 2 s atrasado fica fora; sem sent_at entra; atendimento anterior segue fora. Unidade: vermelho antes, 2/2 depois. PENDENTE para passes: verificador separado."
     },
     {
       "id": "F4.2",
@@ -261,7 +261,7 @@
         "campo na tela da campanha"
       ],
       "passes": false,
-      "evidence": null
+      "evidence": "0d85dfc97b. test:db em 18/12: 3 arquivos, 11/11 (INSTALL e UPDATE com ON_ERROR_STOP=1), exit=0. objetivo-da-campanha-no-contexto: presença, sem objetivo, atendimento seguinte, sem campanha, CHECK 500/501. Frase 4/4; tela 8/8 (3 vermelhos antes); PATCH com sabotagem (1 falha, restaurado). PENDENTE para passes: prova pela tela e verificador separado."
     },
     {
       "id": "E2E",

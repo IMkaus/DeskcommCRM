@@ -28,8 +28,8 @@ D1–D17 do dono); o plano da fase 3 é
 | F3.4 tempo estimado + aviso de cobrança | 573d2e7d4f | testes verdes; falta prova pela tela |
 | F3.5 vendas por último toque | ef1ce26f1e | testes verdes; falta prova pela tela |
 | F3.6 custo da Meta (só super-admin) | 81c7ca9511 | testes verdes; falta prova pela tela |
-| F4.1 relógio do banco na saída | fc242577d5 | unidade vermelho→verde 2/2; invariante no banco PENDENTE |
-| F4.2 objetivo da campanha no contexto | 0d85dfc97b | unidade 4/4, tela 8/8, rotas 14 arquivos/229; invariante no banco PENDENTE |
+| F4.1 relógio do banco na saída | fc242577d5 | unidade vermelho→verde 2/2; invariante no banco verde em 18/12 |
+| F4.2 objetivo da campanha no contexto | 0d85dfc97b | unidade 4/4, tela 8/8, rotas 14 arquivos/229; invariante no banco verde em 18/12 |
 
 Todas com `passes: false`. `passes: true` só com saída de teste vista e
 anotada em `evidence`, e com verificador separado.
@@ -45,8 +45,8 @@ Código: `lib/agent-engine/edge/crm/origem-da-campanha.ts`. Campo na criação
 
 ## Próximos passos, na ordem
 
-1. **Prova no banco do F4.1 e F4.2** (estava rodando quando este arquivo foi
-   escrito; log em `$SP/db42.log`):
+1. **FEITO em 18/12: prova no banco do F4.1 e F4.2, 11/11 verde** (só passou
+   com a pilha Supabase da bancada parada; religar com `docker start`):
    `CONFERENCIA_KIT_RELEASE=v1.149.0 pnpm test:db tests/invariants/relogio-do-banco-na-saida.test.ts tests/invariants/objetivo-da-campanha-no-contexto.test.ts tests/invariants/agente-ve-o-ultimo-modelo-enviado.test.ts`.
    Se o tempo estourar, é a máquina: rode sem nada pesado em paralelo e
    remova o contêiner `deskcomm-test-db-*` que sobrar (é nosso).
