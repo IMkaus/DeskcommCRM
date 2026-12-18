@@ -31,11 +31,10 @@ export function duracaoLegivel(minutos: number, t: T): string {
 
 export function AvisoDeCobrancaDaMeta({ quantas, categoria }: { quantas: number; categoria: string | null }) {
   const t = useT();
-  const rotulo = categoria ? ROTULO_DA_CATEGORIA[categoria] : undefined;
-  const frase = rotulo
+  const frase = categoria && ROTULO_DA_CATEGORIA[categoria]
     ? t(quantas === 1 ? "Vai sair 1 mensagem de {categoria}." : "Vão sair {n} mensagens de {categoria}.")
         .replace("{n}", String(quantas))
-        .replace("{categoria}", t(rotulo))
+        .replace("{categoria}", t(ROTULO_DA_CATEGORIA[categoria]))
     : t(quantas === 1 ? "Vai sair 1 mensagem pelo número oficial." : "Vão sair {n} mensagens pelo número oficial.").replace(
         "{n}",
         String(quantas),

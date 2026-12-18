@@ -312,6 +312,6 @@ app da Meta são atos do dono: `docs/runbooks/meta-app-review.md` diz como.
 - **Jornada pela tela**, com banco fresco e a Graph trocada por um receptor local
   (`META_GRAPH_BASE_URL`): criar modelo pelo passo a passo → webhook aprova → enviar na conversa com a
   janela fechada → cliente responde → IA ou atendente conversa → campanha com o modelo → entregue, lida e
-  venda atribuída. Evidência em `.superpowers/evidence/`, jornada em `docs/testing/user-journey-map.md`.
+  venda atribuída. Evidência em `evidence/`, jornada em `docs/testing/user-journey-map.md`.
 - O que só o número real prova fica escrito como **não verificado** no relatório final: formato real de
   qualidade, limite, `pricing`, `history`, download da mídia de exemplo e aceitação de vídeo e PDF na revisão.

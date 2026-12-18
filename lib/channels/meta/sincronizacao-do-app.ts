@@ -19,6 +19,7 @@
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 
+import { nomeDoCanal } from "@/lib/channels/estado";
 import { registrarAviso } from "@/lib/channels/zernio/avisos";
 import { logger } from "@/lib/logger";
 
@@ -140,7 +141,7 @@ async function gravarMetaSync(
     logger.warn("meta.sincronizacao_do_app.gravar_falhou", { organizationId: alvo.organizationId, error: erro.message });
     return "falhou";
   }
-  return { apelido: linha.display_name ?? linha.phone_number ?? "sem nome" };
+  return { apelido: nomeDoCanal(linha) };
 }
 
 export async function sincronizarDadosDoApp(

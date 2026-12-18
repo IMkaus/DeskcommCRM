@@ -476,7 +476,7 @@ export async function getLeadContext(
       );
       conversationId = rows[0]?.id ?? null;
     }
-    const [history, { rows: previousOutcomes }, campaignOrigin] = await Promise.all([
+    const [history, { rows: previousOutcomes }] = await Promise.all([
       conversationId
         ? db
             .query<HistoryRow>(
@@ -511,22 +511,24 @@ export async function getLeadContext(
         `select distinct d.desfecho from demandas d join demanda_conversas dc on dc.demanda_id=d.id and dc.organization_id=d.organization_id
          where d.organization_id=$1 and dc.conversation_id=$2 and d.fechada_em is not null limit 5`,
         [input.tenantId, conversationId]),
-      // F4.2 — contexto auxiliar, falha aberta: sem a frase o turno segue inteiro.
-      conversationId
-        ? origemDaCampanha(db, input.tenantId, conversationId).catch((err: unknown) => {
-            logger.warn('lead-context: consulta da campanha de origem falhou — contexto segue sem ela', {
-              organizationId: input.tenantId,
-              erro: err instanceof Error ? err.message : String(err),
-            });
-            return undefined;
-          })
-        : Promise.resolve(undefined),
     ]);
     // #2474 — a bolha citada, DEPOIS do corte da janela (uma ida ao banco só, e
     // nenhuma quando ninguém citou): o resto do turno não muda.
-    if (conversationId) {
-      await resolverCitacoes(db, input.tenantId, conversationId, history, knobs.verImagens ?? true);
+    if (conversationId === null) {
+      return { conversationId, history, previousOutcomes, campaignOrigin: undefined };
     }
+    // F4.2 — a campanha de origem entra AQUI, e não junto do histórico: lá seria a
+    // quinta consulta em voo. Contexto auxiliar, falha aberta: sem ela o turno segue.
+    const [, campaignOrigin] = await Promise.all([
+      resolverCitacoes(db, input.tenantId, conversationId, history, knobs.verImagens ?? true),
+      origemDaCampanha(db, input.tenantId, conversationId).catch((err: unknown) => {
+        logger.warn('lead-context: consulta da campanha de origem falhou — contexto segue sem ela', {
+          organizationId: input.tenantId,
+          erro: err instanceof Error ? err.message : String(err),
+        });
+        return undefined;
+      }),
+    ]);
     return { conversationId, history, previousOutcomes, campaignOrigin };
   };
 

@@ -114,7 +114,9 @@ describe("F2.1 — o texto do modelo sai do servidor", () => {
     await sendMessageHandler(supabase, ctxToken, envio({}));
     const linha = capturas.inserts.messages![0]!;
     expect(linha).toMatchObject({ type: "template", direction: "outbound", channel_session_id: SESSION });
-    expect(typeof linha.sent_at).toBe("string");
+    // `sent_at` sai do `DEFAULT now()` do banco (F4.1): a CHAVE não pode ir no
+    // insert. `null` explícito venceria o default e sumiria dos dois contadores.
+    expect(linha).not.toHaveProperty("sent_at");
     expect(linha.status).not.toBe("failed");
   });
 

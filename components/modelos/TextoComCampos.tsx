@@ -12,7 +12,7 @@ export function TextoComCampos({ texto }: { texto: string }) {
     const rotulo = numero ? `${t("valor")} ${numero}` : parte.slice(1, -1);
     if (!numero && !(parte.startsWith("[") && ROTULOS.has(rotulo))) return parte;
     return (
-      <span key={i} data-campo className="rounded bg-muted px-1 py-0.5 font-medium ring-1 ring-border">
+      <span key={i} data-campo className="rounded-md bg-muted px-1 py-0.5 font-medium ring-1 ring-border">
         {rotulo}
       </span>
     );

@@ -163,6 +163,7 @@ export const MODELOS_DA_OPERACAO: readonly ModeloDePorta[] = [
   "/api/v1/campaign-templates/[id]",
   "/api/v1/campaigns",
   "/api/v1/campaigns/[id]",
+  "/api/v1/campaigns/[id]/estimativa",
   "/api/v1/campaigns/[id]/metrics",
   "/api/v1/campaigns/[id]/recipients",
   "/api/v1/campaigns/[id]/vendas",

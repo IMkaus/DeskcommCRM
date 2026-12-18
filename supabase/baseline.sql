@@ -93622,6 +93622,449 @@ grant execute on function public.fn_conversation_release_if_unanswered(uuid, uui
   to service_role;
 
 notify pgrst, 'reload schema';
+
+-- ---- categoria, campos e mídia do modelo da Meta (migration 9800, fork Scalium) ----
+-- Espelho de supabase/migrations/20261217010000_9800_modelo_categoria_campos_e_midia.sql.
+-- 9800 — categoria, campos e mídia do modelo da Meta.
+
+alter table public.meta_templates
+  add column if not exists category_requested text,
+  add column if not exists previous_category text,
+  add column if not exists category_changed_at timestamptz,
+  add column if not exists status_event_at timestamptz,
+  add column if not exists field_map jsonb,
+  add column if not exists header_media_path text,
+  add column if not exists header_media_mime text;
+
+comment on column public.meta_templates.category_requested is
+  'A categoria que a empresa pediu ao criar. `category` é a que a Meta aplica, e ela pode mudar sozinha.';
+comment on column public.meta_templates.status_event_at is
+  'Hora do último evento de status aplicado pelo webhook. Evento mais antigo que este é ignorado.';
+comment on column public.meta_templates.field_map is
+  '{"corpo": "<texto do BODY>", "campos": {"1": "primeiro_nome"}}. Vale só enquanto o BODY for igual a `corpo`; o sync não toca nela.';
+comment on column public.meta_templates.header_media_path is
+  'Caminho no bucket whatsapp-media ({org}/templates/…) da mídia do cabeçalho. O envio assina um link curto a partir daqui.';
+
+notify pgrst, 'reload schema';
+
+-- ---- ack da campanha antes do vínculo (migration 9801) ----
+--
+-- ═══ ROLLBACK ═══
+-- Reaplicar a definição anterior: é o bloco "o ack pelos carimbos" do baseline
+-- (a `create or replace function public.fn_campanha_sincroniza_ack` imediatamente
+-- antes de "histórico do grupo no atendimento (migration 0764)"). Ela difere desta
+-- só em três pontos: não declara `v_destinatario`, não tem o ramo `or (...)` no
+-- `where` (casa apenas `r.message_id = new.id`) e não toca `message_id` nem limpa
+-- `last_error_*` no sucesso. Mesma assinatura e mesmos grants — trocar de volta não
+-- exige parar nada.
+
+create or replace function public.fn_campanha_sincroniza_ack() returns trigger
+  language plpgsql
+  security definer
+  set search_path to 'public'
+as $$
+declare
+  -- O canal oficial mantém `status = 'sent'` e só preenche os carimbos: o
+  -- "status efetivo" sai deles quando existem. `failed` vem primeiro porque uma
+  -- falha não é desfeita por entrega anterior.
+  v_status text := case
+    when new.status = 'failed' then 'failed'
+    when new.read_at is not null or new.status = 'read' then 'read'
+    when new.delivered_at is not null or new.status = 'delivered' then 'delivered'
+    else new.status end;
+  -- O destinatário pelo metadata, só quando ele pode valer: modelo (nunca se
+  -- divide em balões) e aceito pela Meta (sem `external_id` é recusa síncrona,
+  -- que a rodada devolve à fila no 130429/80007). Regex antes do cast: metadata
+  -- torto não derruba o UPDATE da mensagem.
+  v_destinatario uuid := case
+    when new.type = 'template'
+     and new.external_id is not null
+     and coalesce(new.metadata->>'campaign_recipient_id', '')
+         ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+      then (new.metadata->>'campaign_recipient_id')::uuid
+    end;
+begin
+  if new.status is not distinct from old.status
+     and new.delivered_at is not distinct from old.delivered_at
+     and new.read_at is not distinct from old.read_at then
+    return new;
+  end if;
+
+  update public.campaign_recipients r
+     -- `r.message_id` nulo aqui só acontece pelo ramo do metadata: é ele que
+     -- liga a mensagem, porque a rodada, guardada por `sending`, não acharia
+     -- mais a linha que este UPDATE adianta.
+     set message_id = coalesce(r.message_id, new.id),
+         delivered_at = case
+           when v_status in ('delivered', 'read')
+             then coalesce(r.delivered_at, new.delivered_at, now())
+           else r.delivered_at end,
+         read_at = case
+           when v_status = 'read' then coalesce(r.read_at, new.read_at, now())
+           else r.read_at end,
+         sent_at = case
+           when v_status in ('sent', 'delivered', 'read')
+             then coalesce(r.sent_at, new.sent_at, now())
+           else r.sent_at end,
+         status = case
+           when r.status in ('replied', 'opted_out', 'cancelled') then r.status
+           when v_status = 'read' then 'read'
+           when v_status = 'delivered' and r.status in ('queued', 'sending', 'sent') then 'delivered'
+           when v_status = 'sent' and r.status in ('queued', 'sending') then 'sent'
+           when v_status = 'failed' and r.status in ('queued', 'sending', 'sent') then 'failed'
+           else r.status end,
+         last_error_code = case
+           when v_status = 'failed' then coalesce(new.error_code, r.last_error_code)
+           when r.message_id is null then null
+           else r.last_error_code end,
+         last_error_detail = case
+           when v_status = 'failed' then coalesce(new.error_message, r.last_error_detail)
+           when r.message_id is null then null
+           else r.last_error_detail end,
+         updated_at = now()
+   where r.message_id = new.id
+      or (v_destinatario is not null
+          and r.id = v_destinatario
+          and r.message_id is null
+          and r.organization_id = new.organization_id
+          and r.campaign_id::text = new.metadata->>'campaign_id'
+          -- Quem o resgate já devolveu à fila (ou falhou) não recebe o vínculo de
+          -- um `marcarEnviada` tardio: o envio seguinte precisa ligar o seu.
+          and r.status in ('queued', 'sending'));
+
+  return new;
+end
+$$;
+
+comment on function public.fn_campanha_sincroniza_ack() is
+  'Trigger de messages: leva o ack do canal (sent/delivered/read/failed) ao campaign_recipients daquela mensagem. Casa por message_id ou, antes do vínculo, pelo metadata.campaign_recipient_id de modelo aceito pela Meta (9801), gravando o vínculo. Status analítico nunca retrocede.';
+
+-- Doutrina 9: as duas origens de EXECUTE, com os mesmos grants da definição anterior.
+revoke execute on function public.fn_campanha_sincroniza_ack() from public, anon, authenticated;
+grant execute on function public.fn_campanha_sincroniza_ack() to service_role;
+
+-- ---- vendas da campanha (migration 9802) ----
+-- F3.5. Ver o cabeçalho da migration (regra, invoker e rollback).
+
+alter table public.campaigns add column if not exists atribuicao_dias integer not null default 7;
+
+do $$
+begin
+  if not exists (
+    select 1 from pg_constraint
+     where conname = 'campaigns_atribuicao_dias_check'
+       and conrelid = 'public.campaigns'::regclass
+  ) then
+    alter table public.campaigns
+      add constraint campaigns_atribuicao_dias_check check (atribuicao_dias between 1 and 30);
+  end if;
+end $$;
+
+comment on column public.campaigns.atribuicao_dias is
+  'Por quantos dias depois do envio um negócio ganho do mesmo contato conta como venda desta campanha (F3.5). Diferente de settings.campanhas.atribuicao_horas, que é a janela de RESPOSTA.';
+
+-- A organização entra como parâmetro porque o Bearer chega com o client de
+-- serviço (rolbypassrls): sem ela, um id de campanha de outra organização seria
+-- somado. Com cookie, a RLS de cada tabela lida corta o resto.
+create or replace function public.fn_vendas_da_campanha(p_organization_id uuid, p_campaign_id uuid)
+returns table (
+  currency text,
+  vendas_com_resposta bigint,
+  valor_com_resposta_cents bigint,
+  vendas_sem_resposta bigint,
+  valor_sem_resposta_cents bigint
+)
+language sql
+stable
+security invoker
+set search_path = public
+as $$
+  with campanha as (
+    select c.id, c.organization_id, c.atribuicao_dias
+      from public.campaigns c
+     where c.id = p_campaign_id
+       and c.organization_id = p_organization_id
+  ),
+  -- Um destinatário por contato e campanha (`campaign_recipients_contato_unico`):
+  -- cada negócio casa no máximo com UM envio desta campanha, e o último toque é
+  -- um `not exists` — nenhum dos dois multiplica linha.
+  atribuidas as (
+    select l.currency,
+           coalesce(l.value_cents, 0) as valor,
+           (r.replied_at is not null and r.replied_at < l.closed_at) as respondeu
+      from campanha c
+      join public.campaign_recipients r
+        on r.campaign_id = c.id
+       and r.organization_id = c.organization_id
+      join public.crm_leads l
+        on l.organization_id = c.organization_id
+       and l.contact_id = r.contact_id
+       and l.status = 'won'
+       and l.closed_at >= r.sent_at
+       and l.closed_at < r.sent_at + make_interval(days => c.atribuicao_dias)
+     where r.sent_at is not null
+       and r.status <> 'failed'
+       and not exists (
+             select 1
+               from public.campaign_recipients o
+              where o.organization_id = c.organization_id
+                and o.contact_id = r.contact_id
+                and o.campaign_id <> c.id
+                and o.sent_at is not null
+                and o.status <> 'failed'
+                and o.sent_at > r.sent_at
+                and o.sent_at < l.closed_at
+           )
+  )
+  select a.currency,
+         count(*) filter (where a.respondeu),
+         coalesce(sum(a.valor) filter (where a.respondeu), 0)::bigint,
+         count(*) filter (where not a.respondeu),
+         coalesce(sum(a.valor) filter (where not a.respondeu), 0)::bigint
+    from atribuidas a
+   group by a.currency
+$$;
+
+comment on function public.fn_vendas_da_campanha(uuid, uuid) is
+  'F3.5: vendas atribuídas à campanha por último toque, por moeda, separadas entre quem respondeu antes de fechar e quem não respondeu. security invoker: cada papel soma só os negócios que enxerga.';
+
+-- Doutrina 9: as duas origens de EXECUTE.
+revoke execute on function public.fn_vendas_da_campanha(uuid, uuid) from public, anon;
+grant execute on function public.fn_vendas_da_campanha(uuid, uuid) to authenticated, service_role;
+
+-- ---- custo da Meta para o super-admin (migration 9803) ----
+-- 9803 — custo da Meta para o super-admin.
+--
+-- ═══ ROLLBACK ═══
+-- `drop function if exists public.fn_custo_meta_por_dia(date, date);`,
+-- `drop table if exists public.platform_meta_precos;`,
+-- `drop index if exists public.idx_messages_meta_cobranca;` e
+-- `alter table public.messages drop column if exists pricing_type, drop column if exists pricing_category;`.
+-- O app que lê `pricing_type` (rota do webhook da Meta) precisa voltar ANTES das colunas.
+--
+-- O cliente nunca vê dinheiro da Meta: nada aqui é alcançável por anon nem por
+-- authenticated, e a tela é `/admin/meta/custos`, atrás de `requirePlatformAdmin`.
+
+alter table public.messages add column if not exists pricing_type text;
+alter table public.messages add column if not exists pricing_category text;
+
+comment on column public.messages.pricing_type is
+  'F3.6: statuses[].pricing.type da Meta, gravado uma vez (regular = cobrada). Só o super-admin lê custo.';
+comment on column public.messages.pricing_category is
+  'F3.6: statuses[].pricing.category da Meta (marketing, utility, authentication, service…), gravado uma vez.';
+
+-- A pergunta da tela de custos: mensagens com pricing num intervalo de envio.
+create index if not exists idx_messages_meta_cobranca
+  on public.messages (sent_at)
+  where pricing_type is not null;
+
+create table if not exists public.platform_meta_precos (
+  id uuid primary key default gen_random_uuid(),
+  categoria text not null,
+  pais text not null default '*',
+  moeda text not null default 'USD',
+  preco_micros bigint not null,
+  vigente_desde date not null default current_date,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  constraint platform_meta_precos_categoria_check check (btrim(categoria) <> ''),
+  constraint platform_meta_precos_pais_check check (pais = '*' or pais ~ '^[A-Z]{2}$'),
+  constraint platform_meta_precos_moeda_check check (moeda ~ '^[A-Z]{3}$'),
+  constraint platform_meta_precos_preco_check check (preco_micros >= 0),
+  constraint platform_meta_precos_unico unique (categoria, pais, vigente_desde)
+);
+
+comment on table public.platform_meta_precos is
+  'F3.6: preço da Meta por mensagem, por categoria, país (* = demais) e vigência, digitado pelo super-admin. Nasce vazia. De plataforma: sem organization_id, sem policy, só service_role.';
+
+alter table public.platform_meta_precos enable row level security;
+revoke all on table public.platform_meta_precos from public, anon, authenticated;
+grant select, insert, update, delete on table public.platform_meta_precos to service_role;
+
+create or replace function public.fn_custo_meta_por_dia(p_de date, p_ate date)
+returns table (
+  organization_id uuid,
+  channel_session_id uuid,
+  dia date,
+  categoria text,
+  pais text,
+  mensagens bigint,
+  cobradas bigint,
+  preco_micros bigint,
+  moeda text
+)
+language sql
+stable
+security invoker
+set search_path = public
+as $$
+  with mensagens as (
+    select m.organization_id,
+           m.channel_session_id,
+           (m.sent_at at time zone 'America/Sao_Paulo')::date as dia,
+           m.pricing_category as categoria,
+           case when regexp_replace(coalesce(c.phone_number, ''), '\D', '', 'g') like '55%'
+                then 'BR' else '*' end as pais,
+           m.pricing_type = 'regular' as cobrada
+      from public.messages m
+      left join public.contacts c
+        on c.id = m.contact_id
+       and c.organization_id = m.organization_id
+     where m.pricing_type is not null
+       and m.sent_at >= (p_de::timestamp at time zone 'America/Sao_Paulo')
+       and m.sent_at < ((p_ate + 1)::timestamp at time zone 'America/Sao_Paulo')
+  ),
+  agrupadas as (
+    select x.organization_id, x.channel_session_id, x.dia, x.categoria, x.pais,
+           count(*) as mensagens,
+           count(*) filter (where x.cobrada) as cobradas
+      from mensagens x
+     group by x.organization_id, x.channel_session_id, x.dia, x.categoria, x.pais
+  )
+  select a.organization_id, a.channel_session_id, a.dia, a.categoria, a.pais,
+         a.mensagens, a.cobradas, p.preco_micros, p.moeda
+    from agrupadas a
+    left join lateral (
+      select pr.preco_micros, pr.moeda
+        from public.platform_meta_precos pr
+       where pr.categoria = a.categoria
+         and pr.pais in (a.pais, '*')
+         and pr.vigente_desde <= a.dia
+       order by (pr.pais = a.pais) desc, pr.vigente_desde desc
+       limit 1
+    ) p on true
+$$;
+
+comment on function public.fn_custo_meta_por_dia(date, date) is
+  'F3.6: mensagens com pricing da Meta por organização, número, dia de São Paulo, categoria e país, com o preço vigente no dia (nulo = sem preço cadastrado). Só service_role: o cliente nunca vê dinheiro da Meta.';
+
+-- Doutrina 9: as duas origens de EXECUTE; authenticated também, pelo default ACL.
+revoke execute on function public.fn_custo_meta_por_dia(date, date) from public, anon, authenticated;
+grant execute on function public.fn_custo_meta_por_dia(date, date) to service_role;
+
+-- ---- qualidade e limite do número oficial (migration 9804) ----
+-- 9804 — qualidade e limite do número oficial.
+--
+-- ═══ ROLLBACK ═══
+-- `drop function if exists public.fn_meta_contatos_abordados_24h(uuid, timestamptz);` e
+-- `alter table public.channel_sessions drop column if exists meta_quality_rating,
+--   drop column if exists meta_messaging_limit, drop column if exists meta_quality_checked_at;`.
+-- O app que lê as colunas (campanha e webhook da Meta) precisa voltar ANTES.
+
+alter table public.channel_sessions add column if not exists meta_quality_rating text;
+alter table public.channel_sessions add column if not exists meta_messaging_limit text;
+alter table public.channel_sessions add column if not exists meta_quality_checked_at timestamptz;
+
+comment on column public.channel_sessions.meta_quality_rating is
+  'F3.2: quality_rating da Graph na última leitura (GREEN, YELLOW, RED…). Texto livre: valor novo não quebra.';
+comment on column public.channel_sessions.meta_messaging_limit is
+  'F3.2: whatsapp_business_manager_messaging_limit da Graph (TIER_250, TIER_1K…). Texto livre.';
+comment on column public.channel_sessions.meta_quality_checked_at is
+  'F3.2: quando a qualidade foi lida da Graph. Cache de 1 h; o webhook de qualidade zera para forçar nova leitura.';
+
+create or replace function public.fn_meta_contatos_abordados_24h(p_organization_id uuid, p_desde timestamptz)
+returns bigint
+language sql
+stable
+security invoker
+set search_path = public
+as $$
+  select count(distinct m.contact_id)
+    from public.messages m
+    join public.channel_sessions s
+      on s.id = m.channel_session_id
+     and s.organization_id = m.organization_id
+   where m.organization_id = p_organization_id
+     and m.direction = 'outbound'
+     and m.sent_at >= p_desde
+     and m.type = 'template'
+     and m.status <> 'failed'
+     and s.provider = 'meta_cloud'
+$$;
+
+comment on function public.fn_meta_contatos_abordados_24h(uuid, timestamptz) is
+  'F3.2: contatos distintos abordados com modelo pelos números oficiais da organização desde p_desde. Freio do limite de 24 h da Meta.';
+
+-- Doutrina 9: as duas origens de EXECUTE; authenticated também, pelo default ACL.
+revoke execute on function public.fn_meta_contatos_abordados_24h(uuid, timestamptz) from public, anon, authenticated;
+grant execute on function public.fn_meta_contatos_abordados_24h(uuid, timestamptz) to service_role;
+
+-- ---- ritmo por campanha e trava da rajada (migration 9805) ----
+-- 9805 — ritmo por campanha e trava da rajada.
+--
+-- ═══ Por que o ritmo é da campanha ═══
+--
+-- A rápida mandava 360/min fixo (seis inícios por segundo). O dono decidiu
+-- (14/12/2026) que a campanha diz o ritmo dela: 20/min por padrão no número
+-- oficial, até 600/min. Nulo segue a rajada de sempre: é o interruptor para
+-- voltar atrás sem deploy.
+--
+-- ═══ Por que a trava ═══
+--
+-- A rodada passa a durar até ~53 s mais o tempo limite do envio à Graph (15 s),
+-- então duas rodadas podem se sobrepor. Sem trava, as duas dirigiriam a mesma
+-- campanha e o ritmo dobraria. A trava é tomada no relógio do banco (um só
+-- relógio para todas as rodadas), vence sozinha em 90 s se a rodada morrer, e é
+-- devolvida só por quem a tomou.
+
+alter table public.campaigns add column if not exists ritmo_por_minuto integer;
+alter table public.campaigns add column if not exists rajada_ate timestamptz;
+alter table public.campaigns add column if not exists rajada_dono uuid;
+
+alter table public.campaigns drop constraint if exists campaigns_ritmo_por_minuto_check;
+alter table public.campaigns
+  add constraint campaigns_ritmo_por_minuto_check
+  check (ritmo_por_minuto is null or ritmo_por_minuto between 1 and 600);
+
+comment on column public.campaigns.ritmo_por_minuto is
+  'F3.1: envios por minuto da campanha rápida (1 a 600). Nulo = rajada de sempre (360/min).';
+comment on column public.campaigns.rajada_ate is
+  'F3.1: até quando a rodada dona dirige a rajada desta campanha (trava de 90 s).';
+comment on column public.campaigns.rajada_dono is
+  'F3.1: a rodada que tomou a trava da rajada; só ela devolve.';
+
+create or replace function public.fn_tomar_rajada(p_campaign_id uuid, p_dono uuid, p_segundos integer)
+returns boolean
+language sql
+volatile
+security invoker
+set search_path = public
+as $$
+  with tomada as (
+    update public.campaigns
+       set rajada_ate = now() + make_interval(secs => greatest(1, least(p_segundos, 300))),
+           rajada_dono = p_dono
+     where id = p_campaign_id
+       and (rajada_ate is null or rajada_ate < now() or rajada_dono = p_dono)
+    returning 1
+  )
+  select exists (select 1 from tomada);
+$$;
+
+comment on function public.fn_tomar_rajada(uuid, uuid, integer) is
+  'F3.1: toma a trava da rajada da campanha no relógio do banco (compare-and-set). true = tomou.';
+
+-- Doutrina 9: as duas origens de EXECUTE; authenticated também, pelo default ACL.
+revoke execute on function public.fn_tomar_rajada(uuid, uuid, integer) from public, anon, authenticated;
+grant execute on function public.fn_tomar_rajada(uuid, uuid, integer) to service_role;
+
+-- ---- objetivo da campanha para o agente (migration 9806) ----
+-- 9806 — objetivo da campanha, lido pelo agente.
+--
+-- A campanha sabe por que abordou a pessoa ("agendar a avaliação", "recuperar
+-- o carrinho"); o agente que atende a resposta não sabia. O texto é da empresa
+-- e entra no contexto como DADO, nunca como instrução de sistema.
+
+alter table public.campaigns add column if not exists objetivo_para_agente text;
+
+alter table public.campaigns drop constraint if exists campaigns_objetivo_para_agente_check;
+alter table public.campaigns
+  add constraint campaigns_objetivo_para_agente_check
+  check (objetivo_para_agente is null or char_length(objetivo_para_agente) <= 500);
+
+comment on column public.campaigns.objetivo_para_agente is
+  'F4.2: o que a campanha quer da conversa, para o agente que atende a resposta (até 500). Nulo = sem objetivo.';
+
 -- ---- VARREDURA anon: função nova nasce exposta em quem ATUALIZA (migration 0116) ----
 --
 -- ⚠️ DE PROPÓSITO, NENHUMA FUNÇÃO É CRIADA DEPOIS DESTE BLOCO. Apêndice que cria
@@ -101939,448 +102382,6 @@ create index if not exists efeitos_da_entrada_iniciado_em_idx
 alter table public.efeitos_da_entrada enable row level security;
 revoke all on public.efeitos_da_entrada from public, anon, authenticated;
 grant all on public.efeitos_da_entrada to service_role;
-
--- ---- categoria, campos e mídia do modelo da Meta (migration 9800, fork Scalium) ----
--- Espelho de supabase/migrations/20261217010000_9800_modelo_categoria_campos_e_midia.sql.
--- 9800 — categoria, campos e mídia do modelo da Meta.
-
-alter table public.meta_templates
-  add column if not exists category_requested text,
-  add column if not exists previous_category text,
-  add column if not exists category_changed_at timestamptz,
-  add column if not exists status_event_at timestamptz,
-  add column if not exists field_map jsonb,
-  add column if not exists header_media_path text,
-  add column if not exists header_media_mime text;
-
-comment on column public.meta_templates.category_requested is
-  'A categoria que a empresa pediu ao criar. `category` é a que a Meta aplica, e ela pode mudar sozinha.';
-comment on column public.meta_templates.status_event_at is
-  'Hora do último evento de status aplicado pelo webhook. Evento mais antigo que este é ignorado.';
-comment on column public.meta_templates.field_map is
-  '{"corpo": "<texto do BODY>", "campos": {"1": "primeiro_nome"}}. Vale só enquanto o BODY for igual a `corpo`; o sync não toca nela.';
-comment on column public.meta_templates.header_media_path is
-  'Caminho no bucket whatsapp-media ({org}/templates/…) da mídia do cabeçalho. O envio assina um link curto a partir daqui.';
-
-notify pgrst, 'reload schema';
-
--- ---- ack da campanha antes do vínculo (migration 9801) ----
---
--- ═══ ROLLBACK ═══
--- Reaplicar a definição anterior: é o bloco "o ack pelos carimbos" do baseline
--- (a `create or replace function public.fn_campanha_sincroniza_ack` imediatamente
--- antes de "histórico do grupo no atendimento (migration 0764)"). Ela difere desta
--- só em três pontos: não declara `v_destinatario`, não tem o ramo `or (...)` no
--- `where` (casa apenas `r.message_id = new.id`) e não toca `message_id` nem limpa
--- `last_error_*` no sucesso. Mesma assinatura e mesmos grants — trocar de volta não
--- exige parar nada.
-
-create or replace function public.fn_campanha_sincroniza_ack() returns trigger
-  language plpgsql
-  security definer
-  set search_path to 'public'
-as $$
-declare
-  -- O canal oficial mantém `status = 'sent'` e só preenche os carimbos: o
-  -- "status efetivo" sai deles quando existem. `failed` vem primeiro porque uma
-  -- falha não é desfeita por entrega anterior.
-  v_status text := case
-    when new.status = 'failed' then 'failed'
-    when new.read_at is not null or new.status = 'read' then 'read'
-    when new.delivered_at is not null or new.status = 'delivered' then 'delivered'
-    else new.status end;
-  -- O destinatário pelo metadata, só quando ele pode valer: modelo (nunca se
-  -- divide em balões) e aceito pela Meta (sem `external_id` é recusa síncrona,
-  -- que a rodada devolve à fila no 130429/80007). Regex antes do cast: metadata
-  -- torto não derruba o UPDATE da mensagem.
-  v_destinatario uuid := case
-    when new.type = 'template'
-     and new.external_id is not null
-     and coalesce(new.metadata->>'campaign_recipient_id', '')
-         ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
-      then (new.metadata->>'campaign_recipient_id')::uuid
-    end;
-begin
-  if new.status is not distinct from old.status
-     and new.delivered_at is not distinct from old.delivered_at
-     and new.read_at is not distinct from old.read_at then
-    return new;
-  end if;
-
-  update public.campaign_recipients r
-     -- `r.message_id` nulo aqui só acontece pelo ramo do metadata: é ele que
-     -- liga a mensagem, porque a rodada, guardada por `sending`, não acharia
-     -- mais a linha que este UPDATE adianta.
-     set message_id = coalesce(r.message_id, new.id),
-         delivered_at = case
-           when v_status in ('delivered', 'read')
-             then coalesce(r.delivered_at, new.delivered_at, now())
-           else r.delivered_at end,
-         read_at = case
-           when v_status = 'read' then coalesce(r.read_at, new.read_at, now())
-           else r.read_at end,
-         sent_at = case
-           when v_status in ('sent', 'delivered', 'read')
-             then coalesce(r.sent_at, new.sent_at, now())
-           else r.sent_at end,
-         status = case
-           when r.status in ('replied', 'opted_out', 'cancelled') then r.status
-           when v_status = 'read' then 'read'
-           when v_status = 'delivered' and r.status in ('queued', 'sending', 'sent') then 'delivered'
-           when v_status = 'sent' and r.status in ('queued', 'sending') then 'sent'
-           when v_status = 'failed' and r.status in ('queued', 'sending', 'sent') then 'failed'
-           else r.status end,
-         last_error_code = case
-           when v_status = 'failed' then coalesce(new.error_code, r.last_error_code)
-           when r.message_id is null then null
-           else r.last_error_code end,
-         last_error_detail = case
-           when v_status = 'failed' then coalesce(new.error_message, r.last_error_detail)
-           when r.message_id is null then null
-           else r.last_error_detail end,
-         updated_at = now()
-   where r.message_id = new.id
-      or (v_destinatario is not null
-          and r.id = v_destinatario
-          and r.message_id is null
-          and r.organization_id = new.organization_id
-          and r.campaign_id::text = new.metadata->>'campaign_id'
-          -- Quem o resgate já devolveu à fila (ou falhou) não recebe o vínculo de
-          -- um `marcarEnviada` tardio: o envio seguinte precisa ligar o seu.
-          and r.status in ('queued', 'sending'));
-
-  return new;
-end
-$$;
-
-comment on function public.fn_campanha_sincroniza_ack() is
-  'Trigger de messages: leva o ack do canal (sent/delivered/read/failed) ao campaign_recipients daquela mensagem. Casa por message_id ou, antes do vínculo, pelo metadata.campaign_recipient_id de modelo aceito pela Meta (9801), gravando o vínculo. Status analítico nunca retrocede.';
-
--- Doutrina 9: as duas origens de EXECUTE, com os mesmos grants da definição anterior.
-revoke execute on function public.fn_campanha_sincroniza_ack() from public, anon, authenticated;
-grant execute on function public.fn_campanha_sincroniza_ack() to service_role;
-
--- ---- vendas da campanha (migration 9802) ----
--- F3.5. Ver o cabeçalho da migration (regra, invoker e rollback).
-
-alter table public.campaigns add column if not exists atribuicao_dias integer not null default 7;
-
-do $$
-begin
-  if not exists (
-    select 1 from pg_constraint
-     where conname = 'campaigns_atribuicao_dias_check'
-       and conrelid = 'public.campaigns'::regclass
-  ) then
-    alter table public.campaigns
-      add constraint campaigns_atribuicao_dias_check check (atribuicao_dias between 1 and 30);
-  end if;
-end $$;
-
-comment on column public.campaigns.atribuicao_dias is
-  'Por quantos dias depois do envio um negócio ganho do mesmo contato conta como venda desta campanha (F3.5). Diferente de settings.campanhas.atribuicao_horas, que é a janela de RESPOSTA.';
-
--- A organização entra como parâmetro porque o Bearer chega com o client de
--- serviço (rolbypassrls): sem ela, um id de campanha de outra organização seria
--- somado. Com cookie, a RLS de cada tabela lida corta o resto.
-create or replace function public.fn_vendas_da_campanha(p_organization_id uuid, p_campaign_id uuid)
-returns table (
-  currency text,
-  vendas_com_resposta bigint,
-  valor_com_resposta_cents bigint,
-  vendas_sem_resposta bigint,
-  valor_sem_resposta_cents bigint
-)
-language sql
-stable
-security invoker
-set search_path = public
-as $$
-  with campanha as (
-    select c.id, c.organization_id, c.atribuicao_dias
-      from public.campaigns c
-     where c.id = p_campaign_id
-       and c.organization_id = p_organization_id
-  ),
-  -- Um destinatário por contato e campanha (`campaign_recipients_contato_unico`):
-  -- cada negócio casa no máximo com UM envio desta campanha, e o último toque é
-  -- um `not exists` — nenhum dos dois multiplica linha.
-  atribuidas as (
-    select l.currency,
-           coalesce(l.value_cents, 0) as valor,
-           (r.replied_at is not null and r.replied_at < l.closed_at) as respondeu
-      from campanha c
-      join public.campaign_recipients r
-        on r.campaign_id = c.id
-       and r.organization_id = c.organization_id
-      join public.crm_leads l
-        on l.organization_id = c.organization_id
-       and l.contact_id = r.contact_id
-       and l.status = 'won'
-       and l.closed_at >= r.sent_at
-       and l.closed_at < r.sent_at + make_interval(days => c.atribuicao_dias)
-     where r.sent_at is not null
-       and r.status <> 'failed'
-       and not exists (
-             select 1
-               from public.campaign_recipients o
-              where o.organization_id = c.organization_id
-                and o.contact_id = r.contact_id
-                and o.campaign_id <> c.id
-                and o.sent_at is not null
-                and o.status <> 'failed'
-                and o.sent_at > r.sent_at
-                and o.sent_at < l.closed_at
-           )
-  )
-  select a.currency,
-         count(*) filter (where a.respondeu),
-         coalesce(sum(a.valor) filter (where a.respondeu), 0)::bigint,
-         count(*) filter (where not a.respondeu),
-         coalesce(sum(a.valor) filter (where not a.respondeu), 0)::bigint
-    from atribuidas a
-   group by a.currency
-$$;
-
-comment on function public.fn_vendas_da_campanha(uuid, uuid) is
-  'F3.5: vendas atribuídas à campanha por último toque, por moeda, separadas entre quem respondeu antes de fechar e quem não respondeu. security invoker: cada papel soma só os negócios que enxerga.';
-
--- Doutrina 9: as duas origens de EXECUTE.
-revoke execute on function public.fn_vendas_da_campanha(uuid, uuid) from public, anon;
-grant execute on function public.fn_vendas_da_campanha(uuid, uuid) to authenticated, service_role;
-
--- ---- custo da Meta para o super-admin (migration 9803) ----
--- 9803 — custo da Meta para o super-admin.
---
--- ═══ ROLLBACK ═══
--- `drop function if exists public.fn_custo_meta_por_dia(date, date);`,
--- `drop table if exists public.platform_meta_precos;`,
--- `drop index if exists public.idx_messages_meta_cobranca;` e
--- `alter table public.messages drop column if exists pricing_type, drop column if exists pricing_category;`.
--- O app que lê `pricing_type` (rota do webhook da Meta) precisa voltar ANTES das colunas.
---
--- O cliente nunca vê dinheiro da Meta: nada aqui é alcançável por anon nem por
--- authenticated, e a tela é `/admin/meta/custos`, atrás de `requirePlatformAdmin`.
-
-alter table public.messages add column if not exists pricing_type text;
-alter table public.messages add column if not exists pricing_category text;
-
-comment on column public.messages.pricing_type is
-  'F3.6: statuses[].pricing.type da Meta, gravado uma vez (regular = cobrada). Só o super-admin lê custo.';
-comment on column public.messages.pricing_category is
-  'F3.6: statuses[].pricing.category da Meta (marketing, utility, authentication, service…), gravado uma vez.';
-
--- A pergunta da tela de custos: mensagens com pricing num intervalo de envio.
-create index if not exists idx_messages_meta_cobranca
-  on public.messages (sent_at)
-  where pricing_type is not null;
-
-create table if not exists public.platform_meta_precos (
-  id uuid primary key default gen_random_uuid(),
-  categoria text not null,
-  pais text not null default '*',
-  moeda text not null default 'USD',
-  preco_micros bigint not null,
-  vigente_desde date not null default current_date,
-  created_at timestamptz not null default now(),
-  updated_at timestamptz not null default now(),
-  constraint platform_meta_precos_categoria_check check (btrim(categoria) <> ''),
-  constraint platform_meta_precos_pais_check check (pais = '*' or pais ~ '^[A-Z]{2}$'),
-  constraint platform_meta_precos_moeda_check check (moeda ~ '^[A-Z]{3}$'),
-  constraint platform_meta_precos_preco_check check (preco_micros >= 0),
-  constraint platform_meta_precos_unico unique (categoria, pais, vigente_desde)
-);
-
-comment on table public.platform_meta_precos is
-  'F3.6: preço da Meta por mensagem, por categoria, país (* = demais) e vigência, digitado pelo super-admin. Nasce vazia. De plataforma: sem organization_id, sem policy, só service_role.';
-
-alter table public.platform_meta_precos enable row level security;
-revoke all on table public.platform_meta_precos from public, anon, authenticated;
-grant select, insert, update, delete on table public.platform_meta_precos to service_role;
-
-create or replace function public.fn_custo_meta_por_dia(p_de date, p_ate date)
-returns table (
-  organization_id uuid,
-  channel_session_id uuid,
-  dia date,
-  categoria text,
-  pais text,
-  mensagens bigint,
-  cobradas bigint,
-  preco_micros bigint,
-  moeda text
-)
-language sql
-stable
-security invoker
-set search_path = public
-as $$
-  with mensagens as (
-    select m.organization_id,
-           m.channel_session_id,
-           (m.sent_at at time zone 'America/Sao_Paulo')::date as dia,
-           m.pricing_category as categoria,
-           case when regexp_replace(coalesce(c.phone_number, ''), '\D', '', 'g') like '55%'
-                then 'BR' else '*' end as pais,
-           m.pricing_type = 'regular' as cobrada
-      from public.messages m
-      left join public.contacts c
-        on c.id = m.contact_id
-       and c.organization_id = m.organization_id
-     where m.pricing_type is not null
-       and m.sent_at >= (p_de::timestamp at time zone 'America/Sao_Paulo')
-       and m.sent_at < ((p_ate + 1)::timestamp at time zone 'America/Sao_Paulo')
-  ),
-  agrupadas as (
-    select x.organization_id, x.channel_session_id, x.dia, x.categoria, x.pais,
-           count(*) as mensagens,
-           count(*) filter (where x.cobrada) as cobradas
-      from mensagens x
-     group by x.organization_id, x.channel_session_id, x.dia, x.categoria, x.pais
-  )
-  select a.organization_id, a.channel_session_id, a.dia, a.categoria, a.pais,
-         a.mensagens, a.cobradas, p.preco_micros, p.moeda
-    from agrupadas a
-    left join lateral (
-      select pr.preco_micros, pr.moeda
-        from public.platform_meta_precos pr
-       where pr.categoria = a.categoria
-         and pr.pais in (a.pais, '*')
-         and pr.vigente_desde <= a.dia
-       order by (pr.pais = a.pais) desc, pr.vigente_desde desc
-       limit 1
-    ) p on true
-$$;
-
-comment on function public.fn_custo_meta_por_dia(date, date) is
-  'F3.6: mensagens com pricing da Meta por organização, número, dia de São Paulo, categoria e país, com o preço vigente no dia (nulo = sem preço cadastrado). Só service_role: o cliente nunca vê dinheiro da Meta.';
-
--- Doutrina 9: as duas origens de EXECUTE; authenticated também, pelo default ACL.
-revoke execute on function public.fn_custo_meta_por_dia(date, date) from public, anon, authenticated;
-grant execute on function public.fn_custo_meta_por_dia(date, date) to service_role;
-
--- ---- qualidade e limite do número oficial (migration 9804) ----
--- 9804 — qualidade e limite do número oficial.
---
--- ═══ ROLLBACK ═══
--- `drop function if exists public.fn_meta_contatos_abordados_24h(uuid, timestamptz);` e
--- `alter table public.channel_sessions drop column if exists meta_quality_rating,
---   drop column if exists meta_messaging_limit, drop column if exists meta_quality_checked_at;`.
--- O app que lê as colunas (campanha e webhook da Meta) precisa voltar ANTES.
-
-alter table public.channel_sessions add column if not exists meta_quality_rating text;
-alter table public.channel_sessions add column if not exists meta_messaging_limit text;
-alter table public.channel_sessions add column if not exists meta_quality_checked_at timestamptz;
-
-comment on column public.channel_sessions.meta_quality_rating is
-  'F3.2: quality_rating da Graph na última leitura (GREEN, YELLOW, RED…). Texto livre: valor novo não quebra.';
-comment on column public.channel_sessions.meta_messaging_limit is
-  'F3.2: whatsapp_business_manager_messaging_limit da Graph (TIER_250, TIER_1K…). Texto livre.';
-comment on column public.channel_sessions.meta_quality_checked_at is
-  'F3.2: quando a qualidade foi lida da Graph. Cache de 1 h; o webhook de qualidade zera para forçar nova leitura.';
-
-create or replace function public.fn_meta_contatos_abordados_24h(p_organization_id uuid, p_desde timestamptz)
-returns bigint
-language sql
-stable
-security invoker
-set search_path = public
-as $$
-  select count(distinct m.contact_id)
-    from public.messages m
-    join public.channel_sessions s
-      on s.id = m.channel_session_id
-     and s.organization_id = m.organization_id
-   where m.organization_id = p_organization_id
-     and m.direction = 'outbound'
-     and m.sent_at >= p_desde
-     and m.type = 'template'
-     and m.status <> 'failed'
-     and s.provider = 'meta_cloud'
-$$;
-
-comment on function public.fn_meta_contatos_abordados_24h(uuid, timestamptz) is
-  'F3.2: contatos distintos abordados com modelo pelos números oficiais da organização desde p_desde. Freio do limite de 24 h da Meta.';
-
--- Doutrina 9: as duas origens de EXECUTE; authenticated também, pelo default ACL.
-revoke execute on function public.fn_meta_contatos_abordados_24h(uuid, timestamptz) from public, anon, authenticated;
-grant execute on function public.fn_meta_contatos_abordados_24h(uuid, timestamptz) to service_role;
-
--- ---- ritmo por campanha e trava da rajada (migration 9805) ----
--- 9805 — ritmo por campanha e trava da rajada.
---
--- ═══ Por que o ritmo é da campanha ═══
---
--- A rápida mandava 360/min fixo (seis inícios por segundo). O dono decidiu
--- (14/12/2026) que a campanha diz o ritmo dela: 20/min por padrão no número
--- oficial, até 600/min. Nulo segue a rajada de sempre: é o interruptor para
--- voltar atrás sem deploy.
---
--- ═══ Por que a trava ═══
---
--- A rodada passa a durar até ~53 s mais o tempo limite do envio à Graph (15 s),
--- então duas rodadas podem se sobrepor. Sem trava, as duas dirigiriam a mesma
--- campanha e o ritmo dobraria. A trava é tomada no relógio do banco (um só
--- relógio para todas as rodadas), vence sozinha em 90 s se a rodada morrer, e é
--- devolvida só por quem a tomou.
-
-alter table public.campaigns add column if not exists ritmo_por_minuto integer;
-alter table public.campaigns add column if not exists rajada_ate timestamptz;
-alter table public.campaigns add column if not exists rajada_dono uuid;
-
-alter table public.campaigns drop constraint if exists campaigns_ritmo_por_minuto_check;
-alter table public.campaigns
-  add constraint campaigns_ritmo_por_minuto_check
-  check (ritmo_por_minuto is null or ritmo_por_minuto between 1 and 600);
-
-comment on column public.campaigns.ritmo_por_minuto is
-  'F3.1: envios por minuto da campanha rápida (1 a 600). Nulo = rajada de sempre (360/min).';
-comment on column public.campaigns.rajada_ate is
-  'F3.1: até quando a rodada dona dirige a rajada desta campanha (trava de 90 s).';
-comment on column public.campaigns.rajada_dono is
-  'F3.1: a rodada que tomou a trava da rajada; só ela devolve.';
-
-create or replace function public.fn_tomar_rajada(p_campaign_id uuid, p_dono uuid, p_segundos integer)
-returns boolean
-language sql
-volatile
-security invoker
-set search_path = public
-as $$
-  with tomada as (
-    update public.campaigns
-       set rajada_ate = now() + make_interval(secs => greatest(1, least(p_segundos, 300))),
-           rajada_dono = p_dono
-     where id = p_campaign_id
-       and (rajada_ate is null or rajada_ate < now() or rajada_dono = p_dono)
-    returning 1
-  )
-  select exists (select 1 from tomada);
-$$;
-
-comment on function public.fn_tomar_rajada(uuid, uuid, integer) is
-  'F3.1: toma a trava da rajada da campanha no relógio do banco (compare-and-set). true = tomou.';
-
--- Doutrina 9: as duas origens de EXECUTE; authenticated também, pelo default ACL.
-revoke execute on function public.fn_tomar_rajada(uuid, uuid, integer) from public, anon, authenticated;
-grant execute on function public.fn_tomar_rajada(uuid, uuid, integer) to service_role;
-
--- ---- objetivo da campanha para o agente (migration 9806) ----
--- 9806 — objetivo da campanha, lido pelo agente.
---
--- A campanha sabe por que abordou a pessoa ("agendar a avaliação", "recuperar
--- o carrinho"); o agente que atende a resposta não sabia. O texto é da empresa
--- e entra no contexto como DADO, nunca como instrução de sistema.
-
-alter table public.campaigns add column if not exists objetivo_para_agente text;
-
-alter table public.campaigns drop constraint if exists campaigns_objetivo_para_agente_check;
-alter table public.campaigns
-  add constraint campaigns_objetivo_para_agente_check
-  check (objetivo_para_agente is null or char_length(objetivo_para_agente) <= 500);
-
-comment on column public.campaigns.objetivo_para_agente is
-  'F4.2: o que a campanha quer da conversa, para o agente que atende a resposta (até 500). Nulo = sem objetivo.';
 
 -- ---- posse dos objetos de public converge de novo, no fim do arquivo (migration 9651) ----
 --

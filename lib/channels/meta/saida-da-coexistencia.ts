@@ -17,6 +17,7 @@
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 
+import { nomeDoCanal } from "@/lib/channels/estado";
 import { PREFIXO_DA_SAIDA_DA_CONTA, sincronizarSaudeDaConexao } from "@/lib/channels/health";
 import { samePhone } from "@/lib/channels/phone-variants";
 import { logger } from "@/lib/logger";
@@ -89,7 +90,7 @@ export async function aplicarSaidaDaCoexistencia(
     return "conta_sem_sessao";
   }
   const s = candidatas[0]!;
-  const apelido = s.display_name ?? s.phone_number ?? "sem nome";
+  const apelido = nomeDoCanal(s);
   const agora = new Date().toISOString();
 
   if (evento.evento === "ACCOUNT_RECONNECTED") {
