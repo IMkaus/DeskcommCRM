@@ -460,7 +460,7 @@ export const NAV_CATALOG = [
     // o atendente não vê. No hub, sem `sidebar`: cria-se uma vez, usa-se no inbox.
     href: "/app/modelos",
     label: "Modelos de mensagem",
-    description: "Mensagens aprovadas pela Meta, para falar com quem não escreveu nas últimas 24 horas.",
+    description: "Mensagens que a Meta precisa aprovar, para falar com quem não escreveu nas últimas 24 horas.",
     icon: "ClipboardText",
     group: "crm",
     section: "Preparar a venda",

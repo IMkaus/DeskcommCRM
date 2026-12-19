@@ -409,7 +409,7 @@ export function PassoAPasso({
                 data-testid="modelo-nome"
               />
               <p id={`${id}-nome-ajuda`} className="text-xs text-text-muted">
-                {t("Só a sua equipe vê.")}{" "}
+                {t("Só a sua equipe vê. Na lista, ele aparece sem acentos.")}{" "}
                 {slugDoNome(dados.nome) && (
                   <>
                     {t("Na Meta ele fica como")} <span className="break-all font-mono">{slugDoNome(dados.nome)}</span>

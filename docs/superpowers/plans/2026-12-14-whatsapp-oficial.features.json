@@ -73,8 +73,8 @@
         "e2e pela tela: cria pelo passo a passo contra o receptor local e o modelo aparece em análise; agente vê sem botões de escrita",
         "ui-reviewer A e B sem bloqueante"
       ],
-      "passes": false,
-      "evidence": "19/12, banco fresco: modelos-passo-a-passo 1 passed, com o atendente lendo a lista sem botão de alterar. FALTA: parecer do ui-reviewer."
+      "passes": true,
+      "evidence": "19/12, banco fresco: modelos-passo-a-passo 1 passed, com o atendente lendo a lista sem botão de alterar. Parecer do ui-reviewer em 19/12 sobre as 5 telas: pode entregar, sem achado bloqueador nem alto; dois textos ajustados (nome sem acentos na lista e subtítulo). Não vistas: 375px e os estados aprovado, rejeitado e pausado."
     },
     {
       "id": "F2.1",

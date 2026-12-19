@@ -108,7 +108,7 @@ export function ListaDeModelos({ podeAlterar }: { podeAlterar: boolean }) {
         <div className="min-w-0">
           <h1 className="text-2xl font-semibold tracking-tight">{t("Modelos de mensagem")}</h1>
           <p className="text-sm text-text-muted">
-            {t("Mensagens aprovadas pela Meta, para falar com quem não escreveu nas últimas 24 horas.")}
+            {t("Mensagens que a Meta precisa aprovar, para falar com quem não escreveu nas últimas 24 horas.")}
           </p>
         </div>
         {podeAlterar && dados?.waba && (

@@ -9,7 +9,7 @@ D1–D17 do dono); o plano da fase 3 é
 
 ## Situação em 19/12, 1h30 (vale sobre o resto do arquivo)
 
-21 de 26 features com `passes: true`. Faltam, nesta ordem:
+22 de 26 features com `passes: true`. Faltam, nesta ordem:
 
 1. **Notebook na tomada.** Na bateria a carga caiu de 8,65/s para ~5/s.
 2. Remontar a bancada com o conserto da previsão (`hooks/campanhas/useCampanhas.ts`):
@@ -19,7 +19,7 @@ D1–D17 do dono); o plano da fase 3 é
    inteira (`bash $SP/jornada.sh <log> "."`) → F3.1 e E2E. Banco fresco:
    `bash $SP/banco-fresco.sh`. Se na tomada seguir lento, a suspeita da energia
    cai: comparar com o código de antes de `6faea27686`.
-4. F1.6: parecer do `ui-reviewer` sobre as telas de modelo.
+4. F1.6 provada. Sugestão ao dono: coluna para guardar o nome do modelo com acentos.
 5. `modelos-cabem-em-375` segue PULADA (não há canal oficial com a tela antiga).
 6. F0.2 depende do dono. Depois, o relatório ao dono (lista abaixo).
 
