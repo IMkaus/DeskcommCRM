@@ -1,6 +1,28 @@
 # Estado da sessão — WhatsApp oficial (17/12/2026, noite)
 
-## 19/12/2026, 10h47: VIRADA DESFEITA (ler antes do resto)
+## 19/12/2026, 14h17: VERSÃO NOVA NO AR (vale sobre o resto)
+
+- Produção roda `scalium-app:62e002cbcf` e `scalium-worker:62e002cbcf`.
+  O índice 9808 foi criado antes, com `create index concurrently` (válido);
+  o `SQL_DO_RETRATO` caiu de 3.193 ms para 48 ms. Voltar atrás:
+  `bash ~/scalium/ensaio-20261219/troca2.sh volta`.
+- Banco por minuto: 0,4 s antes, 0,65 s depois com o CRM fechado, 2,2 s com a
+  caixa de entrada aberta.
+- F3.1 e E2E provadas: 1.200 em 141,1 s, três casos na mesma rodada. 25/26.
+  Falta só F0.2 (número real, do dono), com o app da Meta e os 2 vídeos.
+- Melhorias apontadas pelas revisões, sem urgência (código herdado):
+  1. `piso-ocioso.ts`: o teto de 2 s não cancela a consulta no banco
+     (falta `statement_timeout`) e o estouro só vira `console.warn`.
+  2. O sinal `campanhas` ignora destinatário preso em `sending` de campanha
+     pausada ou encerrada: o resgate espera outra campanha rodar.
+  3. `fecharArquivoDoWebhook` não confere o `error` do `update`.
+  4. Índice 9808 sem `provider` na chave: só importa em instalação com muita
+     captação `generic` ou loja (aqui há 1 linha).
+- `webhook-log-retention` não está no agendador da VPS: o arquivo tem 75 de
+  154 MB. Ligar apaga corpos antigos; depende do sim do dono.
+- O dono recusou pagar o Supabase e levar o banco para a VPS (19/12).
+
+## 19/12/2026, 10h47: VIRADA DESFEITA (histórico)
 
 - Produção voltou a `scalium-app:a40acb2c0` e `scalium-worker:43b38133e`. O
   banco ficou no schema novo (até 9807).
