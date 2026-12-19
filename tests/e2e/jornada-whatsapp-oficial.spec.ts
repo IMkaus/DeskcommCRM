@@ -450,6 +450,15 @@ test.describe("WhatsApp oficial de ponta a ponta", () => {
       await page.setViewportSize({ width: 1280, height: 800 });
     });
 
+    await test.step("a conexão mostra a qualidade e o limite que a campanha leu da Meta", async () => {
+      await page.goto("/app/connections?aba=oficial");
+      const qualidade = page.getByTestId("qualidade-do-numero");
+      await expect(qualidade).toContainText("verde", { timeout: ESPERA });
+      await expect(qualidade).toContainText("10.000 contatos novos por 24 h");
+      await expect(page.getByTestId("limite-presumido")).toHaveCount(0);
+      await captura(page, "45-qualidade-do-numero");
+    });
+
     await test.step("o cliente não alcança o custo da Meta", async () => {
       await page.goto("/admin/meta/custos");
       await expect(page.getByRole("heading", { name: "Custo da Meta" })).toHaveCount(0);
