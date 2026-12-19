@@ -202,6 +202,43 @@ describe("retrato do piso ocioso contra o baseline", () => {
     }
   });
 
+  it("o arquivo do webhook cheio não é varrido inteiro a cada batida (9808)", async () => {
+    // Produção, 19/12/2026: o canal por QR deixa cada entrega `received` SEM
+    // assinatura válida, para sempre. Com 12.936 linhas, achar zero pendente
+    // custava 3,1 s de CPU por minuto e esgotou o banco. O portão tem de chegar
+    // à resposta sem ler o arquivo.
+    const org = randomUUID();
+    const planos: Record<string, unknown>[] = [];
+    const visitar = (no: Record<string, unknown>) => {
+      if (no["Relation Name"] === "webhook_events_log") planos.push(no);
+      for (const filho of (no.Plans as Record<string, unknown>[] | undefined) ?? []) visitar(filho);
+    };
+    try {
+      await semFk(
+        `insert into webhook_events_log (organization_id, provider, raw_body, valid_signature, status, received_at)
+         select $1, 'waha', repeat('x', 1500), false, 'received', now() - n * interval '1 minute'
+           from generate_series(1, 5000) n`,
+        [org],
+      );
+      await pool.query("analyze webhook_events_log");
+      esquecerRetrato();
+      const explica = {
+        query: async (sql: string, params: unknown[]) => {
+          const r = await pool.query(`explain (analyze, format json) ${sql}`, params);
+          visitar(r.rows[0]["QUERY PLAN"][0].Plan);
+          return { rows: [{}] };
+        },
+      };
+      await recursoTemTrabalho("webhook_replay", Date.now(), explica as never);
+      expect(planos.length).toBeGreaterThan(0);
+      const lidas = planos.map((no) => Number(no["Rows Removed by Filter"] ?? 0));
+      expect(Math.max(...lidas)).toBeLessThan(100);
+    } finally {
+      esquecerRetrato();
+      await pool.query("delete from webhook_events_log where organization_id = $1", [org]);
+    }
+  });
+
   it("evento de roteamento na fila mantém o routing-worker acordado — o recente em `processing` não", async () => {
     // #3878: a rota fazia DUAS leituras de `event_log` por minuto, ociosas, só
     // para descobrir que não havia `conversation.routing_requested` a drenar.

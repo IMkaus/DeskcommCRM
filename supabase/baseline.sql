@@ -94081,6 +94081,19 @@ alter table public.meta_templates
 comment on column public.meta_templates.display_name is
   'O nome do modelo como foi digitado no CRM (até 200), só para a tela. Nulo = mostrar `name` em formato legível.';
 
+-- ---- entrada aceita achada sem varrer o arquivo (migration 9808) ----
+-- 9808 — a entrada aceita e não processada é achada sem varrer o arquivo.
+--
+-- O canal por QR arquiva cada entrega como `received` sem assinatura válida, e a
+-- linha fica assim para sempre. O portão do cron (`lib/cron/piso-ocioso.ts`) e as
+-- duas filas do `webhook-replay` procuram `received` COM assinatura válida, que é
+-- quase sempre zero linha: sem este índice, cada batida lia o arquivo inteiro.
+-- Medido em 19/12/2026: 12.936 linhas, 3,1 s de CPU por minuto, banco esgotado.
+
+create index if not exists webhook_events_log_aceita_pendente_idx
+  on public.webhook_events_log (received_at)
+  where status = 'received' and valid_signature;
+
 -- ---- VARREDURA anon: função nova nasce exposta em quem ATUALIZA (migration 0116) ----
 --
 -- ⚠️ DE PROPÓSITO, NENHUMA FUNÇÃO É CRIADA DEPOIS DESTE BLOCO. Apêndice que cria
