@@ -1,6 +1,18 @@
 # Estado da sessão — WhatsApp oficial (17/12/2026, noite)
 
-## 19/12/2026, 04h15: VIRADA FEITA (ler antes do resto)
+## 19/12/2026, 10h47: VIRADA DESFEITA (ler antes do resto)
+
+- Produção voltou a `scalium-app:a40acb2c0` e `scalium-worker:43b38133e`. O
+  banco ficou no schema novo (até 9807).
+- Causa: `SQL_DO_RETRATO` varria `webhook_events_log` inteiro (12.936 linhas,
+  3,1 s por minuto) e esgotou a CPU do Supabase. Conserto: índice 9808, com
+  teste em `piso-ocioso-retrato.test.ts`. Falta aplicar em produção.
+- Para subir de novo: banco saudável, aplicar a 9808, reconstruir as imagens,
+  medir a CPU do banco por 60 s antes e depois, fora do horário comercial.
+- Outro peso, anterior à virada: a caixa de entrada filtra por
+  `comando_da_conversa` e custa cerca de 1,4 s por chamada.
+
+## 19/12/2026, 04h15: a virada (desfeita às 10h47)
 
 - Produção (VPS) roda `scalium-app:62e002cbcf` e `scalium-worker:62e002cbcf`.
   Banco no schema desta branch (até 9807), aplicado em 999 s com 0 erros
