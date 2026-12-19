@@ -94065,6 +94065,22 @@ alter table public.campaigns
 comment on column public.campaigns.objetivo_para_agente is
   'F4.2: o que a campanha quer da conversa, para o agente que atende a resposta (até 500). Nulo = sem objetivo.';
 
+-- ---- nome digitado do modelo (migration 9807) ----
+-- 9807 — o nome do modelo como a pessoa digitou.
+--
+-- `name` é o identificador na Meta (minúsculas, sem acento, `_`). O que a pessoa
+-- escreveu fica aqui, só para a tela: nenhum envio usa esta coluna.
+
+alter table public.meta_templates add column if not exists display_name text;
+
+alter table public.meta_templates drop constraint if exists meta_templates_display_name_check;
+alter table public.meta_templates
+  add constraint meta_templates_display_name_check
+  check (display_name is null or char_length(display_name) between 1 and 200);
+
+comment on column public.meta_templates.display_name is
+  'O nome do modelo como foi digitado no CRM (até 200), só para a tela. Nulo = mostrar `name` em formato legível.';
+
 -- ---- VARREDURA anon: função nova nasce exposta em quem ATUALIZA (migration 0116) ----
 --
 -- ⚠️ DE PROPÓSITO, NENHUMA FUNÇÃO É CRIADA DEPOIS DESTE BLOCO. Apêndice que cria

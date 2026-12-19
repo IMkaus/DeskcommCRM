@@ -93,7 +93,7 @@ export const TEXTOS_MODELOS_OFICIAIS = {
   "Escolher arquivo": { es: "Elegir archivo" },
   "Tirar arquivo": { es: "Quitar archivo" },
   "É opcional. A pessoa toca e a resposta chega na conversa. Dá para ter até 3 botões.": { es: "Es opcional. La persona toca y la respuesta llega a la conversación. Puedes tener hasta 3 botones." },
-  "Só a sua equipe vê. Na lista, ele aparece sem acentos.": { es: "Solo tu equipo lo ve. En la lista aparece sin acentos." },
+  "Só a sua equipe vê.": { es: "Solo tu equipo lo ve." },
   "Na Meta ele fica como": { es: "En Meta queda como" },
   "Para que serve esta mensagem?": { es: "¿Para qué sirve este mensaje?" },
   "A Meta cobra mais por Marketing e troca a categoria se o texto não combinar.": { es: "Meta cobra más por Marketing y cambia la categoría si el texto no encaja." },

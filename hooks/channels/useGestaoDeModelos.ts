@@ -11,7 +11,7 @@ import { ApiError } from "@/lib/api/types";
 import type { CamposDoModelo } from "@/lib/channels/meta/campos-do-modelo";
 
 /** `campos` ausente na edição preserva o mapa que existe; `null` o descarta. */
-export type CorpoDaGestao = CorpoDoModelo & { campos?: CamposDoModelo | null };
+export type CorpoDaGestao = CorpoDoModelo & { campos?: CamposDoModelo | null; nome?: string };
 
 /** As três listas que leem o espelho: as telas, o seletor do inbox e o construtor de fluxo. */
 function useInvalidarModelos() {

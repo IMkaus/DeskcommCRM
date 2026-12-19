@@ -147,6 +147,25 @@ describe("criar", () => {
     });
   });
 
+  it("⭐ guarda o nome como foi digitado, e a Meta recebe só o identificador", async () => {
+    expect((await criar({ nome: "  Lembrête " })).status).toBe(200);
+    expect(linha().display_name).toBe("Lembrête");
+    expect(h.create.mock.calls[0]![0].draft).not.toHaveProperty("nome");
+    const { data } = (await (await GET()).json()) as { data: { templates: Record<string, unknown>[] } };
+    expect(data.templates[0]).toMatchObject({ name: "lembrete", nome: "Lembrête" });
+  });
+
+  it("nome que não é o do identificador, vazio ou ausente vira nulo; comprido demais é 422", async () => {
+    for (const extra of [{ nome: "Outra coisa" }, { nome: " " }, {}]) {
+      h.linhas = [linhaPronta({ display_name: "Lembrête antigo" })];
+      expect((await criar(extra)).status).toBe(200);
+      expect(linha().display_name).toBeNull();
+    }
+    h.create.mockClear();
+    expect((await criar({ nome: "a".repeat(201) })).status).toBe(422);
+    expect(h.create).not.toHaveBeenCalled();
+  });
+
   it("campos que não cobrem as variáveis do texto são 422 e a Meta não é chamada", async () => {
     expect((await criar({ campos: { "1": "primeiro_nome", "2": "data" } })).status).toBe(422);
     expect((await criar({ campos: { "1": "inventado" } })).status).toBe(422);
@@ -178,9 +197,10 @@ describe("editar", () => {
   const editar = (extra: Record<string, unknown>) => post({ acao: "editar", ...base, ...extra });
 
   it("sem falar de campos, o mapa segue se as variáveis são as mesmas", async () => {
-    h.linhas = [linhaPronta()];
+    h.linhas = [linhaPronta({ display_name: "Lembrête" })];
     expect((await editar({ components: [body("Olá, {{1}}!", "Maria")] })).status).toBe(200);
     expect(linha()).toMatchObject({
+      display_name: "Lembrête",
       status: "PENDING",
       field_map: { corpo: "Olá, {{1}}!", campos: { "1": "primeiro_nome" } },
     });

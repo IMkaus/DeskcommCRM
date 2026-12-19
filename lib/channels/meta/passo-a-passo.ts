@@ -11,7 +11,7 @@ import {
 } from "@/lib/channels/template-conteudo";
 import { formatoDoMime } from "@/lib/channels/arquivo-do-modelo";
 
-import { slugDoNome } from "./apresentacao-do-modelo";
+import { nomeDaTela, slugDoNome } from "./apresentacao-do-modelo";
 import { paraMarcado, paraPosicional, type CamposDoModelo } from "./campos-do-modelo";
 import type { CategoriaDoPasso, ModeloPronto } from "./modelos-prontos";
 
@@ -51,6 +51,7 @@ export const doPronto = (m: ModeloPronto, atual: DadosDoPasso): DadosDoPasso => 
 /** Só para o que `cabeNoPassoAPasso` aprovou. */
 export function doModelo(m: {
   name: string;
+  nome?: string | null;
   language: string;
   category: string | null;
   components: unknown[];
@@ -59,7 +60,7 @@ export function doModelo(m: {
 }): DadosDoPasso {
   const f = paraFormulario(lerConteudo(m.components));
   return {
-    nome: m.name,
+    nome: nomeDaTela(m),
     idioma: m.language,
     categoria: m.category === "MARKETING" ? "MARKETING" : "UTILITY",
     texto: paraMarcado(f.corpo, m.campos ?? {}) ?? f.corpo,

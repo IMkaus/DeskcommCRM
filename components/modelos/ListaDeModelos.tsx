@@ -27,7 +27,7 @@ import {
   MOTIVOS_DA_RECUSA,
   NOME_DA_CATEGORIA,
   NOME_DO_ESTADO,
-  nomeLegivel,
+  nomeDaTela,
   podeEditar,
   PROXIMO_PASSO,
   type EstadoDoModelo,
@@ -70,7 +70,7 @@ export function ListaDeModelos({ podeAlterar }: { podeAlterar: boolean }) {
   const visiveis = todos.filter(
     (m) =>
       (!estado || estadoDoModelo(m.status) === estado) &&
-      (!termo || achavel(`${nomeLegivel(m.name)} ${m.name} ${lerConteudo(m.components).body ?? ""}`).includes(termo)),
+      (!termo || achavel(`${nomeDaTela(m)} ${m.name} ${lerConteudo(m.components).body ?? ""}`).includes(termo)),
   );
   const estados = (Object.keys(NOME_DO_ESTADO) as EstadoDoModelo[]).filter((e) =>
     todos.some((m) => estadoDoModelo(m.status) === e),
@@ -272,7 +272,7 @@ function CartaoDoModelo({
   return (
     <Card className="space-y-3 p-4" data-testid="modelo-cartao" data-modelo={m.name}>
       <div className="flex flex-wrap items-center gap-2">
-        <h2 className="min-w-0 break-words font-medium">{nomeLegivel(m.name)}</h2>
+        <h2 className="min-w-0 break-words font-medium">{nomeDaTela(m)}</h2>
         <Badge variant={COR_DO_ESTADO[estado]}>{t(NOME_DO_ESTADO[estado])}</Badge>
       </div>
 

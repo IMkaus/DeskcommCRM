@@ -1,6 +1,7 @@
 /**
  * A NOSSA PARTE do modelo: o que o CRM sabe e a Meta não devolve (a categoria
- * pedida, o mapa de campos e o arquivo do cabeçalho; migration 9800).
+ * pedida, o mapa de campos e o arquivo do cabeçalho, migration 9800; o nome como
+ * foi digitado, migration 9807).
  *
  * Grava logo depois do `ok` da Meta e ANTES do sincronizar, por três motivos:
  * se o sincronizar falhar, o modelo já está na lista e a pessoa não cria de
@@ -15,6 +16,7 @@ import type { Json } from "@/lib/database.types";
 import { numerosDoCorpo } from "../limites-do-modelo";
 import { arquivoDoCabecalho, caminhoNoStorage } from "../arquivo-do-modelo";
 import { lerConteudo } from "../template-conteudo";
+import { slugDoNome } from "./apresentacao-do-modelo";
 import { camposBatemComOCorpo, camposDoModelo, type CamposDoModelo } from "./campos-do-modelo";
 import { hashContract } from "./contract-hash";
 
@@ -48,7 +50,7 @@ const mapa = (components: unknown, campos: CamposDoModelo | null): Json =>
 export async function gravarModeloCriado(
   admin: SupabaseClient,
   alvo: Alvo,
-  m: { category: string; components: unknown[]; campos: CamposDoModelo | null },
+  m: { category: string; components: unknown[]; campos: CamposDoModelo | null; nome: string | null },
 ): Promise<void> {
   const agora = new Date().toISOString();
   const { error } = await admin.from("meta_templates").upsert(
@@ -60,6 +62,9 @@ export async function gravarModeloCriado(
       status: "PENDING",
       category: m.category,
       category_requested: m.category,
+      // Só vale o nome de que saiu o identificador: na página única dá para trocar
+      // o identificador depois, e a tela mostraria o nome de outro modelo.
+      display_name: m.nome && slugDoNome(m.nome) === alvo.name ? m.nome : null,
       // Recriar com o nome de um modelo apagado: nada do anterior vale.
       previous_category: null,
       category_changed_at: null,

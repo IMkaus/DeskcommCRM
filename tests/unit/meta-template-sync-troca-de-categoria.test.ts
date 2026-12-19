@@ -83,7 +83,7 @@ describe("syncTemplates — categoria trocada pela Meta", () => {
     });
     const linha = (db.escritas[1]!.valor as Record<string, unknown>[])[0]!;
     expect(linha.category).toBe("MARKETING");
-    for (const nossa of ["field_map", "category_requested", "header_media_path", "header_media_mime"]) {
+    for (const nossa of ["field_map", "category_requested", "display_name", "header_media_path", "header_media_mime"]) {
       expect(linha, nossa).not.toHaveProperty(nossa);
     }
   });

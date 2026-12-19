@@ -44,6 +44,7 @@ const modelo = (m: Record<string, unknown>) => ({
   slots: [],
   previews: [],
   savedValues: {},
+  nome: null,
   campos: null,
   categoriaAnterior: null,
   categoriaMudouEm: null,
@@ -101,6 +102,14 @@ describe("lista de modelos", () => {
     expect(within(recusado).getByText("O texto foi classificado como golpe pela Meta.")).toBeTruthy();
   });
 
+  it("⭐ mostra o nome como foi digitado, com acento", () => {
+    h.templates = [modelo({ name: "confirmacao_de_consulta", nome: "Confirmação de consulta", status: "APPROVED" })];
+    montar(<ListaDeModelos podeAlterar />);
+    expect(screen.getByRole("heading", { name: "Confirmação de consulta" })).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("Buscar"), { target: { value: "confirmacao" } });
+    expect(screen.getAllByTestId("modelo-cartao")).toHaveLength(1);
+  });
+
   it("quem não administra vê os modelos, mas não cria, edita nem apaga", () => {
     montar(<ListaDeModelos podeAlterar={false} />);
     expect(screen.getByText("Só quem administra a conta cria e altera modelos.")).toBeTruthy();
@@ -153,14 +162,14 @@ describe("passo a passo", () => {
     fireEvent.click(screen.getByTestId("modelo-seguir")); // → arquivo
     fireEvent.click(screen.getByTestId("modelo-seguir")); // → botões
     fireEvent.click(screen.getByTestId("modelo-seguir")); // → revisar
-    fireEvent.change(screen.getByTestId("modelo-nome"), { target: { value: "Confirmar consulta" } });
+    fireEvent.change(screen.getByTestId("modelo-nome"), { target: { value: "Confirmar consúlta" } });
     expect(screen.getByText("confirmar_consulta")).toBeTruthy();
     fireEvent.click(screen.getByTestId("modelo-enviar"));
 
     await waitFor(() => expect(h.post).toHaveBeenCalledTimes(1));
     const [url, corpo] = h.post.mock.calls[0]!;
     expect(url).toBe("/api/v1/channels/templates");
-    expect(corpo).toMatchObject({ acao: "criar", name: "confirmar_consulta", language: "pt_BR" });
+    expect(corpo).toMatchObject({ acao: "criar", name: "confirmar_consulta", nome: "Confirmar consúlta", language: "pt_BR" });
     const body = (corpo.components as { type: string; text: string }[]).find((c) => c.type === "BODY")!;
     expect(body.text).toContain("{{1}}");
     expect(body.text).not.toContain("[");

@@ -12008,6 +12008,7 @@ export type Database = {
           channel_session_id: string | null;
           components: NonNullable<Json>;
           contract_hash: string;
+          display_name: string | null;
           created_at: string;
           field_map: Json | null;
           header_media_mime: string | null;
@@ -12035,6 +12036,7 @@ export type Database = {
           channel_session_id?: string | null;
           components: NonNullable<Json>;
           contract_hash: string;
+          display_name: string | null;
           created_at?: string;
           field_map?: Json | null;
           header_media_mime?: string | null;
@@ -12061,6 +12063,7 @@ export type Database = {
           channel_session_id?: string | null;
           components?: NonNullable<Json>;
           contract_hash?: string;
+          display_name?: string | null;
           created_at?: string;
           field_map?: Json | null;
           header_media_mime?: string | null;

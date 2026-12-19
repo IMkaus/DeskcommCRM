@@ -4,7 +4,6 @@ import { redirect } from "next/navigation";
 import { EditorDeModelo } from "@/components/modelos/EditorDeModelo";
 import { requireAuth, resolveActiveOrg } from "@/lib/auth/server";
 import { ROLE_RANK } from "@/lib/auth/types";
-import { nomeLegivel } from "@/lib/channels/meta/apresentacao-do-modelo";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { supportWriteError } from "@/lib/impersonate/support";
 
@@ -24,10 +23,7 @@ export default async function EditarModeloPage({
   if (typeof name !== "string" || typeof language !== "string") redirect("/app/modelos");
   return (
     <div className="space-y-6 p-6">
-      <div>
-        <h1 className="text-2xl font-semibold tracking-tight">{traduzir("Editar modelo", user.idioma)}</h1>
-        <p className="break-words text-sm text-text-muted">{nomeLegivel(name)}</p>
-      </div>
+      <h1 className="text-2xl font-semibold tracking-tight">{traduzir("Editar modelo", user.idioma)}</h1>
       <EditorDeModelo alvo={{ name, language }} />
     </div>
   );

@@ -29,6 +29,11 @@ export function nomeLegivel(slug: string): string {
   return texto ? texto[0]!.toUpperCase() + texto.slice(1) : slug;
 }
 
+/** O nome que a tela mostra: o digitado aqui ou, sem ele, o da Meta em formato legível. */
+export function nomeDaTela(m: { name: string; nome?: string | null }): string {
+  return m.nome || nomeLegivel(m.name);
+}
+
 export type EstadoDoModelo =
   | "APPROVED"
   | "PENDING"

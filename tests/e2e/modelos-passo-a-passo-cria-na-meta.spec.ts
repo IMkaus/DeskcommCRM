@@ -178,13 +178,14 @@ test.describe("modelo pelo passo a passo chega à Meta", () => {
     // ─── 5. o banco guarda o mapa do campo ───────────────────────────────────
     const linha = await admin
       .from("meta_templates")
-      .select("status, category, field_map")
+      .select("status, category, field_map, display_name")
       .eq("organization_id", creds.org_id)
       .eq("name", NOME_NA_META)
       .single();
     expect(linha.error).toBeNull();
     expect(linha.data).toMatchObject({
       status: "PENDING",
+      display_name: NOME_NA_TELA,
       field_map: {
         corpo: "Olá {{1}}, sua consulta está confirmada para amanhã.",
         campos: { "1": "primeiro_nome" },
@@ -194,9 +195,7 @@ test.describe("modelo pelo passo a passo chega à Meta", () => {
     // ─── 6. a lista mostra o modelo em análise ───────────────────────────────
     await page.getByRole("link", { name: "Ver modelos" }).click();
     await page.waitForURL(/\/app\/modelos$/, { timeout: ESPERA });
-    const item = page.getByRole("listitem").filter({ hasText: NOME_NA_TELA.replace("ção", "cao") }).or(
-      page.getByRole("listitem").filter({ hasText: SUFIXO }),
-    );
+    const item = page.getByRole("listitem").filter({ hasText: NOME_NA_TELA });
     await expect(item.first()).toBeVisible({ timeout: ESPERA });
     await expect(item.first()).toContainText(/análise/i);
     await captura(page, "40-lista");
@@ -214,7 +213,7 @@ test.describe("modelo pelo passo a passo chega à Meta", () => {
     await atendente.getByRole("button", { name: "Entrar", exact: true }).click();
     await atendente.waitForURL(/\/app\//, { timeout: ESPERA });
     await atendente.goto("/app/modelos");
-    await expect(atendente.getByRole("listitem").filter({ hasText: SUFIXO }).first()).toBeVisible({ timeout: ESPERA });
+    await expect(atendente.getByRole("listitem").filter({ hasText: NOME_NA_TELA }).first()).toBeVisible({ timeout: ESPERA });
     for (const acao of ["Novo modelo", "Editar", "Apagar", "Conferir agora"]) {
       await expect(atendente.getByText(acao, { exact: true }), acao).toHaveCount(0);
     }

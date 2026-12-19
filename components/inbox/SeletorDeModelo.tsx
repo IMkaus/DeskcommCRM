@@ -11,7 +11,7 @@ import { apiClient } from "@/lib/api/client";
 import { motivoDaFalhaDaMensagem } from "@/lib/inbox/motivo-da-falha";
 import { fonteDeTemplates, rotaDeTemplates, type FonteDeTemplates } from "@/lib/channels/templates-fonte";
 import { renderTemplatePreview } from "@/lib/channels/meta/render-template";
-import { NOME_DA_CATEGORIA, categoriaConhecida, nomeLegivel } from "@/lib/channels/meta/apresentacao-do-modelo";
+import { NOME_DA_CATEGORIA, categoriaConhecida, nomeDaTela } from "@/lib/channels/meta/apresentacao-do-modelo";
 import {
   aprovado,
   camposDoEnvio,
@@ -213,7 +213,7 @@ export function SeletorDeModelo({
                   >
                     <span className="flex items-baseline justify-between gap-2">
                       <span className="text-sm font-medium">
-                        {nomeLegivel(m.name)}
+                        {nomeDaTela(m)}
                         {(nomes.get(m.name) ?? 0) > 1 && (
                           <span className="ml-1 font-normal text-muted-foreground">· {m.language}</span>
                         )}
@@ -248,7 +248,7 @@ export function SeletorDeModelo({
   return (
     <div className="flex min-h-0 flex-col gap-3">
       <div className="flex items-center justify-between gap-2">
-        <p className="text-sm font-medium">{nomeLegivel(escolhido.name)}</p>
+        <p className="text-sm font-medium">{nomeDaTela(escolhido)}</p>
         <Button type="button" variant="ghost" size="sm" disabled={desabilitado} onClick={() => mudar(null, {}, {})}>
           {t("Trocar modelo")}
         </Button>

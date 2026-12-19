@@ -248,7 +248,7 @@ describe("planSync — o que sumiu da Meta vira DISABLED, nunca DELETE", () => {
   });
 
   it("a linha do sync não carrega as colunas que só a tela grava — o upsert as apagaria", () => {
-    for (const coluna of ["field_map", "category_requested", "header_media_path", "header_media_mime", "status_event_at"]) {
+    for (const coluna of ["field_map", "category_requested", "display_name", "header_media_path", "header_media_mime", "status_event_at"]) {
       expect(row("hello_world")).not.toHaveProperty(coluna);
     }
   });

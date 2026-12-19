@@ -18,7 +18,6 @@ import { LIMITES_DO_MODELO, textoDoProblema } from "@/lib/channels/limites-do-mo
 import {
   EXPLICACAO_DA_CATEGORIA,
   NOME_DA_CATEGORIA,
-  nomeLegivel,
   slugDoNome,
 } from "@/lib/channels/meta/apresentacao-do-modelo";
 import { CAMPOS_DO_MODELO, campoNaPonta, paraPosicional, soEnvioIndividual } from "@/lib/channels/meta/campos-do-modelo";
@@ -388,7 +387,7 @@ export function PassoAPasso({
 
         {passo === "revisar" && editando && (
           <p className="text-sm text-text-muted">
-            <strong className="text-text">{nomeLegivel(dados.nome)}</strong> ·{" "}
+            <strong className="text-text">{dados.nome}</strong> ·{" "}
             {t("nome, idioma e categoria não mudam depois de criado.")}
           </p>
         )}
@@ -406,10 +405,11 @@ export function PassoAPasso({
                 onChange={(e) => mudar({ nome: e.target.value })}
                 aria-invalid={temErro}
                 aria-describedby={cn(`${id}-nome-ajuda`, descrito)}
+                maxLength={200}
                 data-testid="modelo-nome"
               />
               <p id={`${id}-nome-ajuda`} className="text-xs text-text-muted">
-                {t("Só a sua equipe vê. Na lista, ele aparece sem acentos.")}{" "}
+                {t("Só a sua equipe vê.")}{" "}
                 {slugDoNome(dados.nome) && (
                   <>
                     {t("Na Meta ele fica como")} <span className="break-all font-mono">{slugDoNome(dados.nome)}</span>

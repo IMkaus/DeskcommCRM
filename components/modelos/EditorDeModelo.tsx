@@ -36,7 +36,7 @@ import { ApiError } from "@/lib/api/types";
 import {
   cabeNoCrm,
   cabeNoPassoAPasso,
-  nomeLegivel,
+  nomeDaTela,
   podeEditar,
   slugDoNome,
 } from "@/lib/channels/meta/apresentacao-do-modelo";
@@ -237,6 +237,7 @@ function Editor({
         : {
             acao: "criar",
             name: slugDoNome(dados.nome),
+            nome: dados.nome.trim(),
             language: dados.idioma,
             category: dados.categoria,
             components,
@@ -250,7 +251,9 @@ function Editor({
     // criação ele ainda não existe: vai junto se o texto manteve os números.
     const { campos } = montarDoPasso(dados);
     const levaCampos = corpo.acao === "criar" && campos && camposBatemComOCorpo(corpo.components, campos);
-    pedir(levaCampos ? { ...corpo, campos } : corpo);
+    // O servidor descarta o nome se o identificador foi trocado na página.
+    const nome = corpo.acao === "criar" ? { nome: dados.nome.trim() } : {};
+    pedir({ ...corpo, ...(levaCampos ? { campos } : {}), ...nome });
   }
 
   if (pronto) {
@@ -278,6 +281,7 @@ function Editor({
 
   return (
     <>
+      {modelo && <p className="break-words text-sm text-text-muted">{nomeDaTela(modelo)}</p>}
       {pagina ? (
         <div className="space-y-4">
           <div className="flex flex-wrap items-center gap-3">
@@ -352,7 +356,7 @@ function Editor({
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>
-              {t("Salvar as mudanças?")} {modelo ? nomeLegivel(modelo.name) : ""}
+              {t("Salvar as mudanças?")} {modelo ? nomeDaTela(modelo) : ""}
             </AlertDialogTitle>
             <AlertDialogDescription>
               {t("Ao salvar, a Meta analisa de novo. Até aprovar, este modelo não pode ser enviado.")}{" "}

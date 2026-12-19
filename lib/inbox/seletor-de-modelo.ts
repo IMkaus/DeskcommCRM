@@ -7,7 +7,7 @@
  */
 import { lerConteudo } from "@/lib/channels/template-conteudo";
 import { CAMPOS_DO_MODELO, valorDoCampo, type CamposDoModelo } from "@/lib/channels/meta/campos-do-modelo";
-import { nomeLegivel } from "@/lib/channels/meta/apresentacao-do-modelo";
+import { nomeDaTela } from "@/lib/channels/meta/apresentacao-do-modelo";
 
 /** Um valor que o modelo exige no envio. Espelha `TemplateView['slots'][n]`. */
 export interface SlotDoModelo {
@@ -23,6 +23,8 @@ export interface SlotDoModelo {
 /** O modelo como a rota de modelos o devolve — só o que o seletor usa. */
 export interface ModeloDaConversa {
   name: string;
+  /** Como foi digitado no CRM; ausente ou `null` = derivar de `name`. */
+  nome?: string | null;
   language: string;
   status: string;
   category?: string | null;
@@ -153,7 +155,7 @@ export function filtrarModelos(lista: ModeloDaConversa[], busca: string): Modelo
   const termo = normal(busca.trim());
   if (!termo) return lista;
   return lista.filter((m) =>
-    [nomeLegivel(m.name), m.name, lerConteudo(m.components ?? []).body ?? ""].some((s) => normal(s).includes(termo)),
+    [nomeDaTela(m), m.name, lerConteudo(m.components ?? []).body ?? ""].some((s) => normal(s).includes(termo)),
   );
 }
 

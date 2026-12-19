@@ -22,6 +22,8 @@ export interface TemplatePreview {
 
 export interface TemplateView {
   name: string;
+  /** Como foi digitado no CRM. `null` = mostrar `name` em formato legível. */
+  nome: string | null;
   language: string;
   status: string;
   category: string | null;

@@ -65,6 +65,8 @@ export const runtime = "nodejs";
 /** Um template pronto para a tela: o que a Meta diz + o contrato derivado. */
 export interface TemplateView {
   name: string;
+  /** Como foi digitado aqui. `null` = criado fora do CRM: a tela deriva de `name`. */
+  nome: string | null;
   language: string;
   status: string;
   category: string | null;
@@ -216,7 +218,7 @@ export async function GET(): Promise<NextResponse> {
   const { data, error } = await admin
     .from("meta_templates")
     .select(
-      "name, language, status, category, rejected_reason, quality_score, parameter_format, contract_hash, components, synced_at, saved_values, channel_session_id, waba_id, field_map, previous_category, category_changed_at, header_media_path, header_media_mime",
+      "name, display_name, language, status, category, rejected_reason, quality_score, parameter_format, contract_hash, components, synced_at, saved_values, channel_session_id, waba_id, field_map, previous_category, category_changed_at, header_media_path, header_media_mime",
     )
     .eq("organization_id", r.orgId)
     .order("status")
@@ -238,6 +240,7 @@ export async function GET(): Promise<NextResponse> {
     });
     return {
       name: row.name,
+      nome: row.display_name,
       language: row.language,
       status: row.status,
       category: row.category,
@@ -308,6 +311,8 @@ const corpoSchema = z.discriminatedUnion("acao", [
   z.object({
     acao: z.literal("criar"),
     name: z.string().trim().min(1).max(512),
+    // O nome como foi digitado, só para a tela: a Meta recebe `name`.
+    nome: z.string().trim().max(200).nullish(),
     language: z.string().trim().min(2).max(15),
     category: z.enum(["AUTHENTICATION", "MARKETING", "UTILITY"]).default("UTILITY"),
     components: z.array(z.record(z.string(), z.unknown())).min(1).max(10),
@@ -513,9 +518,9 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
         requestId,
         metadata: { name: corpo.name, language: corpo.language },
       });
-      const { category, components, campos } = corpo;
+      const { category, components, campos, nome } = corpo;
       await semDerrubar("gravar o modelo novo", () =>
-        gravarModeloCriado(createAdminClient(), alvo(corpo), { category, components, campos: campos ?? null }),
+        gravarModeloCriado(createAdminClient(), alvo(corpo), { category, components, campos: campos ?? null, nome: nome || null }),
       );
     }
 
