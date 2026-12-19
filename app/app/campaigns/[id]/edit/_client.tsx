@@ -39,6 +39,7 @@ import { PreviaComValores } from "@/components/variaveis/PreviaComValores";
 import { SeletorDeVariavel } from "@/components/variaveis/SeletorDeVariavel";
 import { temAlgumCriterio, type FiltroDeAudiencia } from "@/lib/campanhas/audiencia";
 
+import { AvisoDoMaximo } from "../../_components/AvisoDoMaximo";
 import { ConteudoDoEmail } from "../../_components/ConteudoDoEmail";
 import {
   ModeloDaCampanha,
@@ -453,6 +454,7 @@ export function EditarCampanha({ id }: { id: string }) {
               {previa.data.excluidos > 0 ? ` · ${previa.data.excluidos} ${t("ficam de fora")}` : ""}
             </p>
           )}
+          {previa.data && <AvisoDoMaximo total={previa.data.total} limite={Number(limite) || 100} />}
           {previa.data?.truncado && (
             <p className="text-sm text-amber-600">
               {t(

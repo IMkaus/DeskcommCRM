@@ -470,7 +470,7 @@ test.describe("Campanhas — número oficial manda modelo aprovado", () => {
     });
 
     await page.getByRole("button", { name: "Iniciar envio" }).click();
-    await expect(page.getByText(/Envio rápido: sai tudo em cerca de 1 min\./)).toBeVisible();
+    await expect(page.getByText(/Leva cerca de 1 min\./)).toBeVisible();
     await page.screenshot({ path: path.join(EVIDENCIA, "06-envio-rapido-escolhido.png"), fullPage: true });
     await page.getByRole("button", { name: "Voltar" }).click();
   });
@@ -496,7 +496,7 @@ test.describe("Campanhas — número oficial manda modelo aprovado", () => {
     await page.getByRole("button", { name: "Preparar lista" }).click();
     await expect(page.getByRole("button", { name: "Iniciar envio" })).toBeVisible({ timeout: 60_000 });
     await page.getByRole("button", { name: "Iniciar envio" }).click();
-    await expect(page.getByText(/Envio rápido: sai tudo em cerca de 1 min\./)).toBeVisible();
+    await expect(page.getByText(/Leva cerca de 1 min\./)).toBeVisible();
     await page.getByRole("button", { name: "Confirmar" }).click();
     await expect
       .poll(async () => {

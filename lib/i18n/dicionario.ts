@@ -19947,8 +19947,17 @@ export const DICIONARIO: Traducoes = {
   "Contato do teste": { es: "Contacto de la prueba" },
   "contatos na lista": { es: "contactos en la lista" },
   "criada": { es: "creada" },
-  "Em branco, vale o ritmo do número (Conexões › Proteção de envio). O que você puser aqui só pode deixar mais devagar.": {
-    es: "En blanco, vale el ritmo del número (Conexiones › Protección de envío). Lo que pongas aquí solo puede hacerlo más lento.",
+  "Os limites abaixo são opcionais. Em branco, vale o ritmo do número (Conexões › Proteção de envio); preenchidos, só deixam o envio mais devagar.": {
+    es: "Los límites de abajo son opcionales. En blanco, vale el ritmo del número (Conexiones › Protección de envío); rellenados, solo hacen más lento el envío.",
+  },
+  "A lista parou no máximo de {n} contatos. Se houver mais gente neste público, ela não recebe: para incluir, aumente o máximo.": {
+    es: "La lista se detuvo en el máximo de {n} contactos. Si hay más gente en este público, no recibe: para incluirla, aumenta el máximo.",
+  },
+  "A lista parou no máximo de {n} contatos. Se houver mais gente neste público, ela não recebe: para incluir, duplique a campanha e aumente o máximo.": {
+    es: "La lista se detuvo en el máximo de {n} contactos. Si hay más gente en este público, no recibe: para incluirla, duplica la campaña y aumenta el máximo.",
+  },
+  "Calculando o tempo…": {
+    es: "Calculando el tiempo…",
   },
   "Entregues": { es: "Entregadas" },
   "Enviadas": { es: "Enviadas" },

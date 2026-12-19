@@ -43,6 +43,9 @@ export type DiagnosticoDaEspera =
   | { tipo: "conectado_sem_envio" }
   | null;
 
+/** Duas rodadas do agendador sem sair nada: aí sim há algo segurando. */
+const CARENCIA_DO_AVISO_MS = 120_000;
+
 /**
  * `null` = não há o que dizer: a campanha não está enviando, ou já saiu algo, ou
  * a tela ainda não sabe quais são os números. Diagnóstico em cima de pool vazio
@@ -55,6 +58,8 @@ export function oQueSegura(entrada: {
   pendentes: number;
   /** Já enviados (`contagem.enviados`): com algo na rua, a fila anda. */
   enviados: number;
+  /** Há quanto tempo começou; nulo = não se sabe. */
+  rodandoHaMs: number | null;
   numeros: readonly NumeroDaCampanhaParaDiagnostico[];
 }): DiagnosticoDaEspera {
   if (entrada.status !== "running" && entrada.status !== "scheduled") return null;
@@ -69,5 +74,8 @@ export function oQueSegura(entrada: {
   // Agendada com número no ar não está esperando o ritmo: está esperando o
   // horário (`promoverAgendadas` só a põe em `running` com `scheduled_at <= agora`).
   // O aviso de número caído acima vale para ela — avisa a tempo de reconectar.
-  return entrada.status === "running" ? { tipo: "conectado_sem_envio" } : null;
+  if (entrada.status !== "running") return null;
+  // Recém-iniciada está esperando a primeira rodada (1 por minuto), não o ritmo.
+  if (entrada.rodandoHaMs !== null && entrada.rodandoHaMs < CARENCIA_DO_AVISO_MS) return null;
+  return { tipo: "conectado_sem_envio" };
 }

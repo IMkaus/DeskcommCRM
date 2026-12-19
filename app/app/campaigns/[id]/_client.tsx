@@ -45,6 +45,7 @@ import { rotuloDoContato } from "@/lib/contacts/rotulo-do-contato";
 import { TEXTO_DA_EXCLUSAO } from "@/lib/campanhas/tipos";
 import { oQueSegura } from "@/lib/campanhas/o-que-segura";
 
+import { AvisoDoMaximo } from "../_components/AvisoDoMaximo";
 import { AvisoDeModoDeTeste } from "../_components/AvisoDeModoDeTeste";
 import { AvisoDeCobrancaDaMeta, TempoDaCampanha, duracaoLegivel } from "../_components/TempoDaCampanha";
 import { ModeloDaCampanhaNoDetalhe } from "../_components/ModeloDaCampanhaNoDetalhe";
@@ -193,7 +194,9 @@ export function DetalheDaCampanha({ id }: { id: string }) {
           <p className="text-sm">
             {confirmando === "iniciar"
               ? `${t("Começar a enviar para")} ${c.snapshot_eligible} ${c.snapshot_eligible === 1 ? t("pessoa?") : t("pessoas?")} ${
-                  c.velocidade === "transmissao"
+                  estimativa.isLoading
+                    ? t("Calculando o tempo…")
+                    : c.velocidade === "transmissao"
                     ? t("Broadcast: a lista inteira vai para o provedor de uma vez e sai em poucos minutos.")
                     : e?.tipo === "estimado"
                       ? t("Leva cerca de {tempo}.").replace("{tempo}", duracaoLegivel(e.minutos, t))
@@ -243,6 +246,10 @@ export function DetalheDaCampanha({ id }: { id: string }) {
         />
       )}
 
+      {c.status === "ready" && (
+        <AvisoDoMaximo total={c.snapshot_total} limite={Number(c.audience_filter.limite)} pronta />
+      )}
+
       <div className="grid gap-4 grid-cols-2 sm:grid-cols-3 lg:grid-cols-5">
         <Numero titulo={t("Na lista")} valor={c.snapshot_eligible} />
         <Numero titulo={t("Enviadas")} valor={m?.contagem.enviados ?? null} />
@@ -288,7 +295,7 @@ export function DetalheDaCampanha({ id }: { id: string }) {
             {m.contagem.pendentes} {t("ainda não enviadas")} · {m.contagem.falharam} {t("falharam")}{" "}
             · {m.contagem.optOut} {t("pediram para parar")}
           </p>
-          <OQueSeguraOEnvio campanha={c} metricas={m} />
+          <OQueSeguraOEnvio campanha={c} metricas={m} agora={metricas.dataUpdatedAt} />
         </Card>
       )}
 
@@ -559,9 +566,12 @@ function NumerosDaCampanha({ campanha }: { campanha: CampanhaDetalhada }) {
 function OQueSeguraOEnvio({
   campanha,
   metricas,
+  agora,
 }: {
   campanha: CampanhaDetalhada;
   metricas: Metricas;
+  /** Quando as métricas foram lidas: muda a cada leitura, e é ela que faz o aviso aparecer. */
+  agora: number;
 }) {
   const t = useT();
   const canais = useChannelSessions();
@@ -585,6 +595,7 @@ function OQueSeguraOEnvio({
     status: campanha.status,
     pendentes: metricas.contagem.pendentes,
     enviados: metricas.contagem.enviados,
+    rodandoHaMs: campanha.started_at ? agora - Date.parse(campanha.started_at) : null,
     numeros,
   });
   if (!espera) return null;
@@ -662,11 +673,6 @@ function RitmoDaCampanha({ campanha }: { campanha: CampanhaDetalhada }) {
     <Card className="space-y-4 p-4">
       <div>
         <h2 className="font-medium">{t("Ritmo desta campanha")}</h2>
-        <p className="text-sm text-muted-foreground">
-          {t(
-            "Em branco, vale o ritmo do número (Conexões › Proteção de envio). O que você puser aqui só pode deixar mais devagar.",
-          )}
-        </p>
       </div>
       <VelocidadeDaCampanha
         valor={velocidadeEfetiva}
@@ -678,6 +684,11 @@ function RitmoDaCampanha({ campanha }: { campanha: CampanhaDetalhada }) {
         ritmo={ritmo}
         onRitmoChange={setRitmo}
       />
+      <p className="text-sm text-muted-foreground">
+        {t(
+          "Os limites abaixo são opcionais. Em branco, vale o ritmo do número (Conexões › Proteção de envio); preenchidos, só deixam o envio mais devagar.",
+        )}
+      </p>
       {listaEntregue && (
         <p className="text-sm text-muted-foreground" data-testid="broadcast-entregue">
           {t("A lista já foi entregue ao provedor por broadcast. Para parar o envio, cancele a campanha.")}

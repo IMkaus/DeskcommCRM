@@ -42,6 +42,7 @@ const estado = vi.hoisted(() => ({
   erroDeMetricas: false,
   tentarMetricas: vi.fn(),
   estimativa: undefined as unknown,
+  calculando: false,
 }));
 
 const campanha = vi.hoisted(() => ({
@@ -106,7 +107,7 @@ vi.mock("@/hooks/campanhas/useCampanhas", () => ({
   useEditarCampanha: () => ({ mutate: vi.fn(), mutateAsync: vi.fn(), isPending: false }),
   useModelosDaCampanha: () => ({ data: undefined, isLoading: false }),
   useVendasDaCampanha: () => ({ isPending: true, isError: false }),
-  useEstimativaDaCampanha: () => ({ data: estado.estimativa }),
+  useEstimativaDaCampanha: () => ({ data: estado.estimativa, isLoading: estado.calculando }),
 }));
 vi.mock("@/hooks/channels/useChannelSessions", () => ({
   useChannelSessions: () => ({ data: [], isLoading: false }),
@@ -343,6 +344,28 @@ describe("F3.4b: tempo e cobrança da campanha oficial", () => {
     expect(aviso).toHaveTextContent("A Meta cobra cada mensagem direto no cartão cadastrado na conta do WhatsApp.");
     expect(aviso.textContent).not.toMatch(/R\$|US\$|\$|€/);
     expect(screen.getByText(/Leva cerca de 25 min\./)).toBeInTheDocument();
+  });
+
+  it("enquanto a estimativa não chega, a confirmação não arrisca um tempo", () => {
+    oficial();
+    estado.estimativa = undefined;
+    estado.calculando = true;
+    render(<DetalheDaCampanha id="c1" />);
+    fireEvent.click(screen.getByRole("button", { name: "Iniciar envio" }));
+    expect(screen.getByText(/Calculando o tempo…/)).toBeInTheDocument();
+    estado.calculando = false;
+    expect(screen.queryByText(/pode levar horas|sai tudo em cerca/)).toBeNull();
+  });
+
+  it("lista pronta no máximo de contatos avisa; abaixo dele, não", () => {
+    oficial();
+    campanha.data = { ...campanha.data, snapshot_total: 100, audience_filter: { limite: 100 } } as typeof original;
+    const { unmount } = render(<DetalheDaCampanha id="c1" />);
+    expect(screen.getByTestId("aviso-do-maximo")).toHaveTextContent("máximo de 100 contatos");
+    unmount();
+    campanha.data = { ...campanha.data, snapshot_total: 99 };
+    render(<DetalheDaCampanha id="c1" />);
+    expect(screen.queryByTestId("aviso-do-maximo")).toBeNull();
   });
 
   it("campanha de texto não mostra aviso de cobrança da Meta", () => {

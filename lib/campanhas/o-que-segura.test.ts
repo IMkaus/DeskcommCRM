@@ -16,7 +16,7 @@ const numero = (id: string, status: string | null) => ({
   status,
 });
 
-const BASE = { status: "running", pendentes: 8, enviados: 0 };
+const BASE = { status: "running", pendentes: 8, enviados: 0, rodandoHaMs: null };
 
 describe("o que segura o envio da campanha", () => {
   it("nenhum número WORKING: nomeia os números caídos, que é o caso do QR desconectado", () => {
@@ -33,6 +33,18 @@ describe("o que segura o envio da campanha", () => {
       numeros: [numero("a", "STOPPED"), numero("b", "WORKING")],
     });
     expect(r).toEqual({ tipo: "conectado_sem_envio" });
+  });
+
+  it("recém-iniciada não acusa o ritmo; depois de 2 minutos sem sair nada, acusa", () => {
+    const numeros = [numero("a", "WORKING")];
+    expect(oQueSegura({ ...BASE, rodandoHaMs: 119_999, numeros })).toBeNull();
+    expect(oQueSegura({ ...BASE, rodandoHaMs: 120_000, numeros })).toEqual({ tipo: "conectado_sem_envio" });
+  });
+
+  it("recém-iniciada com o número caído avisa na hora", () => {
+    expect(oQueSegura({ ...BASE, rodandoHaMs: 0, numeros: [numero("a", "STOPPED")] })?.tipo).toBe(
+      "sem_numero_conectado",
+    );
   });
 
   it("campanha que não está enviando não ganha diagnóstico", () => {

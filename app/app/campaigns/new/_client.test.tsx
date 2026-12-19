@@ -68,6 +68,14 @@ describe("prévia da nova campanha: o aviso do teto de 20.000", () => {
     expect(screen.getByText(AVISO)).toBeInTheDocument();
   });
 
+  it("a prévia bateu no máximo de 100 que já vem preenchido: avisa", () => {
+    previa.data.total = 100;
+    render(<NovaCampanha />);
+    expect(screen.getByTestId("aviso-do-maximo")).toHaveTextContent("máximo de 100 contatos");
+    fireEvent.change(screen.getByLabelText("Máximo de contatos nesta campanha"), { target: { value: "1200" } });
+    expect(screen.queryByTestId("aviso-do-maximo")).not.toBeInTheDocument();
+  });
+
   it("recorte inteiro: nenhum aviso — o campo não vira ruído", () => {
     render(<NovaCampanha />);
     expect(screen.queryByText(AVISO)).not.toBeInTheDocument();

@@ -41,6 +41,7 @@ import {
 } from "@/lib/campanhas/leva-da-planilha";
 import type { MidiaDaAbordagem } from "@/lib/prospecting/midia-da-abordagem";
 
+import { AvisoDoMaximo } from "../_components/AvisoDoMaximo";
 import { ConteudoDoEmail } from "../_components/ConteudoDoEmail";
 import {
   ModeloDaCampanha,
@@ -591,6 +592,7 @@ export function NovaCampanha({ emailLigado = false }: { emailLigado?: boolean })
             ))}
           </ul>
         )}
+        {previa.data && <AvisoDoMaximo total={previa.data.total} limite={Number(limite) || 100} />}
         {previa.data?.truncado && (
           <p className="text-sm text-amber-600">
             {t(
@@ -754,7 +756,7 @@ export function NovaCampanha({ emailLigado = false }: { emailLigado?: boolean })
         )}
         <p className="text-sm text-muted-foreground">
           {t(
-            "Em branco, vale o ritmo do número (Conexões › Proteção de envio). O que você puser aqui só pode deixar mais devagar.",
+            "Os limites abaixo são opcionais. Em branco, vale o ritmo do número (Conexões › Proteção de envio); preenchidos, só deixam o envio mais devagar.",
           )}
         </p>
         <div className="grid gap-4 sm:grid-cols-2">
