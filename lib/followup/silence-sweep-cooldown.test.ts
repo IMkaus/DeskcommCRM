@@ -16,6 +16,8 @@ import { runSilenceSweep, type SilenceSweepDb } from "./silence-sweep";
 function fakeDb(opts: {
   contatosEmCooldown: Set<string>;
   insert?: SilenceSweepDb["insertEnrollment"];
+  jaRodaram?: Set<string>;
+  pointer?: { reentry_pause_minutes?: number; max_enrollments_por_contato?: number };
 }): SilenceSweepDb {
   return {
     loadActiveSilencePointers: async () => [
@@ -25,6 +27,7 @@ function fakeDb(opts: {
         active_version_id: "v-1",
         threshold_minutes: 120,
         segments: [],
+        ...opts.pointer,
       },
     ],
     loadSilentContactIds: async () => ["contato-a", "contato-b"],
@@ -35,6 +38,10 @@ function fakeDb(opts: {
     loadContatosComInscricaoViva: async () => new Set<string>(),
     loadTriggerNode: async () => ({ id: "t-1", pedeAgente: false }),
     loadContactIdsEmCooldown: async () => opts.contatosEmCooldown,
+    ...(opts.jaRodaram
+      ? { jaRodouNesteSilencio: async (_o: string, _p: string, c: string) => opts.jaRodaram!.has(c) }
+      : {}),
+    loadContagemDeInscricoes: async () => new Map<string, number>(),
     insertEnrollment: opts.insert ?? (async () => ({ inserted: true })),
   };
 }
@@ -78,4 +85,28 @@ describe("runSilenceSweep — cooldown pós-conclusão", () => {
     expect(summary.enrolled).toBe(0);
     expect(insert).not.toHaveBeenCalled();
   });
+});
+
+/**
+ * Passado o cooldown, quem nunca respondeu recomeçava a sequência inteira.
+ * Visto em 19/12/2026 numa cópia da produção: dois contatos com a sequência já
+ * esgotada foram matriculados de novo na primeira varredura.
+ */
+describe("runSilenceSweep — um silêncio matricula uma vez", () => {
+  it("quem já passou pelo fluxo neste silêncio não recomeça, mesmo fora do cooldown", async () => {
+    const insert = vi.fn(async () => ({ inserted: true }));
+    const db = fakeDb({ contatosEmCooldown: new Set(), jaRodaram: new Set(["contato-a"]), insert });
+    const summary = await runSilenceSweep({ db, ...DEPS_BASE });
+    expect(summary.enrolled).toBe(1);
+    expect(summary.skipped_cooldown).toBe(1);
+    expect(insert).toHaveBeenCalledWith(expect.objectContaining({ contact_id: "contato-b" }));
+  });
+
+  it.each([{ reentry_pause_minutes: 60 }, { max_enrollments_por_contato: 3 }])(
+    "fluxo que configurou a própria repetição (%o) segue a configuração dele",
+    async (pointer) => {
+      const db = fakeDb({ contatosEmCooldown: new Set(), jaRodaram: new Set(["contato-a"]), pointer });
+      expect((await runSilenceSweep({ db, ...DEPS_BASE })).enrolled).toBe(2);
+    },
+  );
 });

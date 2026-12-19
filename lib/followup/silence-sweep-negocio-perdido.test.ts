@@ -133,3 +133,23 @@ describe("sweep de silêncio × negócio perdido", () => {
     expect(chamadas.some((c) => c.tabela === "crm_leads")).toBe(false);
   });
 });
+
+describe("sweep de silêncio × fluxo que já rodou", () => {
+  it.each([
+    [[{ id: "e1" }], true],
+    [[], false],
+  ])("pergunta ao banco por matrícula desde a última mensagem do contato (%o → %s)", async (linhas, esperado) => {
+    const { client, chamadas } = supabase({
+      conversations: { data: [conversa("calado")], error: null },
+      followup_enrollments: { data: linhas, error: null },
+    });
+    const db = createSupabaseSilenceSweepDb(client);
+    await db.loadSilentContactIds("org", CORTE, []);
+    expect(await db.jaRodouNesteSilencio!("org", "fluxo", "calado")).toBe(esperado);
+    expect(chamadas).toContainEqual({
+      tabela: "followup_enrollments",
+      metodo: "gte",
+      args: ["started_at", "2026-12-01T10:00:00.000Z"],
+    });
+  });
+});

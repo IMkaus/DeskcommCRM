@@ -164,6 +164,7 @@ import {
   type FollowupGateDb,
   type NoDeGatilho,
 } from "./agent-followup-gate";
+import { jaRodouNesteSilencio } from "./ja-rodou-neste-silencio";
 import { emPausaDeReentrada, type BaseDaPausa, type FatosDaReentrada } from "./pausa-de-reentrada";
 import { contatosQueORetornoSegura, folgaDepoisDoRetorno } from "./retorno-segura-o-fluxo";
 import { contatosQueSoResponderamAAutomacao, type CandidatoDoSilencio } from "./resposta-a-automacao";
@@ -312,6 +313,13 @@ export interface SilenceSweepDb {
    * continua tratado no insert: ele cobre a corrida, não o caso comum.
    */
   loadContatosComInscricaoViva(orgId: string, contactIds: string[]): Promise<Set<string>>;
+  /**
+   * Este fluxo já rodou para o contato desde a última mensagem dele? Só é
+   * perguntado quando o fluxo NÃO configura pausa nem teto de repetições: quem
+   * configura disse que quer repetir, e de quanto em quanto. Opcional como os
+   * demais; ausente = comportamento de sempre (falsos de teste).
+   */
+  jaRodouNesteSilencio?(orgId: string, pointerId: string, contactId: string): Promise<boolean>;
   /** Insere o enrollment nascendo no nó trigger; `inserted:false` = 23505 (já vivo nesse pointer) → skip. */
   insertEnrollment(input: {
     organization_id: string;
@@ -536,6 +544,17 @@ export async function runSilenceSweep(deps: SilenceSweepDeps): Promise<SilenceSw
             : await decidirAgente(pointer.organization_id, pointer.id, trigger.pedeAgente, canal);
         if (decisao.barrado) {
           summary.skipped_sem_agente_no_canal++;
+          continue;
+        }
+        // Um silêncio matricula UMA vez (29/11/2026). O cooldown acima só
+        // espaça: sem esta pergunta, quem nunca respondeu recomeçava a
+        // sequência inteira um limiar depois de terminá-la, para sempre.
+        if (
+          pausaMinutos === 0 &&
+          teto === 0 &&
+          (await db.jaRodouNesteSilencio?.(pointer.organization_id, pointer.id, contactId))
+        ) {
+          summary.skipped_cooldown++;
           continue;
         }
         const { inserted } = await db.insertEnrollment({
@@ -1025,6 +1044,17 @@ export function createSupabaseSilenceSweepDb(admin: SupabaseClient): SilenceSwee
         .gte("updated_at", cutoffIso);
       if (error) throw new Error(error.message);
       return new Set((data ?? []).map((row: { contact_id: string }) => row.contact_id));
+    },
+
+    async jaRodouNesteSilencio(orgId, pointerId, contactId) {
+      const inboundAt = ultimaMensagem.get(`${orgId}:${contactId}`);
+      if (inboundAt === undefined) return false;
+      return jaRodouNesteSilencio(admin, {
+        organizationId: orgId,
+        pointerId,
+        contactId,
+        ultimoInboundEm: new Date(inboundAt),
+      });
     },
 
     async insertEnrollment(input) {
