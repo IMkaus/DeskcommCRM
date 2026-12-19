@@ -255,6 +255,7 @@ export function useAcaoDeCampanha(id: string) {
     onSettled: () => {
       void qc.invalidateQueries({ queryKey: ["campanha", id] });
       void qc.invalidateQueries({ queryKey: ["campanha-metricas", id] });
+      void qc.invalidateQueries({ queryKey: ["campanha-estimativa", id] });
       void qc.invalidateQueries({ queryKey: ["campanha-destinatarios", id] });
       void qc.invalidateQueries({ queryKey: ["campanhas"] });
     },
@@ -298,6 +299,7 @@ export function useEditarCampanha(id: string) {
       void qc.invalidateQueries({ queryKey: ["campanha", id] });
       void qc.invalidateQueries({ queryKey: ["campanhas"] });
       void qc.invalidateQueries({ queryKey: ["campanha-vendas", id] });
+      void qc.invalidateQueries({ queryKey: ["campanha-estimativa", id] });
     },
     onError: (err) => showApiError(err),
   });
