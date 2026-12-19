@@ -1,5 +1,23 @@
 # Estado da sessão — WhatsApp oficial (17/12/2026, noite)
 
+## 19/12/2026, 04h15: VIRADA FEITA (ler antes do resto)
+
+- Produção (VPS) roda `scalium-app:62e002cbcf` e `scalium-worker:62e002cbcf`.
+  Banco no schema desta branch (até 9807), aplicado em 999 s com 0 erros
+  inesperados, igual ao ensaio. Parada de 03h43 a 04h15; nenhuma mensagem
+  chegou no período. Agendador com os mesmos 7 jobs.
+- Voltar atrás: `bash ~/scalium/ensaio-20261219/troca2.sh volta` (imagens
+  antigas no schema novo, provado no ensaio). Restaurar o banco
+  (`~/scalium/backup-20261219/pre.dump`) só o dono decide.
+- O ensaio pegou a regra `ja-rodou-neste-silencio` perdida no porte: dois
+  contatos seriam matriculados de novo. Portada em 62e002cbcf.
+- Suíte: 4.831 arquivos em duas metades; reprovações só de ambiente
+  (Windows ou contêiner sem git) e de higiene de documentação/e2e
+  (`evidencia-citada`, `e2e-contexto-proprio`).
+- Features: 23/26. Faltam F3.1 e E2E (carga 183 s x 150 s) e F0.2 (dono).
+- Aberto: `leitura do retrato passou de 2000 ms` nos crons (segue o caminho
+  normal, sem efeito no envio).
+
 Arquivo de passagem: se a sessão cair, a próxima começa por aqui. Atualizado a
 cada marco. A fonte das features é
 `docs/superpowers/plans/2026-12-14-whatsapp-oficial.features.json`; a spec é
