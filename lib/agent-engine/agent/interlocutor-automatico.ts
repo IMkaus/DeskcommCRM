@@ -58,7 +58,7 @@
  * incidente continua barrado sem depender disso: o menu do banco repetido três
  * vezes já dá `repeticao` + `menu`.
  *
- * As cinco famílias, cada uma ancorada num sinal que o autor da issue mediu:
+ * As cinco primeiras famílias, cada uma ancorada num sinal que o autor da issue mediu:
  *
  *  - `menu` — menu numerado de três itens ou mais (`1 - …`, `2 - …`, `3 - …`) ou
  *    instrução de ESCOLHA ("digite 1", "responda com 2") — ver `ehMenuNumerado`;
@@ -78,6 +78,20 @@
  *    o pingue-pongue já instalado, o retrato do incidente. Corrobora pistas
  *    (soma 1) e aparece no veredito, mas NÃO conta para as duas famílias —
  *    ver a nota acima, que é o falso positivo do #4714.
+ *
+ * ## A outra ponta é uma assistente virtual moderna (19/12/2026)
+ *
+ * Assistente com IA não manda menu nem repete texto: varia a frase e responde no
+ * mesmo ritmo. Medido em produção, duas trocaram despedidas por 16 minutos só com
+ * `cadencia` acesa. Dois sinais cobrem isso, e os DOIS exigem `cadencia` (3+
+ * rodadas em ≤ 30 s), por isso bastam sem a segunda família estrutural:
+ *
+ *  - `despedida` — 3+ rodadas rápidas em que o contato SÓ se despede ou agradece,
+ *    e a última mensagem também é despedida. Se ela traz assunto, a IA responde;
+ *  - `apresentacao` — o contato se apresentou como assistente virtual.
+ *
+ * O silêncio é o MESMO dos outros sinais, sem prazo: com prazo, a conversa sairia
+ * da fila de espera e perderia o botão "Devolver ao automático".
  *
  * ## Cadência: a resposta à IA, nunca a rajada (#1044)
  *
@@ -224,7 +238,45 @@ export const MINIMO_DO_MOLDE_DA_IA = 3;
 /** Tamanho máximo da diferença de comprimento dentro de um mesmo molde. */
 const TOLERANCIA_DE_TAMANHO_NO_MOLDE = 0.35;
 
-export type FamiliaDePista = 'menu' | 'repeticao' | 'molde' | 'cadencia' | 'molde_da_ia';
+export type FamiliaDePista =
+  | 'menu'
+  | 'repeticao'
+  | 'molde'
+  | 'cadencia'
+  | 'molde_da_ia'
+  | 'despedida'
+  | 'apresentacao';
+
+/** O contato anuncia que encerrou — basta a frase, o resto da mensagem é cortesia. */
+const ANUNCIO_DE_ENCERRAMENTO =
+  /\b(?:vou encerrar|encerrando|encerrado)\b.{0,30}\bpor aqui\b/;
+
+/** Fórmulas de despedida e agradecimento, já normalizadas (sem acento, minúsculas). */
+const FORMULAS_DE_DESPEDIDA =
+  /\b(?:(?:muito )?obrigad[oa]|valeu|de nada|por nada|imagina|disponha|igualmente|ate (?:mais|logo|breve|a proxima)|tchau|abracos?|tudo de bom|sucesso|boas festas|feliz natal|feliz ano novo|(?:tenha )?(?:um |uma )?(?:bom|boa|otim[oa]|excelente) (?:dia|tarde|noite|semana|fim de semana|final de semana))\b/g;
+
+/** Palavras que acompanham a cortesia sem trazer assunto ("pra você também"). */
+const ACOMPANHA_DESPEDIDA = /\b(?:pra|para|por|a|o|e|voces?|vcs?|tambem|tudo|ai|muito)\b/g;
+
+/**
+ * "Sou a Bia, assistente virtual…": entre o "sou" e o cargo cabe só o nome. "Sou
+ * a Maria, queria uma atendente virtual" é o lead querendo comprar uma.
+ */
+const APRESENTACAO_DE_ASSISTENTE =
+  /(?<!\bnao )\b(?:sou|aqui e) (?:[ao] )?(?:[a-z]+, ?)?(?:(?:[ao]|uma?|sua|seu) )?(?:(?:assistente|atendente) virtual|inteligencia artificial)\b/;
+
+/**
+ * A mensagem SÓ se despede ou agradece? Pergunta, número, link ou qualquer palavra
+ * que sobre é assunto: "Sim, obrigada" responde algo.
+ */
+export function ehSoDespedida(texto: string): boolean {
+  const t = normalizarMensagem(texto);
+  if (/[?\d]|https?:/.test(t)) return false;
+  if (ANUNCIO_DE_ENCERRAMENTO.test(t)) return true;
+  const semFormulas = t.replace(FORMULAS_DE_DESPEDIDA, ' ');
+  if (semFormulas === t) return false;
+  return !/[a-z]/.test(semFormulas.replace(ACOMPANHA_DESPEDIDA, ' '));
+}
 
 /** Uma linha da amostra — só o que a régua lê. */
 export interface MensagemDaAmostra {
@@ -424,6 +476,29 @@ export function avaliarInterlocutor(
     for (const indices of respostasRapidasPorRodada.values()) {
       indices.forEach((i) => suspeitas.add(i));
     }
+
+    // ── assistente virtual moderna: só com a cadência já provada acima, e com a
+    // última mensagem também em segundos — quem volta horas depois é atendido ──
+    const ultima = recebidas.length - 1;
+    const ultimaFoiRapida =
+      [...respostasRapidasPorRodada.values()].at(-1)?.includes(ultima) ?? false;
+    const soDespedida = (i: number) => ehSoDespedida(recebidas[i]?.body ?? '');
+    const rodadasDeDespedida = [...respostasRapidasPorRodada.values()].filter((indices) =>
+      indices.every(soDespedida),
+    );
+    if (
+      ultimaFoiRapida &&
+      rodadasDeDespedida.length >= MINIMO_DE_CADENCIA &&
+      soDespedida(ultima)
+    ) {
+      familias.add('despedida');
+    }
+    if (
+      ultimaFoiRapida &&
+      recebidas.some((m) => APRESENTACAO_DE_ASSISTENTE.test(normalizarMensagem(m.body ?? '')))
+    ) {
+      familias.add('apresentacao');
+    }
   }
 
   let pistas = suspeitas.size;
@@ -468,9 +543,15 @@ export function interlocutorEhAutomatico(quadro: {
   // "cadência + um pedido em lista" e "abertura fixa + a mesma pergunta 3x"
   // não calam mais ninguém.
   const estruturais = quadro.familias.filter(
-    (f) => f !== 'cadencia' && f !== 'molde_da_ia',
+    (f) => f === 'menu' || f === 'repeticao' || f === 'molde',
   );
-  return quadro.pistas >= MINIMO_DE_PISTAS && estruturais.length >= MINIMO_DE_FAMILIAS;
+  // `despedida` e `apresentacao` já nascem de 3+ rodadas rápidas: cada uma basta.
+  return (
+    quadro.pistas >= MINIMO_DE_PISTAS &&
+    (estruturais.length >= MINIMO_DE_FAMILIAS ||
+      quadro.familias.includes('despedida') ||
+      quadro.familias.includes('apresentacao'))
+  );
 }
 
 /**
@@ -582,7 +663,8 @@ export const interlocutorAutomaticoGate: Gate = {
       // continua sendo um robô, então o veredito não mudaria.
       reason:
         'do outro lado parece um ATENDIMENTO AUTOMÁTICO: as mensagens recebidas têm menu ' +
-        'numerado, repetição, o mesmo molde ou resposta em segundos a cada mensagem da IA. ' +
+        'numerado, repetição, o mesmo molde, uma assistente virtual se apresentando ou só ' +
+        'despedidas em segundos a cada mensagem da IA. ' +
         'Não responda e não reescreva ' +
         'esta mensagem — a conversa foi marcada para uma pessoa conferir. Encerre o turno.',
       detail: {

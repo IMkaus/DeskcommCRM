@@ -780,3 +780,131 @@ describe("volta ao automático (#4714)", () => {
     expect(send).toHaveBeenCalledTimes(1);
   });
 });
+
+describe("outra assistente virtual do outro lado", () => {
+  // Medido em 19/12/2026: a assistente da clínica respondia a cada despedida da
+  // IA em 21-26 s, com texto curto e variado. Nada de menu, repetição ou molde:
+  // só `cadencia` disparava, e as duas trocaram "até mais" por 16 minutos.
+  const em = (segundos: number) => new Date(COMECO.getTime() + segundos * 1000);
+
+  /** Alterna IA → contato, com `espera` segundos até cada resposta do contato. */
+  function rodadas(pares: [string, string][], espera = 22): MensagemDaAmostra[] {
+    return pares.flatMap(([ia, contato], i) => [
+      respostaDaIa(ia, em(i * 70)),
+      recebida(contato, em(i * 70 + espera)),
+    ]);
+  }
+
+  const DESPEDIDAS: [string, string][] = [
+    ["Tranquilo, agradeço o retorno. Sucesso!", "Obrigada, igualmente! Tenha um ótimo dia."],
+    ["Um ótimo dia para vocês também.", "Obrigada, bom dia pra você!"],
+    ["Bom dia para vocês também.", "Obrigada, até mais!"],
+  ];
+
+  it("três despedidas seguidas em segundos → veta na terceira, não antes", async () => {
+    expect(interlocutorEhAutomatico(avaliarInterlocutor(rodadas(DESPEDIDAS.slice(0, 2))))).toBe(false);
+
+    const b = bancada({ amostra: rodadas(DESPEDIDAS) });
+    expect(avaliarInterlocutor(b.amostra).familias).toEqual(["cadencia", "despedida"]);
+    const { resultado, send } = tentaEnviar(b, em(200), "Até mais!");
+    const r = await resultado;
+    expect(r.status).toBe("vetoed");
+    if (r.status !== "vetoed") throw new Error("inalcançável");
+    expect(r.code).toBe(CODIGO_DO_INTERLOCUTOR_AUTOMATICO);
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it("despedida longa que anuncia o encerramento também conta", () => {
+    const quadro = avaliarInterlocutor(
+      rodadas([
+        ["Desculpe a confusão.", "Sem problemas, João! Vou encerrar os contatos por aqui. Até mais e boa semana! 👍"],
+        ["Certo, obrigado.", "Fechado, João! Respeito total. Vou encerrar tudo por aqui."],
+        ["Combinado.", "Imagina, sem incômodo nenhum! Vou encerrar os contatos por aqui como pediu."],
+      ]),
+    );
+    expect(interlocutorEhAutomatico(quadro)).toBe(true);
+  });
+
+  it("se a última mensagem volta ao assunto, a IA responde", () => {
+    const quadro = avaliarInterlocutor(
+      rodadas([...DESPEDIDAS, ["Até mais!", "Ah, esqueci: vocês abrem no sábado?"]]),
+    );
+    expect(interlocutorEhAutomatico(quadro)).toBe(false);
+  });
+
+  it("gente agradecendo no ritmo de gente, ou em rajada, não é robô", () => {
+    expect(interlocutorEhAutomatico(avaliarInterlocutor(rodadas(DESPEDIDAS, 50)))).toBe(false);
+    expect(
+      interlocutorEhAutomatico(
+        avaliarInterlocutor([
+          respostaDaIa("Agendado para quinta às 10h.", em(0)),
+          recebida("obrigada!", em(5)),
+          recebida("até quinta", em(9)),
+          recebida("bom dia pra você", em(14)),
+        ]),
+      ),
+    ).toBe(false);
+  });
+
+  it("agradecimento junto de resposta de verdade não é despedida", () => {
+    const quadro = avaliarInterlocutor(
+      rodadas([
+        ["Prefere manhã ou tarde?", "Manhã, obrigada"],
+        ["Qual o seu nome completo?", "Maria Souza Lima, obrigada"],
+        ["Posso confirmar quinta?", "Sim, obrigada!"],
+      ]),
+    );
+    expect(quadro.familias).toEqual(["cadencia"]);
+    expect(interlocutorEhAutomatico(quadro)).toBe(false);
+  });
+
+  const COM_APRESENTACAO: [string, string][] = [
+    ["Bom dia! Aqui é a Lia.", "Olá! Sou a Bia, assistente virtual da Clínica Sol. Como posso ajudar?"],
+    ["Quero falar com o responsável.", "Posso encaminhar o seu recado. Sobre qual assunto seria?"],
+    ["Sobre atendimento no WhatsApp.", "Entendi. A equipe analisa e retorna se tiver interesse."],
+  ];
+
+  it("quem se apresenta como assistente virtual e responde em segundos → veta", () => {
+    const quadro = avaliarInterlocutor(rodadas(COM_APRESENTACAO));
+    expect(quadro.familias).toEqual(["cadencia", "apresentacao"]);
+    expect(interlocutorEhAutomatico(quadro)).toBe(true);
+  });
+
+  it("saudação automática e depois uma pessoa respondendo no tempo dela → não veta", () => {
+    expect(interlocutorEhAutomatico(avaliarInterlocutor(rodadas(COM_APRESENTACAO, 60)))).toBe(false);
+  });
+
+  it("cliente que pergunta sobre assistente virtual não está se apresentando", () => {
+    const quadro = avaliarInterlocutor(
+      rodadas([
+        ["Como posso ajudar?", "vocês fazem assistente virtual pra clínica?"],
+        ["Fazemos sim.", "quero uma assistente virtual igual a essa"],
+        ["Qual o seu nicho?", "odontologia"],
+      ]),
+    );
+    expect(quadro.familias).toEqual(["cadencia"]);
+  });
+
+  it("quem volta no dia seguinte é atendido, mesmo com as pistas de ontem na amostra", () => {
+    for (const cena of [DESPEDIDAS, COM_APRESENTACAO]) {
+      for (const volta of ["Bom dia", "Quero agendar uma avaliação"]) {
+        const quadro = avaliarInterlocutor([...rodadas(cena), recebida(volta, em(13 * 3600))]);
+        expect(interlocutorEhAutomatico(quadro), volta).toBe(false);
+      }
+    }
+  });
+
+  it("lead que se identifica e quer comprar uma assistente não é uma", () => {
+    for (const frase of [
+      "Sou a Maria, queria uma atendente virtual pra minha clínica",
+      "Sou dono de clínica e quero inteligência artificial no atendimento",
+      "Aqui é o João, tenho interesse em inteligência artificial",
+      "Não sou assistente virtual não, pode falar",
+    ]) {
+      const quadro = avaliarInterlocutor(
+        rodadas([["Oi!", frase], ["Qual a cidade?", "campinas"], ["E o nicho?", "odontologia"]]),
+      );
+      expect(quadro.familias, frase).toEqual(["cadencia"]);
+    }
+  });
+});
