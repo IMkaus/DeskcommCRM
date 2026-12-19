@@ -355,9 +355,10 @@ test.describe("WhatsApp oficial de ponta a ponta", () => {
 
     await test.step("campanha com o modelo, o objetivo, o aviso de cobrança e o tempo", async () => {
       await page.goto("/app/campaigns/new");
-      await page.locator("#nome").fill(`Jornada oficial ${SUFIXO}`);
       await page.locator("#canal").selectOption(SESSAO);
       await expect(page.getByTestId("modelo-da-campanha")).toBeVisible({ timeout: ESPERA });
+      // Só agora: digitado antes de a página hidratar, o nome se perde.
+      await page.locator("#nome").fill(`Jornada oficial ${SUFIXO}`);
       await page.locator("#modelo").selectOption(`${NOME_NA_META}|pt_BR`);
       const origem = page.getByLabel("Origem: {{1}}", { exact: true });
       await origem.selectOption("contact_first_name");
@@ -529,9 +530,10 @@ test.describe("WhatsApp oficial de ponta a ponta", () => {
     }
     await loginComoAdmin(page, lerCreds());
     await page.goto("/app/campaigns/new");
-    await page.locator("#nome").fill(`Carga oficial ${SUFIXO}`);
     await page.locator("#canal").selectOption(SESSAO);
     await expect(page.getByTestId("modelo-da-campanha")).toBeVisible({ timeout: ESPERA });
+    // Só agora: digitado antes de a página hidratar, o nome se perde.
+    await page.locator("#nome").fill(`Carga oficial ${SUFIXO}`);
     await page.locator("#modelo").selectOption(`${NOME_NA_META}|pt_BR`);
     await page.getByLabel("Origem: {{1}}", { exact: true }).selectOption("contact_first_name");
     await page.getByLabel("Com alguma destas etiquetas").fill(ETIQUETA_DA_CARGA);
