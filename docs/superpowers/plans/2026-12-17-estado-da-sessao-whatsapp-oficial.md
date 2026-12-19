@@ -10,6 +10,10 @@
   caixa de entrada aberta.
 - F3.1 e E2E provadas: 1.200 em 141,1 s, três casos na mesma rodada. 25/26.
   Falta só F0.2 (número real, do dono), com o app da Meta e os 2 vídeos.
+- Uso pesado medido (telas recarregadas sem parar por ~2 min, 1 usuário):
+  ~1.000 chamadas/min, banco ~50% ocupado, picos de 1 a 1,6 s, volta a ~250 ms
+  em segundos. Próximo ganho: `user_organizations` (241 leituras e 8,6 s em
+  1 min; cada rota relê o vínculo do usuário). Mexe em autenticação: L3.
 - Melhorias apontadas pelas revisões, sem urgência (código herdado):
   1. `piso-ocioso.ts`: o teto de 2 s não cancela a consulta no banco
      (falta `statement_timeout`) e o estouro só vira `console.warn`.
