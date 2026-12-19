@@ -160,9 +160,13 @@ const metaConfirma = (page: Page, wamid: string, para: string, status: "delivere
         status,
         timestamp: String(Math.floor(Date.now() / 1000)),
         recipient_id: para,
-        ...(status === "delivered"
-          ? { pricing: { billable: true, pricing_model: "PMP", category: "marketing", type: "regular" } }
-          : {}),
+        // A leitura traz OUTRA categoria de propósito: vale a primeira gravada (F3.6).
+        pricing: {
+          billable: true,
+          pricing_model: "PMP",
+          category: status === "delivered" ? "marketing" : "utility",
+          type: "regular",
+        },
       },
     ],
   });
@@ -338,6 +342,15 @@ test.describe("WhatsApp oficial de ponta a ponta", () => {
         text: { body: "Pode, quinta às 15h. Reservei para você." },
       });
       await captura(page, "21-cliente-respondeu-texto-livre");
+
+      // Com a janela aberta, o modelo continua à mão: agora pelo "+".
+      await page.getByRole("button", { name: /anexar/i }).first().click();
+      await page.getByRole("button", { name: "Enviar modelo", exact: true }).click();
+      const seletor = page.getByRole("dialog", { name: "Enviar modelo" });
+      await expect(seletor.getByText(new RegExp(SUFIXO)).first()).toBeVisible({ timeout: ESPERA });
+      await captura(page, "22-modelo-pelo-mais-com-janela-aberta");
+      await page.keyboard.press("Escape");
+      await expect(seletor).toHaveCount(0);
     });
 
     await test.step("campanha com o modelo, o objetivo, o aviso de cobrança e o tempo", async () => {
@@ -407,6 +420,13 @@ test.describe("WhatsApp oficial de ponta a ponta", () => {
           { timeout: ESPERA },
         )
         .toEqual([3, true, true]);
+      const cobradas = await admin
+        .from("messages")
+        .select("pricing_category")
+        .eq("metadata->>campaign_id", campanhaId)
+        .eq("direction", "outbound");
+      expect(cobradas.error).toBeNull();
+      expect(cobradas.data?.map((m) => m.pricing_category)).toEqual(["marketing", "marketing", "marketing"]);
 
       const etapa = await admin
         .from("crm_stages")
@@ -461,6 +481,7 @@ test.describe("WhatsApp oficial de ponta a ponta", () => {
 
     await test.step("o cliente não alcança o custo da Meta", async () => {
       await page.goto("/admin/meta/custos");
+      await expect(page).toHaveURL(/\/admin\/forbidden/);
       await expect(page.getByRole("heading", { name: "Custo da Meta" })).toHaveCount(0);
       await expect(page.getByTestId("total-do-periodo")).toHaveCount(0);
       await captura(page, "50-custo-fechado-para-a-empresa");

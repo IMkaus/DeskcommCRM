@@ -155,11 +155,12 @@ describe("F2.7 · o histórico do app entra sem acordar ninguém", () => {
     expect(eventos.rows.map((r) => r.event_type), "o histórico importado emitiu evento").toEqual([]);
 
     const conv = await pool.query(
-      "select status, last_inbound_at from public.conversations where id = $1 and organization_id = $2",
+      "select status, last_inbound_at, unread_count_for_assignee from public.conversations where id = $1 and organization_id = $2",
       [conversation, GOV_ORG],
     );
     expect(conv.rows[0].status, "o histórico reabriu a conversa").toBe("closed");
     expect(conv.rows[0].last_inbound_at, "o histórico abriu a janela de 24 h").toBeNull();
+    expect(conv.rows[0].unread_count_for_assignee, "o histórico virou mensagem não lida").toBe(0);
 
     const repetida = await comoServiceRole((c) =>
       c

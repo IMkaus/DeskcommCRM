@@ -9,7 +9,8 @@
  *   escolhida e o nome em formato de máquina;
  * - o banco guarda o mapa do campo (`field_map`), que é o que depois preenche
  *   "Nome do cliente" sozinho no seletor da conversa;
- * - a lista mostra o modelo novo, em análise.
+ * - a lista mostra o modelo novo, em análise;
+ * - quem atende vê esse modelo e nenhum botão de mexer nele.
  *
  * Só roda com o servidor apontado para o receptor local da Graph (ambiente do
  * `next start`), por isso fica em `FORA_DO_CI`:
@@ -131,7 +132,7 @@ test.describe("modelo pelo passo a passo chega à Meta", () => {
     if (receptor) await new Promise<void>((ok) => receptor!.close(() => ok()));
   });
 
-  test("começa do zero, põe o nome pelo botão, envia e aparece em análise", async ({ page }) => {
+  test("começa do zero, põe o nome pelo botão, envia e aparece em análise", async ({ page, browser }) => {
     test.setTimeout(300_000);
     creds = { ...creds, ...(await loginComoAdmin(page, creds)) };
     await page.goto("/app/modelos/novo");
@@ -199,5 +200,25 @@ test.describe("modelo pelo passo a passo chega à Meta", () => {
     await expect(item.first()).toBeVisible({ timeout: ESPERA });
     await expect(item.first()).toContainText(/análise/i);
     await captura(page, "40-lista");
+
+    // ─── 7. quem atende lê, e só lê ──────────────────────────────────────────
+    // Controle: o administrador TEM os botões que o atendente não pode ver.
+    await expect(page.getByText("Novo modelo", { exact: true }).first()).toBeVisible();
+    const contexto = await browser.newContext();
+    const atendente = await contexto.newPage();
+    const usuario = creds.users.agent;
+    expect(usuario?.email, "sem `users.agent` em .e2e-creds.json").toBeTruthy();
+    await atendente.goto("/login");
+    await atendente.locator("#email").fill(usuario!.email);
+    await atendente.locator("#password").fill(creds.password);
+    await atendente.getByRole("button", { name: "Entrar", exact: true }).click();
+    await atendente.waitForURL(/\/app\//, { timeout: ESPERA });
+    await atendente.goto("/app/modelos");
+    await expect(atendente.getByRole("listitem").filter({ hasText: SUFIXO }).first()).toBeVisible({ timeout: ESPERA });
+    for (const acao of ["Novo modelo", "Editar", "Apagar", "Conferir agora"]) {
+      await expect(atendente.getByText(acao, { exact: true }), acao).toHaveCount(0);
+    }
+    await captura(atendente, "50-lista-do-atendente");
+    await contexto.close();
   });
 });

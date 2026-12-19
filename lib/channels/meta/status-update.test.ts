@@ -138,6 +138,11 @@ describe("statusUpdate: o pricing da Meta é gravado uma vez (F3.6)", () => {
     expect(u).toMatchObject({ pricing_type: "regular", pricing_category: "marketing" });
   });
 
+  it("pricing que só chega no delivered é gravado junto com a entrega", () => {
+    const u = statusUpdate(evento({ status: "delivered", pricing: PRICING }), AGORA, { pricing_type: null, delivered_at: null });
+    expect(u).toMatchObject({ delivered_at: AGORA, pricing_type: "regular", pricing_category: "marketing" });
+  });
+
   it("delivered com pricing depois do sent: grava a entrega e NÃO toca o pricing", () => {
     const u = statusUpdate(
       evento({ status: "delivered", pricing: { ...PRICING, category: "utility" } }),

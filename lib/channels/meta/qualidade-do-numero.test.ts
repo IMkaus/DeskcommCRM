@@ -9,6 +9,7 @@ import {
   limiteDaOrganizacao,
   numerosOficiaisDaOrganizacao,
   qualidadeParaATela,
+  todosOsNumerosVermelhos,
 } from "./qualidade-do-numero";
 
 describe("lerQualidade (F3.2)", () => {
@@ -189,6 +190,22 @@ describe("qualidadeParaATela", () => {
   it("ilimitado não vira número", async () => {
     const { admin } = adminFalso({ meta_quality_rating: "GREEN", meta_messaging_limit: "TIER_UNLIMITED" });
     expect(await qualidadeParaATela(admin, "org", "s1")).toEqual({ nota: "GREEN", limite: null, ilimitado: true });
+  });
+});
+
+describe("todosOsNumerosVermelhos", () => {
+  const VERMELHO = { oficial: true, qualidade: "RED" };
+  const casos: Array<[string, unknown[], boolean]> = [
+    ["dois vermelhos", [VERMELHO, VERMELHO], true],
+    ["um vermelho e um amarelo", [VERMELHO, { oficial: true, qualidade: "YELLOW" }], false],
+    ["um vermelho e um de qualidade desconhecida", [VERMELHO, { oficial: true, qualidade: null }], false],
+    ["um vermelho e um número por QR", [VERMELHO, { oficial: false }], false],
+    ["nenhum número", [], false],
+  ];
+  it.each(casos)("%s → %s", async (_nome, qualidades, esperado) => {
+    const conferir = async (_a: unknown, alvo: { sessionId: string }) => qualidades[Number(alvo.sessionId)];
+    const numeros = qualidades.map((_, i) => String(i));
+    expect(await todosOsNumerosVermelhos({} as never, "org-1", numeros, new Date(), conferir as never)).toBe(esperado);
   });
 });
 

@@ -466,6 +466,8 @@ describe('sendMessageHandler — os 6 desfechos do envio', () => {
     const linha = msg as unknown as { status: string; error_message: string };
     expect(linha.status).toBe('failed');
     expect(linha.error_message).toMatch(/template_missing/);
+    // A linha que falhou diz QUAL modelo era: sem isto a tela mostra só "falhou".
+    expect(msg).toMatchObject({ template_name: 'nao_existe', template_language: 'pt_BR' });
     expect(fetchMock).not.toHaveBeenCalled();
   });
 

@@ -225,11 +225,11 @@ describe("aplicarSaidaDaCoexistencia", () => {
     expect(origem).toBe("empurrao");
   });
 
-  it("a reentrega do mesmo evento não escreve de novo", async () => {
-    const linhas = [sessao({ status: "FAILED", status_reason: "meta_conta:PARTNER_REMOVED" })];
+  it.each(["PARTNER_REMOVED", "ACCOUNT_OFFBOARDED"] as const)("a reentrega de %s não escreve de novo", async (evento) => {
+    const linhas = [sessao({ status: "FAILED", status_reason: `meta_conta:${evento}` })];
     const { banco, updates } = bancoFalso(linhas);
     await aplicarSaidaDaCoexistencia(banco as never, alvo(), {
-      evento: "PARTNER_REMOVED",
+      evento,
       phoneNumber: "5511999990001",
     });
     expect(updates).toHaveLength(0);
