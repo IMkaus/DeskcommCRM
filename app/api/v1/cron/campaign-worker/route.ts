@@ -7,8 +7,9 @@
  * mesmo critério de `asaas-reconcile` e `attendant-heartbeat`, e o que
  * `tests/unit/cron-audita-so-quando-ha-efeito.test.ts` varre no AST.
  *
- * No máximo uma mensagem por NÚMERO por rodada: o ritmo é o produto, e quem
- * dispara em rajada queima o número. Ver o cabeçalho de `lib/campanhas/rodada.ts`.
+ * Na campanha gradual, no máximo uma mensagem por NÚMERO por rodada: o ritmo é o
+ * produto, e disparo em rajada queima o número por QR. A rápida (só com modelo
+ * aprovado) manda várias, no ritmo da campanha. Ver o cabeçalho de `lib/campanhas/rodada.ts`.
  *
  * NOTA DE DEPLOY: não há `vercel.json` neste repo (self-host). O agendamento
  * vive no serviço `scheduler` do `docker-compose.prod.yml`

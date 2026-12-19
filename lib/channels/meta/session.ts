@@ -91,10 +91,12 @@ export async function metaSessionForOrg(
       .eq("provider", CHANNEL_PROVIDER_META)
       .order("created_at", { ascending: true })
       .limit(1);
-  const { data } = await queryTolerantToMissingArchived(
+  const { data, error } = await queryTolerantToMissingArchived(
     () => base().is(ARCHIVED_AT, null).maybeSingle(),
     () => base().maybeSingle(),
   );
+  // Banco fora do ar não é "sem conexão oficial": a tela mandaria conectar de novo.
+  if (error) throw new Error(`channel_sessions: ${error.message}`);
 
   if (!data) return null;
   return {

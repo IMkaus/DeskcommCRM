@@ -36,7 +36,8 @@
  * pausou por falha da plataforma (`pausada:`), a janela fechou ou o teto da
  * campanha chegou (`ritmo:`), o número saiu do ar (`canal:`), o provedor pediu
  * para desacelerar (`limite:` — o destinatário volta para a fila) ou a reserva
- * deu erro de banco, ou a organização parou. Insistir nesses casos só repetiria
+ * deu erro de banco, ou a organização parou, ou vieram falhas demais em
+ * seguida (`falhasSeguidas`, que pausa a campanha). Insistir nesses casos só repetiria
  * o veto a cada envio. Também para quando alguém pausa ou cancela a campanha
  * pela tela: a pergunta é refeita antes de cada início.
  */
@@ -66,6 +67,12 @@ export const RAJADA = {
    * tem teto de `prazoDeUmEnvioMs`, e 53 + 15 cabe na trava de 90 s.
    */
   prazoDaRodadaMs: 53_000,
+  /**
+   * Falhas SEGUIDAS, sem nenhum envio bom no meio, que param a rajada e pausam a
+   * campanha: com a plataforma fora do ar, a lista inteira viraria falha — e
+   * destinatário falho não volta para a fila.
+   */
+  falhasSeguidasQueParam: 5,
   /** Envio sem resposta neste tempo devolve a vaga e fica sem desfecho (não é reenviado). */
   prazoDeUmEnvioMs: 15_000,
 } as const;
@@ -157,6 +164,8 @@ export interface DesfechoDeUm {
 /** O desfecho da rajada inteira: a soma dos envios e todos os números por onde ela falou. */
 export interface DesfechoDaRajada extends DesfechoDeUm {
   numeros: string[];
+  /** Parou por `RAJADA.falhasSeguidasQueParam`: quem chama pausa a campanha. */
+  falhasSeguidas: boolean;
 }
 
 export interface DependenciasDaRajada<T> {
@@ -196,6 +205,9 @@ const chavePadrao = (alvo: unknown): string =>
 // sem confirmação, e o resgate os encerra sem reenviar — a queda gastaria a lista.
 const PARA_A_RAJADA = /^(pausada:|ritmo:|canal:|limite:|erro_na_reserva|org_nao_operante|sem_desfecho)/;
 
+/** O envio saiu daqui e não deu certo, ou não teve resposta. Veto e espera não contam. */
+const FALHOU = /^(enviado:failed|falhou|sem_desfecho)/;
+
 /** O desfecho vale para os envios seguintes também — a rajada não insiste. */
 export function desfechoParaARajada(detalhe: string): boolean {
   return PARA_A_RAJADA.test(detalhe);
@@ -205,12 +217,13 @@ export async function rodarEmRajada<T>(
   dep: DependenciasDaRajada<T>,
   config: ConfigDaRajada,
 ): Promise<DesfechoDaRajada> {
-  const total: DesfechoDaRajada = { enviadas: 0, pulados: 0, concluidas: 0, detalhe: "", numeros: [] };
+  const total: DesfechoDaRajada = { enviadas: 0, pulados: 0, concluidas: 0, detalhe: "", numeros: [], falhasSeguidas: false };
   const numeros = new Set<string>();
   const motivos = new Map<string, number>();
   const chave = dep.chave ?? chavePadrao;
   let ultimoDetalhe: string | null = null;
   let parada: string | null = null;
+  let seguidas = 0;
   const noPrazo = () => dep.agora() < config.prazoAte;
 
   const somar = (r: DesfechoDeUm) => {
@@ -221,6 +234,12 @@ export async function rodarEmRajada<T>(
     motivos.set(k, (motivos.get(k) ?? 0) + 1);
     ultimoDetalhe = r.detalhe;
     if (r.numero) numeros.add(r.numero);
+    if (r.enviadas > 0) seguidas = 0;
+    else if (FALHOU.test(r.detalhe)) seguidas += 1;
+    if (seguidas >= RAJADA.falhasSeguidasQueParam) {
+      total.falhasSeguidas = true;
+      parada ??= "falhas_seguidas";
+    }
   };
 
   // O ritmo da campanha é uma porta só dela; entre rodadas, o primeiro início
@@ -245,7 +264,14 @@ export async function rodarEmRajada<T>(
       // `ja_reservado`.
       // Pede também quantos estão em voo: os ainda não reservados voltam na
       // busca e saem pelo filtro, sem encolher o lote.
-      const lote = (await dep.buscarLote(config.tamanhoDoLote + emVoo.size)).filter((a) => !emVoo.has(chave(a)));
+      let lote: T[];
+      try {
+        lote = (await dep.buscarLote(config.tamanhoDoLote + emVoo.size)).filter((a) => !emVoo.has(chave(a)));
+      } catch (err) {
+        // Sobe como a exceção de um envio: só depois dos em voo.
+        erroDoEnvio ??= { err };
+        break;
+      }
       if (lote.length === 0) {
         if (emVoo.size > 0) {
           await Promise.race(emVoo.values());

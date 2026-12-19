@@ -282,3 +282,41 @@ describe("Meta fora do ar (F3.1)", () => {
     expect(r.enviadas).toBe(0);
   });
 });
+
+describe("rodarEmRajada — falhas seguidas", () => {
+  const falha: DesfechoDeUm = { enviadas: 0, pulados: 0, concluidas: 0, detalhe: "enviado:failed:principal" };
+
+  it("⭐ para na 5ª falha seguida e diz por quê", async () => {
+    const c = cenario({ pendentes: 100, duracaoMs: 10 });
+    let n = 0;
+    const r = await rodar(rodarEmRajada({ ...c.dep, enviarUm: async (id) => (n++, await c.dep.enviarUm(id), falha) }, config(60)));
+    expect(n).toBe(5);
+    expect(r.falhasSeguidas).toBe(true);
+  });
+
+  it("controle: um envio bom no meio zera a conta", async () => {
+    const c = cenario({ pendentes: 20, duracaoMs: 10 });
+    let n = 0;
+    const r = await rodar(
+      rodarEmRajada(
+        {
+          ...c.dep,
+          enviarUm: async (id) => {
+            const bom = await c.dep.enviarUm(id);
+            return ++n % 4 === 0 ? bom : falha;
+          },
+        },
+        config(60),
+      ),
+    );
+    expect(n).toBe(20);
+    expect(r.falhasSeguidas).toBe(false);
+  });
+
+  it("⭐ plataforma muda: os em voo sem desfecho também contam", async () => {
+    const c = cenario({ pendentes: 100, duracaoMs: 10 });
+    const r = await rodar(rodarEmRajada({ ...c.dep, enviarUm: () => new Promise<DesfechoDeUm>(() => {}) }, config(60)));
+    expect(r.detalhe).toContain("sem_desfecho");
+    expect(r.falhasSeguidas).toBe(true);
+  });
+});

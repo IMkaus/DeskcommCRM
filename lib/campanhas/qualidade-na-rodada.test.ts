@@ -19,6 +19,8 @@ const mundo = vi.hoisted(() => ({
   ledger: new Map<string, Date[]>(),
   envios: [] as string[],
   amarelos: [] as string[],
+  graphForaDoAr: false,
+  leituraQuebrada: "",
 }));
 
 vi.mock("@/lib/logger", () => ({ logger: { info: () => undefined, warn: () => undefined, error: () => undefined } }));
@@ -57,11 +59,12 @@ vi.mock("@/lib/atendimento/origem", () => ({
 vi.mock("@/app/api/v1/messages/_handler", () => ({
   sendMessageHandler: async (_admin: unknown, ctx: { serviceBoundary: { conversation_id: string } }) => {
     mundo.envios.push(ctx.serviceBoundary.conversation_id);
+    if (mundo.graphForaDoAr) return { id: `msg-${mundo.envios.length}`, status: "failed", error_code: "send_failed", error_message: "fetch failed" };
     return { id: `msg-${mundo.envios.length}`, status: "queued" };
   },
 }));
 
-import { rodarUmaRodadaDeCampanha } from "@/lib/campanhas/rodada";
+import { NUMEROS_POR_RODADA, rodarUmaRodadaDeCampanha } from "@/lib/campanhas/rodada";
 
 type Linha = Record<string, unknown>;
 
@@ -73,6 +76,7 @@ function fakeAdmin(tabelas: Record<string, Linha[]>) {
     let limite = Infinity;
     let patch: Linha | null = null;
     const resolver = () => {
+      if (mundo.leituraQuebrada === tabela && !patch) return { data: null, error: { message: "timeout" }, count: null };
       const linhas = (tabelas[tabela] ?? []).filter((l) => filtros.every((f) => f(l))).slice(0, limite);
       if (patch) for (const l of linhas) Object.assign(l, patch);
       return { data: linhas, error: null, count: linhas.length };
@@ -85,7 +89,9 @@ function fakeAdmin(tabelas: Record<string, Linha[]>) {
             case "then":
               return (ok: (v: unknown) => unknown) => Promise.resolve(resolver()).then(ok);
             case "maybeSingle":
-              return async () => ({ data: resolver().data[0] ?? null, error: null });
+              return async () => ({ data: resolver().data?.[0] ?? null, error: null });
+            case "insert":
+              return (l: Linha) => ((tabelas[tabela] ??= []).push(l), b);
             case "update":
               return (p: Linha) => ((patch = p), b);
             case "eq":
@@ -184,6 +190,8 @@ beforeEach(() => {
   mundo.ledger.clear();
   mundo.envios.length = 0;
   mundo.amarelos.length = 0;
+  mundo.graphForaDoAr = false;
+  mundo.leituraQuebrada = "";
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(AGORA);
 });
@@ -282,5 +290,135 @@ describe("F3.2: o freio do limite de 24 h", () => {
     await rodarUmaRodadaDeCampanha(fakeAdmin(tabelas), AGORA, { contexto: contexto({}, freio) });
     expect(mundo.envios).toEqual(["conv:tom:V"]);
     expect(freio.usados).toBe(250);
+  });
+});
+
+describe("F3.2: campanha parada no limite da Meta não toma a vez das outras", () => {
+  const freioPorOrg = (cheias: string[]): ContextoDaRodada => {
+    const base = contexto({});
+    return {
+      ...base,
+      freio: async (org) => ({ usados: cheias.includes(org) ? 250 : 0, limite: 250, presumido: false }),
+    };
+  };
+
+  it("⭐ NUMEROS_POR_RODADA campanhas no limite: a seguinte, de outra organização, envia na mesma rodada", async () => {
+    const paradas = Array.from({ length: NUMEROS_POR_RODADA }, (_, i) =>
+      campanha(`camp-${i}`, `N${i}`, { velocidade: "rapida", organization_id: "org-cheia" }),
+    );
+    const tabelas = {
+      campaigns: [...paradas, campanha("camp-livre", "L", { velocidade: "rapida", started_at: "2026-10-20T12:00:00.000Z" })],
+      campaign_recipients: [
+        ...paradas.map((c, i) => pendente(`r-${i}`, String(c.id), `c${i}`)),
+        pendente("r-livre", "camp-livre", "livre"),
+      ],
+      campaign_channel_sessions: [],
+      channel_sessions: [
+        ...paradas.map((_, i) => ({ ...oficial(`N${i}`), organization_id: "org-cheia" })),
+        oficial("L"),
+      ],
+    };
+    const r = await rodarUmaRodadaDeCampanha(fakeAdmin(tabelas), AGORA, { contexto: freioPorOrg(["org-cheia"]) });
+    expect(mundo.envios).toEqual(["conv:livre:L"]);
+    // Conjunto: o dublê ignora o cursor e devolve a mesma página outra vez.
+    expect(new Set(r.detalhe.match(/camp-\d:ritmo:limite_meta/g)).size).toBe(NUMEROS_POR_RODADA);
+  });
+
+  it("no limite e sem ninguém pendente, a campanha CONCLUI em vez de esperar o saldo voltar", async () => {
+    const tabelas = {
+      campaigns: [campanha("camp-r", "V", { velocidade: "rapida" })],
+      campaign_recipients: [{ ...pendente("r-1", "camp-r", "ana"), status: "sent" }],
+      campaign_channel_sessions: [],
+      channel_sessions: [oficial("V")],
+    };
+    const r = await rodarUmaRodadaDeCampanha(fakeAdmin(tabelas), AGORA, { contexto: freioPorOrg(["org-1"]) });
+    expect(r.concluidas).toBe(1);
+    expect(tabelas.campaigns[0]!.status).toBe("completed");
+  });
+
+  it("controle: com um número por QR no rodízio, o limite da Meta não barra a campanha", async () => {
+    const tabelas = {
+      campaigns: [campanha("camp-m", "V", { velocidade: "rapida" })],
+      campaign_recipients: [pendente("r-m", "camp-m", "mia")],
+      campaign_channel_sessions: [{ organization_id: "org-1", campaign_id: "camp-m", channel_session_id: "Q" }],
+      channel_sessions: [{ ...oficial("V"), status: "STOPPED" }, { ...oficial("Q"), provider: "por-qr-do-teste" }],
+    };
+    await rodarUmaRodadaDeCampanha(fakeAdmin(tabelas), AGORA, { contexto: freioPorOrg(["org-1"]) });
+    expect(mundo.envios).toEqual(["conv:mia:Q"]);
+  });
+
+  it("⭐ o freio que lança erro derruba só a campanha dele, não a rodada", async () => {
+    const tabelas = {
+      campaigns: [
+        campanha("camp-ruim", "R", { velocidade: "rapida", organization_id: "org-ruim" }),
+        campanha("camp-boa", "L", { velocidade: "rapida", started_at: "2026-10-20T12:00:00.000Z" }),
+      ],
+      campaign_recipients: [pendente("r-1", "camp-ruim", "ana"), pendente("r-2", "camp-boa", "bia")],
+      campaign_channel_sessions: [],
+      channel_sessions: [{ ...oficial("R"), organization_id: "org-ruim" }, oficial("L")],
+    };
+    const base = contexto({});
+    const ctx: ContextoDaRodada = {
+      ...base,
+      freio: async (org) => {
+        if (org === "org-ruim") throw new Error("banco piscou");
+        return { usados: 0, limite: 250, presumido: false };
+      },
+    };
+    const r = await rodarUmaRodadaDeCampanha(fakeAdmin(tabelas), AGORA, { contexto: ctx });
+    expect(mundo.envios).toEqual(["conv:bia:L"]);
+    expect(r.detalhe).toContain("camp-rui:erro");
+  });
+
+  it("⭐ a leitura compartilhada da rodada avisa UMA vez por número amarelo", async () => {
+    const amarela = { oficial: true as const, qualidade: "YELLOW" as const, limite: 250, fonte: "graph" as const };
+    const ctx: ContextoDaRodada = { ...contexto({}), qualidade: async () => amarela };
+    const tabelas = {
+      campaigns: [campanha("camp-r", "V", { velocidade: "rapida" })],
+      campaign_recipients: ["a", "b", "c"].map((c, i) => pendente(`r-${i}`, "camp-r", c)),
+      campaign_channel_sessions: [],
+      channel_sessions: [oficial("V")],
+    };
+    await rodarUmaRodadaDeCampanha(fakeAdmin(tabelas), AGORA, { contexto: ctx });
+    expect(mundo.envios).toHaveLength(3);
+    expect(mundo.amarelos).toEqual(["V"]);
+  });
+});
+
+describe("a plataforma fora do ar não gasta a lista", () => {
+  it("⭐ falhas seguidas PAUSAM a campanha com o motivo; quem não foi tentado continua na fila", async () => {
+    mundo.graphForaDoAr = true;
+    const tabelas = {
+      campaigns: [campanha("camp-r", "V", { velocidade: "rapida", ritmo_por_minuto: 600 })],
+      campaign_recipients: Array.from({ length: 40 }, (_, i) => pendente(`r-${i}`, "camp-r", `c${i}`)),
+      campaign_channel_sessions: [],
+      channel_sessions: [oficial("V")],
+    };
+    const r = await rodarUmaRodadaDeCampanha(fakeAdmin(tabelas), AGORA, { contexto: contexto({}) });
+    expect(mundo.envios.length).toBeLessThanOrEqual(8);
+    expect(tabelas.campaigns[0]).toMatchObject({ status: "paused", failure_code: "falhas_seguidas" });
+    expect(r.detalhe).toContain("pausada:falhas_seguidas");
+    // A campanha para sozinha: a Central conta, uma vez, qual e por quê.
+    const avisos = (tabelas as Record<string, Linha[]>).agent_inbox_items ?? [];
+    expect(avisos).toHaveLength(1);
+    expect(avisos[0]).toMatchObject({ organization_id: "org-1", kind: "channel_number_alert", ref_id: "V" });
+    expect(String(avisos[0]!.body)).toContain("camp-r");
+    expect(tabelas.campaign_recipients.filter((l) => l.status === "pending").length).toBeGreaterThanOrEqual(32);
+  });
+});
+
+describe("leitura da fila que falha não conclui a campanha", () => {
+  it.each(["rapida", "gradual"])("⭐ %s: com gente na fila e o banco piscando, segue em andamento", async (velocidade) => {
+    mundo.leituraQuebrada = "campaign_recipients";
+    const tabelas = {
+      campaigns: [campanha("camp-r", "V", { velocidade })],
+      campaign_recipients: [pendente("r-1", "camp-r", "ana")],
+      campaign_channel_sessions: [],
+      channel_sessions: [oficial("V")],
+    };
+    const r = await rodarUmaRodadaDeCampanha(fakeAdmin(tabelas), AGORA, { contexto: contexto({}) });
+    expect(tabelas.campaigns[0]!.status).toBe("running");
+    expect(r.concluidas).toBe(0);
+    expect(r.detalhe).toContain("camp-r:erro");
   });
 });

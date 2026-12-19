@@ -18,7 +18,8 @@ export function fraseDaOrigemDaCampanha(nome: string, objetivo: string | null): 
  * A campanha cuja mensagem está no atendimento CORRENTE desta conversa (o mesmo
  * critério do histórico para saída: `sent_at >= service_started_at`, que o F4.1
  * fez valer com o relógio do banco). As duas rotas de envio carimbam
- * `metadata.source='campaign'` e `campaign_id`. Sem campanha, `undefined`.
+ * `metadata.source='campaign'` e `campaign_id`. A que falhou não chegou à pessoa:
+ * não conta. Sem campanha, `undefined`.
  */
 export async function origemDaCampanha(
   db: Queryable,
@@ -32,6 +33,7 @@ export async function origemDaCampanha(
        join campaigns c on c.organization_id = m.organization_id and c.id::text = m.metadata->>'campaign_id'
       where m.organization_id = $1 and m.conversation_id = $2
         and m.direction = 'outbound' and m.metadata->>'source' = 'campaign'
+        and m.status is distinct from 'failed'
         and m.sent_at >= cv.service_started_at
       order by m.sent_at desc, m.id desc
       limit 1`,

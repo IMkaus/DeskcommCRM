@@ -81,6 +81,8 @@ export interface CampanhaCarregada {
   velocidade: VelocidadeDaCampanha;
   /** Migration 9805 (F3.1): mensagens por minuto da rápida; nulo = o padrão do despacho. */
   ritmo_por_minuto: number | null;
+  /** Prazo, em dias, para uma venda contar como da campanha. */
+  atribuicao_dias: number;
   /** Migration 9806 (F4.2). */
   objetivo_para_agente: string | null;
   /** Migration 0712: o id da transmissão no provedor, depois que a lista foi entregue. */
@@ -116,7 +118,7 @@ const COLUNAS =
   "pipeline_id, stage_id, agent_id, " +
   "intervalo_segundos, intervalo_max_segundos, janela_inicio_hora, janela_fim_hora, teto_diario, teto_horario, " +
   "message_mode, email_subject, provider_template_name, provider_template_language, " +
-  "provider_template_variables, velocidade, ritmo_por_minuto, provider_broadcast_id, split_messages, " +
+  "provider_template_variables, velocidade, ritmo_por_minuto, atribuicao_dias, provider_broadcast_id, split_messages, " +
   "midia_storage_path, midia_media_mime, midia_media_size_bytes, objetivo_para_agente";
 
 export async function carregarCampanha(
@@ -592,6 +594,10 @@ export async function duplicarAcao(
       teto_diario: c.teto_diario,
       teto_horario: c.teto_horario,
       velocidade: c.velocidade,
+      // Sem o ritmo a cópia cairia no padrão do despacho (360/min): a campanha
+      // de 20 por minuto sairia 18 vezes mais rápido do que a pessoa escolheu.
+      ritmo_por_minuto: c.ritmo_por_minuto,
+      atribuicao_dias: c.atribuicao_dias,
       split_messages: c.split_messages,
       objetivo_para_agente: c.objetivo_para_agente,
       created_by: autorId,

@@ -338,7 +338,11 @@ export async function rodarUmaRodadaDeCampanha(
     if (falhaDaBusca) {
       // Sem isto a falha virava "nada_a_fazer": indistinguível de rodada vazia.
       logger.warn("[campanha] busca das campanhas em andamento falhou", { motivo: falhaDaBusca.message });
-      return { ...VAZIA, promovidas, resgatados, detalhe: "busca_falhou" };
+      // Na segunda página em diante já pode haver rajada no ar: a rodada espera
+      // por ela e conta o que saiu, e o cursor da varredura fica como estava.
+      await Promise.all(rajadas);
+      total.detalhe = [...detalhes, "busca_falhou"].join(" ");
+      return total;
     }
     // `as unknown as`: a lista de colunas é montada por concatenação, e o tipo
     // gerado do PostgREST só sabe inferir literal — o mesmo caminho que
@@ -372,16 +376,35 @@ export async function rodarUmaRodadaDeCampanha(
       // que sai pelo vinculado e matava de fome a 6ª em diante.
       if (principaisOcupados.size >= NUMEROS_POR_RODADA) break;
 
-      if (emRajada(campanha)) {
-        // Parada no próprio ritmo (janela fechada, teto do dia), a rápida não
-        // manda nada nesta rodada: não toma a trava nem segura o número — a
-        // mesma régua da gradual (`ocupaONumero`, #3102). Conferir só depois da
-        // reserva seria tarde: as campanhas seguintes do número já teriam passado.
-        const { doRitmo } = await ritmoDaCampanhaAgora(admin, campanha, agora);
-        if (!doRitmo.pode) {
-          detalhes.push(`${campanha.id.slice(0, 8)}:ritmo:${doRitmo.motivo}`);
+      try {
+        // Parada no próprio ritmo (janela fechada, teto do dia) ou no limite de
+        // 24 h da Meta, a rápida não manda nada nesta rodada: não toma a trava
+        // nem segura o número — a mesma régua da gradual (`ocupaONumero`, #3102).
+        // Segue pelo caminho da gradual, que devolve o motivo da espera e
+        // conclui a campanha que já não tem ninguém na fila. Conferir só depois
+        // da reserva seria tarde: as campanhas seguintes já teriam passado.
+        const emRajadaAgora =
+          emRajada(campanha) &&
+          (await ritmoDaCampanhaAgora(admin, campanha, agora)).doRitmo.pode &&
+          !(await noLimiteDaMeta(admin, campanha, contexto));
+        if (!emRajadaAgora) {
+          const r = emTransmissao(campanha)
+            ? await rodarCampanhaEmTransmissao(admin, campanha, agora)
+            : await rodarUmaCampanha(admin, campanha, agora, usadosPor(null), contexto);
+          total.enviadas += r.enviadas;
+          total.pulados += r.pulados;
+          total.concluidas += r.concluidas;
+          detalhes.push(`${campanha.id.slice(0, 8)}:${r.detalhe}`);
+          if (ocupaONumero(r)) principaisOcupados.add(campanha.channel_session_id);
+          // O número que FALOU nesta rodada, que no rodízio pode não ser o principal
+          // (#3112): sem isto, outra campanha que divide o vinculado mandava por ele
+          // de novo no mesmo tique. A rajada fala em vários envios, e pode ter saído
+          // por mais de um número: entram todos.
+          for (const numero of numerosQueAFalaUsou(r)) numerosQueFalaram.add(numero);
           continue;
         }
+
+        const numeros = await numerosDaCampanha(admin, campanha);
         // A trava antes de tudo: com outra rodada dirigindo esta campanha, o
         // número está em uso por ela — ocupa, e o desfecho diz por quê.
         const trava = await tomarARajada(admin, campanha.id, daRodada.dono);
@@ -390,7 +413,7 @@ export async function rodarUmaRodadaDeCampanha(
           detalhes.push(`${campanha.id.slice(0, 8)}:rajada:${trava}`);
           continue;
         }
-        for (const numero of await numerosDaCampanha(admin, campanha)) {
+        for (const numero of numeros) {
           if (!reservas.has(numero)) reservas.set(numero, campanha.id);
         }
         rajadas.push(
@@ -408,23 +431,6 @@ export async function rodarUmaRodadaDeCampanha(
             })
             .finally(() => devolverARajada(admin, campanha.id, daRodada.dono)),
         );
-        continue;
-      }
-
-      try {
-        const r = emTransmissao(campanha)
-          ? await rodarCampanhaEmTransmissao(admin, campanha, agora)
-          : await rodarUmaCampanha(admin, campanha, agora, usadosPor(null), contexto);
-        total.enviadas += r.enviadas;
-        total.pulados += r.pulados;
-        total.concluidas += r.concluidas;
-        detalhes.push(`${campanha.id.slice(0, 8)}:${r.detalhe}`);
-        if (ocupaONumero(r)) principaisOcupados.add(campanha.channel_session_id);
-        // O número que FALOU nesta rodada, que no rodízio pode não ser o principal
-        // (#3112): sem isto, outra campanha que divide o vinculado mandava por ele
-        // de novo no mesmo tique. A rajada fala em vários envios, e pode ter saído
-        // por mais de um número: entram todos.
-        for (const numero of numerosQueAFalaUsou(r)) numerosQueFalaram.add(numero);
       } catch (err) {
         const motivo = err instanceof Error ? err.message : String(err);
         logger.warn("[campanha] rodada falhou", { campanha: campanha.id, motivo });
@@ -559,7 +565,7 @@ async function pendentesDaCampanha(
   agora: Date,
   quantos: number,
 ): Promise<DestinatarioRow[]> {
-  const { data } = await admin
+  const { data, error } = await admin
     .from("campaign_recipients")
     .select(
       "id, contact_id, recipient_address, rendered_body, variables, attempt_count, " +
@@ -570,6 +576,8 @@ async function pendentesDaCampanha(
     .or(`next_attempt_at.is.null,next_attempt_at.lte.${agora.toISOString()}`)
     .order("created_at", { ascending: true })
     .limit(quantos);
+  // Erro lido como fila vazia CONCLUIRIA a campanha com gente esperando.
+  if (error) throw new Error(`fila da campanha não lida: ${error.message}`);
   return (data ?? []) as unknown as DestinatarioRow[];
 }
 
@@ -612,7 +620,7 @@ async function rodarCampanhaEmRajada(
     .eq("id", campanha.channel_session_id)
     .maybeSingle();
   const doParceiro = !canalTemQualidadeDaMeta((sessao as { provider?: string | null } | null)?.provider);
-  return rodarEmRajada<DestinatarioRow>(
+  const r = await rodarEmRajada<DestinatarioRow>(
     {
       buscarLote: (quantos) => pendentesDaCampanha(admin, campanha.id, new Date(), quantos),
       enviarUm: (alvo) => rodarUmaCampanha(admin, campanha, new Date(), numerosJaUsados, contexto, alvo),
@@ -633,7 +641,47 @@ async function rodarCampanhaEmRajada(
       portas: doParceiro ? [daRodada.portaDoParceiro] : [],
     },
   );
+  if (r.detalhe.includes("sem_desfecho")) {
+    logger.warn("[campanha] envio sem resposta da plataforma no prazo", {
+      organization_id: campanha.organization_id,
+      campanha: campanha.id,
+      detalhe: r.detalhe,
+    });
+  }
+  if (!r.falhasSeguidas) return r;
+  await pausarPorFalha(
+    admin,
+    campanha.id,
+    { codigo: CODIGO_FALHAS_SEGUIDAS, detalhe: DETALHE_FALHAS_SEGUIDAS },
+    new Date(),
+  );
+  return { ...r, detalhe: `pausada:${CODIGO_FALHAS_SEGUIDAS} ${r.detalhe}` };
 }
+
+/**
+ * O limite de 24 h da Meta já foi alcançado e TODOS os números da campanha são
+ * oficiais: nada sai nesta rodada. Com um número por QR ou de parceiro no
+ * rodízio, a campanha ainda pode falar por ele, e segue.
+ */
+async function noLimiteDaMeta(
+  admin: SupabaseClient,
+  campanha: CampanhaRow,
+  contexto: ContextoDaRodada,
+): Promise<boolean> {
+  const { data, error } = await admin
+    .from("channel_sessions")
+    .select("provider")
+    .eq("organization_id", campanha.organization_id)
+    .in("id", await numerosDaCampanha(admin, campanha));
+  const numeros = (data ?? []) as Array<{ provider: string | null }>;
+  // Sem a leitura não se afirma o limite: cada envio confere o freio de novo.
+  if (error || numeros.length === 0 || !numeros.every((n) => canalTemQualidadeDaMeta(n.provider))) return false;
+  const freio = await contexto.freio(campanha.organization_id);
+  return freio.usados >= freio.limite;
+}
+
+/** As leituras de qualidade amarela que já viraram aviso (some com a rodada). */
+const amarelosAvisados = new WeakSet<object>();
 
 /** Só `has` é lido: a visão "usado por OUTRA campanha nesta rodada". */
 type JaUsados = Pick<ReadonlySet<string>, "has">;
@@ -760,11 +808,12 @@ async function rodarUmaCampanha(
   if (!alvo) {
     // Nada pendente AGORA não é o mesmo que nada pendente: pode haver gente
     // esperando `next_attempt_at`. Só conclui quem não tem mais nenhum em voo.
-    const { count } = await admin
+    const { count, error } = await admin
       .from("campaign_recipients")
       .select("id", { count: "exact", head: true })
       .eq("campaign_id", campanha.id)
       .in("status", ["pending", "queued", "sending"]);
+    if (error) throw new Error(`fila da campanha não contada: ${error.message}`);
     if ((count ?? 0) > 0) return { enviadas: 0, pulados: 0, concluidas: 0, detalhe: "aguardando" };
 
     const { data } = await admin
@@ -896,8 +945,11 @@ async function rodarUmaCampanha(
         vermelhos += 1;
         continue;
       }
-      // Só na leitura fresca: o cache de 1 h não repete o aviso a cada tique.
-      if (q.oficial && q.qualidade === "YELLOW" && q.fonte === "graph") {
+      // Só na leitura fresca, e uma vez por leitura: o contexto devolve o MESMO
+      // objeto a todos os envios da rodada, e avisos em paralelo passariam juntos
+      // pela conferência de "já há um aberto".
+      if (q.oficial && q.qualidade === "YELLOW" && q.fonte === "graph" && !amarelosAvisados.has(q)) {
+        amarelosAvisados.add(q);
         void avisarQualidadeAmarela(admin, campanha.organization_id, sessionId).catch((err: unknown) =>
           logger.warn("[campanha] aviso de qualidade amarela falhou", {
             sessao: sessionId,
@@ -1384,11 +1436,17 @@ export async function falhaQueParaACampanha(
 /**
  * Pausa por falha do envio inteiro, com o motivo em `failure_code`/`failure_detail`
  * — a tela de detalhe mostra a frase, e retomar é decisão de quem opera, depois
- * de corrigir (o modelo, o pagamento, a qualidade do número).
+ * de corrigir (o modelo, o pagamento, a qualidade do número). Como ninguém pediu
+ * a pausa, a Central avisa: uma vez por pausa, porque só a transição
+ * `running` → `paused` devolve linha.
  */
 export const CODIGO_QUALIDADE_BAIXA = "qualidade_do_numero_baixa";
 export const DETALHE_QUALIDADE_BAIXA =
   "Todos os números desta campanha estão com qualidade vermelha na Meta. Ela fica parada até a qualidade de um deles se recuperar.";
+
+export const CODIGO_FALHAS_SEGUIDAS = "falhas_seguidas";
+export const DETALHE_FALHAS_SEGUIDAS =
+  "Vários envios seguidos falharam ou ficaram sem resposta, e a campanha parou para não gastar a lista. Confira a conexão do número e retome; quem ainda não foi tentado continua na fila.";
 
 async function pausarPorFalha(
   admin: SupabaseClient,
@@ -1396,7 +1454,7 @@ async function pausarPorFalha(
   falha: { codigo: string; detalhe: string | null },
   agora: Date,
 ): Promise<void> {
-  await admin
+  const { data, error } = await admin
     .from("campaigns")
     .update({
       status: "paused",
@@ -1405,5 +1463,22 @@ async function pausarPorFalha(
       failure_detail: falha.detalhe,
     })
     .eq("id", campanhaId)
-    .eq("status", "running");
+    .eq("status", "running")
+    .select("organization_id, name, channel_session_id");
+  if (error) {
+    logger.error("[campanha] pausa por falha não gravada", { campanha: campanhaId, motivo: error.message });
+    return;
+  }
+  const c = (data ?? [])[0] as { organization_id: string; name: string; channel_session_id: string } | undefined;
+  if (!c) return;
+  const { error: erroDoAviso } = await admin.from("agent_inbox_items").insert({
+    organization_id: c.organization_id,
+    kind: "channel_number_alert",
+    severity: "warn",
+    title: "Uma campanha pausou sozinha",
+    body: `A campanha "${c.name}" parou de enviar. ${falha.detalhe ?? "Abra a campanha para ver o motivo."}`,
+    ref_kind: "channel_session",
+    ref_id: c.channel_session_id,
+  });
+  if (erroDoAviso) logger.warn("[campanha] aviso da pausa não foi aberto", { campanha: campanhaId, motivo: erroDoAviso.message });
 }

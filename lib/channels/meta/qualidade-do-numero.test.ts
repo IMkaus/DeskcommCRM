@@ -7,6 +7,7 @@ import {
   lerLimite,
   lerQualidade,
   limiteDaOrganizacao,
+  numerosOficiaisDaOrganizacao,
   qualidadeParaATela,
 } from "./qualidade-do-numero";
 
@@ -188,5 +189,21 @@ describe("qualidadeParaATela", () => {
   it("ilimitado não vira número", async () => {
     const { admin } = adminFalso({ meta_quality_rating: "GREEN", meta_messaging_limit: "TIER_UNLIMITED" });
     expect(await qualidadeParaATela(admin, "org", "s1")).toEqual({ nota: "GREEN", limite: null, ilimitado: true });
+  });
+});
+
+describe("numerosOficiaisDaOrganizacao", () => {
+  it("⭐ o número desconectado não entra: o limite desconhecido dele frearia os outros em 250", async () => {
+    const filtros: Record<string, unknown> = {};
+    const linhas = [
+      { id: "vivo", status: "WORKING" },
+      { id: "caido", status: "STOPPED" },
+    ];
+    const q = {
+      select: () => q,
+      eq: (c: string, v: unknown) => ((filtros[c] = v), q),
+      is: async () => ({ data: linhas.filter((l) => !("status" in filtros) || l.status === filtros.status), error: null }),
+    };
+    expect(await numerosOficiaisDaOrganizacao({ from: () => q } as never, "o1")).toEqual(["vivo"]);
   });
 });

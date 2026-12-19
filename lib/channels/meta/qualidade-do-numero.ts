@@ -175,13 +175,18 @@ export async function conferirQualidade(
   }
 }
 
-/** Os números oficiais ativos da organização — os que o limite de 24 h da Meta alcança. */
+/**
+ * Os números oficiais CONECTADOS da organização — os que o limite de 24 h da Meta
+ * alcança. O desconectado fica de fora: sem credencial, o limite dele é
+ * desconhecido, vale o presumido (250) e frearia os números que funcionam.
+ */
 export async function numerosOficiaisDaOrganizacao(admin: SupabaseClient, organizationId: string): Promise<string[]> {
   const { data, error } = await admin
     .from("channel_sessions")
     .select("id")
     .eq("organization_id", organizationId)
     .eq("provider", CHANNEL_PROVIDER_META)
+    .eq("status", "WORKING")
     .is("archived_at", null);
   if (error) {
     logger.warn("[meta.qualidade] não deu para listar os números oficiais", { codigo: error.code });

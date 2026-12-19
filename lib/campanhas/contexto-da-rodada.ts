@@ -89,7 +89,15 @@ export function criarContextoDaRodada(
         codigo: error.code,
       });
     }
-    return { usados: error ? 0 : Number(data ?? 0), limite, presumido };
+    const usados = error ? 0 : Number(data ?? 0);
+    if (presumido && usados >= limite) {
+      logger.warn("[campanha] parada no limite de 24 h PRESUMIDO: a Meta não informou o limite de um dos números", {
+        organization_id: organizationId,
+        usados,
+        limite,
+      });
+    }
+    return { usados, limite, presumido };
   };
 
   return {
