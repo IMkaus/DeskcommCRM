@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { decimalParaMicros, lerLinhasDoCusto, totalizarCusto, type LinhaDoCustoDaMeta } from "./custo-da-meta";
+import { decimalParaMicros, lerCustoDoPeriodo, lerLinhasDoCusto, totalizarCusto, type LinhaDoCustoDaMeta } from "./custo-da-meta";
 
 function linha(parcial: Partial<LinhaDoCustoDaMeta>): LinhaDoCustoDaMeta {
   return {
@@ -84,5 +84,32 @@ describe("decimalParaMicros", () => {
 
   it.each(["", "abc", "-1", "0.0000001", "1e3", "1.2.3"])("recusa %j", (entrada) => {
     expect(decimalParaMicros(entrada)).toBeNull();
+  });
+});
+
+describe("lerCustoDoPeriodo", () => {
+  /** Corta em 1.000 por resposta, como o PostgREST. */
+  function admin(total: number, falhaNaPagina = -1) {
+    const todas = Array.from({ length: total }, (_, i) => linha({ dia: String(i) }));
+    let pagina = -1;
+    const q = {
+      order: () => q,
+      range: async (de: number, ate: number) => {
+        pagina += 1;
+        if (pagina === falhaNaPagina) return { data: null, error: { message: "caiu" }, count: null };
+        return { data: todas.slice(de, Math.min(ate + 1, de + 1000)), error: null, count: pagina === 0 ? total : null };
+      },
+    };
+    return { rpc: () => q } as never;
+  }
+
+  it("⭐ 2.500 linhas: soma todas, não só as 1.000 da primeira resposta", async () => {
+    const r = await lerCustoDoPeriodo(admin(2_500), "2026-01-01", "2026-12-31");
+    expect(r.erro).toBeNull();
+    expect(totalizarCusto(r.linhas, () => "t").get("t")!.mensagens).toBe(2_500);
+  });
+
+  it("falha no meio: erro, e nenhuma soma parcial", async () => {
+    expect(await lerCustoDoPeriodo(admin(2_500, 1), "2026-01-01", "2026-12-31")).toEqual({ linhas: [], erro: "caiu" });
   });
 });

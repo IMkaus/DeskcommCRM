@@ -3,7 +3,7 @@ import { notFound } from "next/navigation";
 
 import { Card } from "@/components/ui/card";
 import { loadAuthUser } from "@/lib/auth/server";
-import { lerLinhasDoCusto, totalizarCusto, type TotalDoCusto } from "@/lib/channels/meta/custo-da-meta";
+import { lerCustoDoPeriodo, totalizarCusto, type TotalDoCusto } from "@/lib/channels/meta/custo-da-meta";
 import { tagDeIdioma } from "@/lib/i18n/datas";
 import { traduzir } from "@/lib/i18n/dicionario";
 import type { Idioma } from "@/lib/i18n/idiomas";
@@ -131,7 +131,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ d
 
   const admin = createAdminClient();
   const [custo, precos] = await Promise.all([
-    admin.rpc("fn_custo_meta_por_dia", { p_de: de, p_ate: ate }),
+    lerCustoDoPeriodo(admin, de, ate),
     admin
       .from("platform_meta_precos")
       .select("id, categoria, pais, moeda, preco_micros, vigente_desde")
@@ -140,14 +140,14 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ d
       .order("vigente_desde", { ascending: false }),
   ]);
 
-  const linhas = lerLinhasDoCusto(custo.data);
+  const { linhas } = custo;
   const orgIds = [...new Set(linhas.map((l) => l.organization_id))];
   const orgs = orgIds.length
     ? await admin.from("organizations").select("id, display_name").in("id", orgIds)
     : { data: [] as { id: string; display_name: string }[], error: null };
-  const erroDaLeitura = custo.error ?? orgs.error ?? precos.error;
+  const erroDaLeitura = custo.erro ?? orgs.error?.message ?? precos.error?.message;
   if (erroDaLeitura) {
-    logger.error("[admin/meta/custos] leitura falhou", { code: erroDaLeitura.code, error: erroDaLeitura.message });
+    logger.error("[admin/meta/custos] leitura falhou", { error: erroDaLeitura });
   }
   const nomeDaOrg = new Map((orgs.data ?? []).map((o) => [o.id as string, o.display_name as string]));
 
@@ -185,7 +185,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ d
         </form>
       </div>
 
-      {custo.error || orgs.error ? (
+      {custo.erro || orgs.error ? (
         <Card className="p-4 text-sm text-destructive" role="alert">
           {t("Não deu para ler o custo deste período. Nada foi somado; tente recarregar.")}
         </Card>

@@ -10,6 +10,9 @@
  * que o real, sem sintoma. Mensagem cobrada sem preço vai para
  * `cobradasSemPreco`, e a tela a mostra como "sem preço cadastrado".
  */
+import type { SupabaseClient } from "@supabase/supabase-js";
+
+import { lerPaginado } from "@/lib/supabase/pagina";
 
 export interface LinhaDoCustoDaMeta {
   organization_id: string;
@@ -55,6 +58,36 @@ export function lerLinhasDoCusto(dados: unknown): LinhaDoCustoDaMeta[] {
     preco_micros: d.preco_micros === null || d.preco_micros === undefined ? null : numero(d.preco_micros),
     moeda: textoOuNulo(d.moeda),
   }));
+}
+
+/** 50 páginas de 1.000 linhas: anos de uso. Passou disso, a tela recusa em vez de somar menos. */
+const PAGINAS_DO_CUSTO = 50;
+
+/**
+ * O custo do período INTEIRO. O PostgREST corta a resposta da função em 1.000
+ * linhas sem erro, e a função devolve uma por empresa × número × dia ×
+ * categoria × país: sem paginar, o total sairia menor que o real, calado. A
+ * ordem cobre a chave do agrupamento, para nenhuma linha trocar de página.
+ */
+export async function lerCustoDoPeriodo(
+  admin: SupabaseClient,
+  de: string,
+  ate: string,
+): Promise<{ linhas: LinhaDoCustoDaMeta[]; erro: string | null }> {
+  const r = await lerPaginado<Record<string, unknown>>(
+    (inicio, fim, contar) =>
+      admin
+        .rpc("fn_custo_meta_por_dia", { p_de: de, p_ate: ate }, contar ? { count: "exact" } : {})
+        .order("dia")
+        .order("organization_id")
+        .order("channel_session_id")
+        .order("categoria")
+        .order("pais")
+        .range(inicio, fim),
+    PAGINAS_DO_CUSTO,
+  );
+  const erro = r.erro ?? (r.truncado ? "periodo_grande_demais" : null);
+  return { linhas: erro ? [] : lerLinhasDoCusto(r.linhas), erro };
 }
 
 export function totalizarCusto(
