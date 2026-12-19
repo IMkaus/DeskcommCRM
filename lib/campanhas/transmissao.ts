@@ -101,6 +101,7 @@ import {
 } from "@/lib/channels/transmissao";
 import { logger } from "@/lib/logger";
 
+import { avisarPausaDaCampanha } from "./aviso-da-pausa";
 import { variaveisPorPessoa } from "./conteudo-do-canal";
 import { motivoParaExcluir, recusouMarketing, statusDaSaida } from "./elegibilidade";
 import { estadoDeEnvio } from "./estado-de-envio";
@@ -952,17 +953,20 @@ async function acompanhar(
  * notícia que o operador precisa ver sem abrir a lista.
  */
 async function ninguemRecebeu(admin: SupabaseClient, campanhaId: string): Promise<boolean> {
-  const { count: recebidos } = await admin
+  const { count: recebidos, error: erroDosRecebidos } = await admin
     .from("campaign_recipients")
     .select("id", { count: "exact", head: true })
     .eq("campaign_id", campanhaId)
     .in("status", ["sent", "delivered", "read", "replied", "opted_out"]);
+  // Contagem que falhou não é zero: "ninguém recebeu" reprovaria uma campanha entregue.
+  if (erroDosRecebidos) throw new Error(`recebidos da transmissão não contados: ${erroDosRecebidos.message}`);
   if ((recebidos ?? 0) > 0) return false;
-  const { count: falhos } = await admin
+  const { count: falhos, error: erroDosFalhos } = await admin
     .from("campaign_recipients")
     .select("id", { count: "exact", head: true })
     .eq("campaign_id", campanhaId)
     .eq("status", "failed");
+  if (erroDosFalhos) throw new Error(`falhos da transmissão não contados: ${erroDosFalhos.message}`);
   return (falhos ?? 0) > 0;
 }
 
@@ -1138,11 +1142,13 @@ async function fecharQuemFicou(
 }
 
 async function concluirSeNadaEmVoo(admin: SupabaseClient, campanhaId: string, agora: Date): Promise<number> {
-  const { count } = await admin
+  const { count, error } = await admin
     .from("campaign_recipients")
     .select("id", { count: "exact", head: true })
     .eq("campaign_id", campanhaId)
     .in("status", ["pending", "queued", "sending"]);
+  // Erro lido como zero CONCLUIRIA a campanha com gente esperando.
+  if (error) throw new Error(`fila da transmissão não contada: ${error.message}`);
   if ((count ?? 0) > 0) return 0;
   const { data } = await admin
     .from("campaigns")
@@ -1172,11 +1178,18 @@ async function pausar(
   agora: Date,
   falha: { codigo: string; detalhe: string },
 ): Promise<void> {
-  await admin
+  const { data, error } = await admin
     .from("campaigns")
     .update({ status: "paused", paused_at: agora.toISOString(), failure_code: falha.codigo, failure_detail: falha.detalhe })
     .eq("id", campanhaId)
-    .eq("status", "running");
+    .eq("status", "running")
+    .select("id, organization_id, name");
+  if (error) {
+    logger.error("[campanha] pausa por falha não gravada", { campanha: campanhaId, motivo: error.message });
+    return;
+  }
+  const c = (data ?? [])[0] as { id: string; organization_id: string; name: string } | undefined;
+  if (c) await avisarPausaDaCampanha(admin, c, falha.detalhe);
 }
 
 // ─── 3. O cancelamento ──────────────────────────────────────────────────────

@@ -20,6 +20,8 @@ const mundo = vi.hoisted(() => ({
   envios: [] as string[],
   amarelos: [] as string[],
   graphForaDoAr: false,
+  semCredencial: false,
+  agendaProtegida: false,
   leituraQuebrada: "",
 }));
 
@@ -59,11 +61,14 @@ vi.mock("@/lib/atendimento/origem", () => ({
 vi.mock("@/app/api/v1/messages/_handler", () => ({
   sendMessageHandler: async (_admin: unknown, ctx: { serviceBoundary: { conversation_id: string } }) => {
     mundo.envios.push(ctx.serviceBoundary.conversation_id);
+    if (mundo.agendaProtegida) throw new AgendaDeferredError({ motivo: "compromisso" } as never);
+    if (mundo.semCredencial) return { id: `msg-${mundo.envios.length}`, status: "queued", metadata: { queued_reason: "nao_configurado" } };
     if (mundo.graphForaDoAr) return { id: `msg-${mundo.envios.length}`, status: "failed", error_code: "send_failed", error_message: "fetch failed" };
     return { id: `msg-${mundo.envios.length}`, status: "queued" };
   },
 }));
 
+import { AgendaDeferredError } from "@/lib/agenda/protecao-followup";
 import { NUMEROS_POR_RODADA, rodarUmaRodadaDeCampanha } from "@/lib/campanhas/rodada";
 
 type Linha = Record<string, unknown>;
@@ -75,9 +80,12 @@ function fakeAdmin(tabelas: Record<string, Linha[]>) {
     const filtros: Array<(l: Linha) => boolean> = [];
     let limite = Infinity;
     let patch: Linha | null = null;
+    let maisRecente = false;
     const resolver = () => {
       if (mundo.leituraQuebrada === tabela && !patch) return { data: null, error: { message: "timeout" }, count: null };
-      const linhas = (tabelas[tabela] ?? []).filter((l) => filtros.every((f) => f(l))).slice(0, limite);
+      const linhas = (tabelas[tabela] ?? []).filter((l) => filtros.every((f) => f(l)))
+        .sort((a, z) => (maisRecente ? String(z.last_attempt_at).localeCompare(String(a.last_attempt_at)) : 0))
+        .slice(0, limite);
       if (patch) for (const l of linhas) Object.assign(l, patch);
       return { data: linhas, error: null, count: linhas.length };
     };
@@ -106,6 +114,11 @@ function fakeAdmin(tabelas: Record<string, Linha[]>) {
               return (coluna: string, valor: string) => (filtros.push((l) => String(l[coluna] ?? "") >= valor), b);
             case "not":
               return (coluna: string) => (filtros.push((l) => l[coluna] != null), b);
+            case "order":
+              return (coluna: string) => ((maisRecente ||= coluna === "last_attempt_at"), b);
+            case "gt":
+              return (coluna: string, valor: string) =>
+                (filtros.push((l) => coluna !== "last_attempt_at" || String(l[coluna] ?? "") > valor), b);
             case "limit":
               return (n: number) => ((limite = n), b);
             default:
@@ -191,6 +204,8 @@ beforeEach(() => {
   mundo.envios.length = 0;
   mundo.amarelos.length = 0;
   mundo.graphForaDoAr = false;
+  mundo.semCredencial = false;
+  mundo.agendaProtegida = false;
   mundo.leituraQuebrada = "";
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(AGORA);
@@ -401,9 +416,132 @@ describe("a plataforma fora do ar não gasta a lista", () => {
     // A campanha para sozinha: a Central conta, uma vez, qual e por quê.
     const avisos = (tabelas as Record<string, Linha[]>).agent_inbox_items ?? [];
     expect(avisos).toHaveLength(1);
-    expect(avisos[0]).toMatchObject({ organization_id: "org-1", kind: "channel_number_alert", ref_id: "V" });
+    expect(avisos[0]).toMatchObject({ organization_id: "org-1", kind: "channel_number_alert",
+      // A campanha, nunca a conexão: a vigia do canal fecha e reescreve todo
+      // aviso aberto que aponta para a conexão, e a pausa sumiria da Central.
+      ref_kind: "campaign",
+      ref_id: "camp-r",
+    });
     expect(String(avisos[0]!.body)).toContain("camp-r");
     expect(tabelas.campaign_recipients.filter((l) => l.status === "pending").length).toBeGreaterThanOrEqual(32);
+  });
+});
+
+describe("no ritmo baixo, as falhas seguidas se somam entre rodadas", () => {
+  const minuto = (n: number) => new Date(AGORA.getTime() + n * 60_000);
+  function cenario(velocidade: string, extra: Linha = {}) {
+    const tabelas = {
+      campaigns: [campanha("camp-r", "V", { velocidade, ritmo_por_minuto: 1, ...extra })],
+      campaign_recipients: Array.from({ length: 12 }, (_, i) => pendente(`r-${i}`, "camp-r", `c${i}`)),
+      campaign_channel_sessions: [],
+      channel_sessions: [oficial("V")],
+    };
+    return tabelas;
+  }
+  async function rodadas(tabelas: ReturnType<typeof cenario>, de: number, ate: number) {
+    for (let i = de; i < ate; i++) {
+      vi.setSystemTime(minuto(i));
+      await rodarUmaRodadaDeCampanha(fakeAdmin(tabelas), minuto(i), { contexto: contexto({}) });
+    }
+  }
+  // Já tentados e recusados nas rodadas anteriores (a rápida é medida com eles
+  // prontos: no teste ela espaçaria os envios em tempo real).
+  const recusados = (tabelas: ReturnType<typeof cenario>, n: number, extra: Linha = {}) => {
+    for (let i = 0; i < n; i++)
+      Object.assign(tabelas.campaign_recipients[i]!, {
+        status: "failed",
+        last_attempt_at: minuto(i - 10).toISOString(),
+        ...extra,
+      });
+  };
+
+  it("⭐ gradual: uma falha por rodada, e na quinta a campanha PAUSA", async () => {
+    mundo.graphForaDoAr = true;
+    const tabelas = cenario("gradual");
+    await rodadas(tabelas, 0, 10);
+    expect(mundo.envios).toHaveLength(5);
+    expect(tabelas.campaigns[0]).toMatchObject({ status: "paused", failure_code: "falhas_seguidas" });
+  });
+
+  it("⭐ rápida a 1 por minuto: quatro recusados antes e mais um agora PAUSAM", async () => {
+    mundo.graphForaDoAr = true;
+    const tabelas = cenario("rapida");
+    recusados(tabelas, 4);
+    // Só um na vez; o sexto segura a campanha aberta (lista esgotada conclui).
+    tabelas.campaign_recipients.splice(6);
+    tabelas.campaign_recipients[5]!.status = "queued";
+    await rodadas(tabelas, 0, 1);
+    expect(mundo.envios).toHaveLength(1);
+    expect(tabelas.campaigns[0]).toMatchObject({ status: "paused", failure_code: "falhas_seguidas" });
+  });
+
+  it("controle: um envio bom no meio zera a conta", async () => {
+    mundo.graphForaDoAr = true;
+    const tabelas = cenario("gradual");
+    recusados(tabelas, 4);
+    Object.assign(tabelas.campaign_recipients[2]!, { status: "sent", sent_at: minuto(-8).toISOString() });
+    await rodadas(tabelas, 0, 1);
+    expect(tabelas.campaigns[0]!.status).toBe("running");
+  });
+
+  it("controle: o recusado DEPOIS de aceito (aviso da Meta) é da pessoa, não da plataforma", async () => {
+    mundo.graphForaDoAr = true;
+    const tabelas = cenario("gradual");
+    recusados(tabelas, 4, { sent_at: minuto(-8).toISOString() });
+    await rodadas(tabelas, 0, 1);
+    expect(tabelas.campaigns[0]!.status).toBe("running");
+  });
+
+  it("controle: retomada depois da pausa, as falhas velhas não a param de novo na primeira", async () => {
+    mundo.graphForaDoAr = true;
+    const tabelas = cenario("gradual", { paused_at: minuto(-1).toISOString() });
+    recusados(tabelas, 4);
+    await rodadas(tabelas, 0, 1);
+    expect(tabelas.campaigns[0]!.status).toBe("running");
+  });
+});
+
+describe("o que conta, e o que não conta, como queda da plataforma", () => {
+  const cenario = (velocidade: string, n = 12) => ({
+    campaigns: [campanha("camp-r", "V", { velocidade, ritmo_por_minuto: 600 })],
+    campaign_recipients: Array.from({ length: n }, (_, i) => pendente(`r-${i}`, "camp-r", `c${i}`)),
+    campaign_channel_sessions: [],
+    channel_sessions: [oficial("V")],
+  });
+
+  it("⭐ número sem credencial: o modelo parado na fila não é «enviado», e a campanha PAUSA", async () => {
+    mundo.semCredencial = true;
+    const tabelas = cenario("rapida");
+    const r = await rodarUmaRodadaDeCampanha(fakeAdmin(tabelas), AGORA, { contexto: contexto({}) });
+    expect(r.enviadas).toBe(0);
+    expect(tabelas.campaigns[0]).toMatchObject({ status: "paused", failure_code: "falhas_seguidas" });
+    expect(tabelas.campaign_recipients[0]).toMatchObject({ status: "failed", sent_at: null });
+  });
+
+  it.each(["rapida", "gradual"])("⭐ %s: horário protegido na agenda é da pessoa, e não pausa a campanha", async (v) => {
+    mundo.agendaProtegida = true;
+    const tabelas = cenario(v, 7);
+    for (let i = 0; i < 7; i++)
+      await rodarUmaRodadaDeCampanha(fakeAdmin(tabelas), new Date(AGORA.getTime() + i * 60_000), { contexto: contexto({}) });
+    expect(tabelas.campaign_recipients.every((l) => l.status === "failed")).toBe(true);
+    expect(tabelas.campaign_recipients[0]).toMatchObject({ last_error_code: "agenda_protegida" });
+    expect(tabelas.campaigns[0]!.status).not.toBe("paused");
+  });
+});
+
+describe("rápida fora da janela espera sem carimbar ninguém", () => {
+  it("⭐ nenhuma pessoa ganha nova hora de tentativa enquanto a janela está fechada", async () => {
+    const tabelas = {
+      // São 11h em São Paulo: a janela só abre às 15h.
+      campaigns: [campanha("camp-r", "V", { velocidade: "rapida", janela_inicio_hora: 15, janela_fim_hora: 18 })],
+      campaign_recipients: [pendente("r-1", "camp-r", "ana"), pendente("r-2", "camp-r", "bia")],
+      campaign_channel_sessions: [],
+      channel_sessions: [oficial("V")],
+    };
+    const r = await rodarUmaRodadaDeCampanha(fakeAdmin(tabelas), AGORA, { contexto: contexto({}) });
+    expect(r.detalhe).toContain("camp-r:ritmo:");
+    expect(mundo.envios).toEqual([]);
+    expect(tabelas.campaign_recipients.map((l) => (l as Linha).next_attempt_at ?? null)).toEqual([null, null]);
   });
 });
 

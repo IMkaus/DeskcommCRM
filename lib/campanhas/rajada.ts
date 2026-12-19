@@ -166,6 +166,8 @@ export interface DesfechoDaRajada extends DesfechoDeUm {
   numeros: string[];
   /** Parou por `RAJADA.falhasSeguidasQueParam`: quem chama pausa a campanha. */
   falhasSeguidas: boolean;
+  /** Algum envio falhou ou ficou sem resposta: quem chama confere a sequência entre rodadas. */
+  houveFalha: boolean;
 }
 
 export interface DependenciasDaRajada<T> {
@@ -208,6 +210,10 @@ const PARA_A_RAJADA = /^(pausada:|ritmo:|canal:|limite:|erro_na_reserva|org_nao_
 /** O envio saiu daqui e não deu certo, ou não teve resposta. Veto e espera não contam. */
 const FALHOU = /^(enviado:failed|falhou|sem_desfecho)/;
 
+export function envioFalhou(detalhe: string): boolean {
+  return FALHOU.test(detalhe);
+}
+
 /** O desfecho vale para os envios seguintes também — a rajada não insiste. */
 export function desfechoParaARajada(detalhe: string): boolean {
   return PARA_A_RAJADA.test(detalhe);
@@ -217,7 +223,7 @@ export async function rodarEmRajada<T>(
   dep: DependenciasDaRajada<T>,
   config: ConfigDaRajada,
 ): Promise<DesfechoDaRajada> {
-  const total: DesfechoDaRajada = { enviadas: 0, pulados: 0, concluidas: 0, detalhe: "", numeros: [], falhasSeguidas: false };
+  const total: DesfechoDaRajada = { enviadas: 0, pulados: 0, concluidas: 0, detalhe: "", numeros: [], falhasSeguidas: false, houveFalha: false };
   const numeros = new Set<string>();
   const motivos = new Map<string, number>();
   const chave = dep.chave ?? chavePadrao;
@@ -235,7 +241,10 @@ export async function rodarEmRajada<T>(
     ultimoDetalhe = r.detalhe;
     if (r.numero) numeros.add(r.numero);
     if (r.enviadas > 0) seguidas = 0;
-    else if (FALHOU.test(r.detalhe)) seguidas += 1;
+    else if (envioFalhou(r.detalhe)) {
+      seguidas += 1;
+      total.houveFalha = true;
+    }
     if (seguidas >= RAJADA.falhasSeguidasQueParam) {
       total.falhasSeguidas = true;
       parada ??= "falhas_seguidas";

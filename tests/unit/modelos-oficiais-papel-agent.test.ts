@@ -45,6 +45,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { GET, PATCH, POST } from "@/app/api/v1/channels/templates/route";
 import { loadAuthUser, orgAtivaSemPortao, resolveActiveOrg } from "@/lib/auth/server";
+import { metaSessionForOrg } from "@/lib/channels/meta/session";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import type { AuthUser, Role } from "@/lib/auth/types";
@@ -180,6 +181,15 @@ async function medir(papel: Role): Promise<{ status: number; corpo: string }> {
 
 beforeEach(() => {
   vi.clearAllMocks();
+});
+
+describe("banco fora do ar não é «sem conexão oficial»", () => {
+  it("⭐ a leitura da conexão falha: 500 no formato da API, nunca lista vazia nem exceção solta", async () => {
+    vi.mocked(metaSessionForOrg).mockRejectedValueOnce(new Error("channel_sessions: timeout"));
+    const { status, corpo } = await medir("agent");
+    expect(status).toBe(500);
+    expect(corpo).toContain("channel_session_lookup_failed");
+  });
 });
 
 describe("GET /api/v1/channels/templates — mesma conta, papel diferente", () => {

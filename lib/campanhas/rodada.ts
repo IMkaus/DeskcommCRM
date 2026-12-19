@@ -38,6 +38,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { sendMessageHandler } from "@/app/api/v1/messages/_handler";
 import { getRequestPool } from "@/lib/agent-engine/db/request-pool";
+import { AgendaDeferredError } from "@/lib/agenda/protecao-followup";
 import { decidePacing } from "@/lib/agent-engine/pacing/engine";
 import { loadChannelKnobs, loadPacingState, recordSend } from "@/lib/agent-engine/pacing/store";
 import { beginServiceAtOrigin } from "@/lib/atendimento/origem";
@@ -55,6 +56,7 @@ import { OrgNaoOperanteError, STATUS_OPERANTE, ehOperante, statusDaOrgEmbutida }
 import { baloesDaCampanha, enviarEmBaloes, pausaEntreBaloes } from "./baloes";
 import { criarContextoDaRodada, reservarNoFreio, type ContextoDaRodada } from "./contexto-da-rodada";
 import { motivoParaExcluir, recusouMarketing, statusDaSaida } from "./elegibilidade";
+import { avisarPausaDaCampanha } from "./aviso-da-pausa";
 import { gravarDesfechoDoEnvio } from "./desfecho-do-envio";
 import { estadoDeEnvio } from "./estado-de-envio";
 import { hashDoEndereco } from "./exclusoes";
@@ -65,7 +67,7 @@ import {
 } from "./midia";
 import type { ConteudoDoEnvio } from "./modelo";
 import { renderizar } from "./renderizador";
-import { RAJADA, criarPorta, criarSemaforo, intervaloDoRitmo, rodarEmRajada, type Porta, type Semaforo } from "./rajada";
+import { RAJADA, criarPorta, criarSemaforo, envioFalhou, intervaloDoRitmo, rodarEmRajada, type Porta, type Semaforo } from "./rajada";
 import { rodarCampanhaEmTransmissao } from "./transmissao";
 import { resgatarEnviosOrfaos } from "./resgate";
 import { escolherNumero, poolDaCampanha, type NumeroDisponivel } from "./rodizio";
@@ -394,7 +396,9 @@ export async function rodarUmaRodadaDeCampanha(
           total.enviadas += r.enviadas;
           total.pulados += r.pulados;
           total.concluidas += r.concluidas;
-          detalhes.push(`${campanha.id.slice(0, 8)}:${r.detalhe}`);
+          const parou =
+            campanha.message_mode === "template" && envioFalhou(r.detalhe) && (await pausarSeSoFalha(admin, campanha));
+          detalhes.push(`${campanha.id.slice(0, 8)}:${parou ? `pausada:${CODIGO_FALHAS_SEGUIDAS} ` : ""}${r.detalhe}`);
           if (ocupaONumero(r)) principaisOcupados.add(campanha.channel_session_id);
           // O número que FALOU nesta rodada, que no rodízio pode não ser o principal
           // (#3112): sem isto, outra campanha que divide o vinculado mandava por ele
@@ -648,7 +652,10 @@ async function rodarCampanhaEmRajada(
       detalhe: r.detalhe,
     });
   }
-  if (!r.falhasSeguidas) return r;
+  if (!r.falhasSeguidas) {
+    const parou = r.houveFalha && (await pausarSeSoFalha(admin, campanha));
+    return parou ? { ...r, detalhe: `pausada:${CODIGO_FALHAS_SEGUIDAS} ${r.detalhe}` } : r;
+  }
   await pausarPorFalha(
     admin,
     campanha.id,
@@ -894,7 +901,9 @@ async function rodarUmaCampanha(
   if (!doRitmo.pode) {
     // Espera não é falha: grava QUANDO tentar de novo para a fila não ser varrida
     // a cada tique por uma campanha que só volta amanhã.
-    const proxima = proximaTentativa(doRitmo, agora);
+    // A rápida não carimba: quem espera é a campanha, e carimbar o primeiro da
+    // fila a cada tique empurraria uma pessoa por minuto para depois da abertura.
+    const proxima = emRajada(campanha) ? null : proximaTentativa(doRitmo, agora);
     if (proxima) {
       await admin
         .from("campaign_recipients")
@@ -1181,7 +1190,12 @@ async function rodarUmaCampanha(
     // handler marca `failed` e devolve normalmente. Com balões, o desfecho é o
     // do primeiro que falhou (ou o do último, se todos saíram).
     const status = mensagem.status;
-    const falhou = status === "failed";
+    // Modelo que ficou `queued` com motivo (a conexão caiu ou perdeu a credencial
+    // entre a escolha do número e o envio) NÃO saiu, e no canal do modelo ninguém
+    // o reenvia: contá-lo como enviado gastaria a lista em silêncio. No número por
+    // QR a fila tem dono, e o desfecho segue o de sempre.
+    const naoSaiu = comModelo && status === "queued" && Boolean(mensagem.metadata?.queued_reason);
+    const falhou = status === "failed" || naoSaiu;
     const erro = mensagem;
     const codigoDaFalha = falhou ? codigoDaPlataforma(erro.error_code, erro.error_message) : null;
 
@@ -1217,7 +1231,7 @@ async function rodarUmaCampanha(
       messageId: primeira.id ?? messageId,
       falhou,
       codigo: codigoDaFalha,
-      detalhe: erro.error_message ?? null,
+      detalhe: naoSaiu ? DETALHE_NAO_SAIU : (erro.error_message ?? null),
       agora,
     });
 
@@ -1235,7 +1249,7 @@ async function rodarUmaCampanha(
       enviadas: falhou ? 0 : 1,
       pulados: 0,
       concluidas: 0,
-      detalhe: `enviado:${status ?? "?"}:${escolha.motivo}`,
+      detalhe: `enviado:${falhou ? "failed" : (status ?? "?")}:${escolha.motivo}`,
       numero: sessionEscolhida,
     };
   } catch (err) {
@@ -1280,19 +1294,22 @@ export async function registrarExcecaoDoEnvio(
     );
     return "org_nao_operante";
   }
+  // Horário protegido na agenda: o veto é desta pessoa. Código próprio, para não
+  // contar como queda da plataforma (`pausarSeSoFalha`, `FALHOU` da rajada).
+  const daAgenda = err instanceof AgendaDeferredError;
   const motivoErro = err instanceof Error ? err.message : String(err);
   await daReserva(
     admin
       .from("campaign_recipients")
       .update({
         status: "failed",
-        last_error_code: "send_exception",
+        last_error_code: daAgenda ? CODIGO_AGENDA_PROTEGIDA : "send_exception",
         last_error_detail: motivoErro.slice(0, 300),
       })
       .eq("id", destinatarioId)
       .eq("status", "sending"),
   );
-  return "falhou";
+  return daAgenda ? `falha:${CODIGO_AGENDA_PROTEGIDA}` : "falhou";
 }
 
 /**
@@ -1444,6 +1461,12 @@ export const CODIGO_QUALIDADE_BAIXA = "qualidade_do_numero_baixa";
 export const DETALHE_QUALIDADE_BAIXA =
   "Todos os números desta campanha estão com qualidade vermelha na Meta. Ela fica parada até a qualidade de um deles se recuperar.";
 
+export const DETALHE_NAO_SAIU = "O número não estava conectado na hora do envio, e a mensagem não saiu.";
+
+const CODIGO_AGENDA_PROTEGIDA = "agenda_protegida";
+/** Falhas que são da pessoa, e não da plataforma: não contam para a pausa por falhas seguidas. */
+const FALHAS_DA_PESSOA = new Set([CODIGO_AGENDA_PROTEGIDA, "missing_phone_number", "modelo_sem_valores"]);
+
 export const CODIGO_FALHAS_SEGUIDAS = "falhas_seguidas";
 export const DETALHE_FALHAS_SEGUIDAS =
   "Vários envios seguidos falharam ou ficaram sem resposta, e a campanha parou para não gastar a lista. Confira a conexão do número e retome; quem ainda não foi tentado continua na fila.";
@@ -1453,7 +1476,7 @@ async function pausarPorFalha(
   campanhaId: string,
   falha: { codigo: string; detalhe: string | null },
   agora: Date,
-): Promise<void> {
+): Promise<boolean> {
   const { data, error } = await admin
     .from("campaigns")
     .update({
@@ -1464,21 +1487,54 @@ async function pausarPorFalha(
     })
     .eq("id", campanhaId)
     .eq("status", "running")
-    .select("organization_id, name, channel_session_id");
+    .select("id, organization_id, name");
   if (error) {
     logger.error("[campanha] pausa por falha não gravada", { campanha: campanhaId, motivo: error.message });
-    return;
+    return false;
   }
-  const c = (data ?? [])[0] as { organization_id: string; name: string; channel_session_id: string } | undefined;
-  if (!c) return;
-  const { error: erroDoAviso } = await admin.from("agent_inbox_items").insert({
-    organization_id: c.organization_id,
-    kind: "channel_number_alert",
-    severity: "warn",
-    title: "Uma campanha pausou sozinha",
-    body: `A campanha "${c.name}" parou de enviar. ${falha.detalhe ?? "Abra a campanha para ver o motivo."}`,
-    ref_kind: "channel_session",
-    ref_id: c.channel_session_id,
-  });
-  if (erroDoAviso) logger.warn("[campanha] aviso da pausa não foi aberto", { campanha: campanhaId, motivo: erroDoAviso.message });
+  const c = (data ?? [])[0] as { id: string; organization_id: string; name: string } | undefined;
+  if (!c) return false;
+  await avisarPausaDaCampanha(admin, c, falha.detalhe);
+  return true;
+}
+
+/**
+ * As últimas `RAJADA.falhasSeguidasQueParam` tentativas da campanha, de QUALQUER
+ * rodada, foram recusadas ou ficaram sem resposta? Então pausa.
+ *
+ * A conta da rajada vive numa rodada só: com menos de ~5 inícios por rodada
+ * (ritmo baixo, ou a gradual, que manda um) ela nunca chegaria ao limite, e a
+ * plataforma fora do ar gastaria a lista inteira, devagar. `sent_at` nulo separa
+ * a recusa do ENVIO da falha que a plataforma avisa depois de aceitar — essa é
+ * da pessoa. E só contam as tentativas desde o início ou a retomada.
+ */
+async function pausarSeSoFalha(admin: SupabaseClient, campanha: CampanhaRow): Promise<boolean> {
+  const desde = [campanha.started_at, campanha.paused_at]
+    .filter((d): d is string => typeof d === "string")
+    .sort()
+    .pop();
+  let consulta = admin
+    .from("campaign_recipients")
+    .select("status, sent_at, last_error_code")
+    .eq("campaign_id", campanha.id)
+    .not("last_attempt_at", "is", null);
+  if (desde) consulta = consulta.gt("last_attempt_at", desde);
+  const { data, error } = await consulta
+    .order("last_attempt_at", { ascending: false })
+    .limit(RAJADA.falhasSeguidasQueParam);
+  if (error) {
+    logger.warn("[campanha] falhas seguidas não conferidas", { campanha: campanha.id, motivo: error.message });
+    return false;
+  }
+  const ultimas = (data ?? []) as Array<{ status: string; sent_at: string | null; last_error_code: string | null }>;
+  if (ultimas.length < RAJADA.falhasSeguidasQueParam) return false;
+  const daPlataforma = (l: (typeof ultimas)[number]) =>
+    l.status === "sending" || (l.status === "failed" && !FALHAS_DA_PESSOA.has(l.last_error_code ?? ""));
+  if (!ultimas.every((l) => l.sent_at === null && daPlataforma(l))) return false;
+  return pausarPorFalha(
+    admin,
+    campanha.id,
+    { codigo: CODIGO_FALHAS_SEGUIDAS, detalhe: DETALHE_FALHAS_SEGUIDAS },
+    new Date(),
+  );
 }

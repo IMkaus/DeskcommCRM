@@ -25,4 +25,11 @@ export const TEXTOS_QUALIDADE_DO_NUMERO = {
   "A campanha continua enviando, mas a Meta está recebendo bloqueios ou denúncias deste número. Reveja a mensagem e o público da campanha; se cair para vermelho, o número sai das campanhas até se recuperar.": {
     es: "La campaña sigue enviando, pero Meta está recibiendo bloqueos o denuncias de este número. Revisa el mensaje y el público de la campaña; si baja a rojo, el número sale de las campañas hasta recuperarse.",
   },
+  "Vários envios seguidos falharam ou ficaram sem resposta, e a campanha parou para não gastar a lista. Confira a conexão do número e retome; quem ainda não foi tentado continua na fila.": {
+    es: "Varios envíos seguidos fallaron o quedaron sin respuesta, y la campaña se detuvo para no gastar la lista. Revisa la conexión del número y reanúdala; quien aún no fue intentado sigue en la fila.",
+  },
+  "O número não estava conectado na hora do envio, e a mensagem não saiu.": {
+    es: "El número no estaba conectado al momento del envío, y el mensaje no salió.",
+  },
+  "Abrir campanha": { es: "Abrir campaña" },
 } as const;

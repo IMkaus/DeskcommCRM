@@ -188,12 +188,30 @@ async function orgOrFail(requestId: string, papel: "agent" | "admin"): Promise<O
   return { autorizado: true, orgId: authz.org.orgId, userId: authz.user.id, idioma: authz.user.idioma };
 }
 
+/** A conexão oficial, ou a resposta de erro: banco fora do ar não é "sem conexão". */
+async function sessaoOuFalha(
+  orgId: string,
+  requestId: string,
+): Promise<{ ok: true; sessao: Awaited<ReturnType<typeof metaSessionForOrg>> } | { ok: false; resposta: NextResponse }> {
+  try {
+    return { ok: true, sessao: await metaSessionForOrg(orgId) };
+  } catch (err) {
+    logger.error("[modelos] conexão oficial não lida", {
+      organization_id: orgId,
+      motivo: err instanceof Error ? err.message : String(err),
+    });
+    return { ok: false, resposta: fail("internal_error", "channel_session_lookup_failed", 500, { requestId }) };
+  }
+}
+
 export async function GET(): Promise<NextResponse> {
   const requestId = randomUUID();
   const r = await orgOrFail(requestId, "agent");
   if (!r.autorizado) return r.resposta;
 
-  const sessao = await metaSessionForOrg(r.orgId);
+  const conexao = await sessaoOuFalha(r.orgId, requestId);
+  if (!conexao.ok) return conexao.resposta;
+  const { sessao } = conexao;
   const admin = createAdminClient();
   const { data, error } = await admin
     .from("meta_templates")
@@ -310,7 +328,9 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
   if (!r.autorizado) return r.resposta;
   const t = (texto: string) => traduzir(texto, r.idioma);
 
-  const sessao = await metaSessionForOrg(r.orgId);
+  const conexao = await sessaoOuFalha(r.orgId, requestId);
+  if (!conexao.ok) return conexao.resposta;
+  const { sessao } = conexao;
   if (!sessao?.wabaId) {
     return fail("invalid_request", "no_meta_channel", 400, { requestId });
   }

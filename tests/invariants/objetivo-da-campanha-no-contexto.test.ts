@@ -52,7 +52,7 @@ async function campanha(nome: string, objetivo: string | null): Promise<string> 
 
 async function mensagem(
   c: Conversa,
-  m: { direcao: "inbound" | "outbound"; corpo: string; campanhaId?: string },
+  m: { direcao: "inbound" | "outbound"; corpo: string; campanhaId?: string; status?: string },
 ): Promise<void> {
   const metadata = m.campanhaId ? { source: "campaign", campaign_id: m.campanhaId } : {};
   await pool.query(
@@ -65,7 +65,7 @@ async function mensagem(
       GOV_SESSION,
       c.contato,
       m.direcao,
-      m.direcao === "inbound" ? "received" : "sent",
+      m.status ?? (m.direcao === "inbound" ? "received" : "sent"),
       m.campanhaId ? "user" : "ai",
       m.corpo,
       JSON.stringify(metadata),
@@ -154,6 +154,16 @@ describe("F4.2: objetivo da campanha no contexto do agente", () => {
     const ctx = await contexto(c);
     expect(ctx.campaign_origin).toBeUndefined();
     expect(projetarContexto(ctx)).not.toHaveProperty("origem_da_campanha");
+  });
+
+  it("a mensagem da campanha que FALHOU não abriu a conversa: a pessoa nunca a recebeu", async () => {
+    const id = await campanha("Não entregue", "Vender o plano anual");
+    const c = await novoContatoEConversa();
+    await novoAtendimento(c);
+    await mensagem(c, { direcao: "outbound", corpo: "ABERTURA", campanhaId: id, status: "failed" });
+    await mensagem(c, { direcao: "inbound", corpo: "Oi, tudo bem?" });
+
+    expect(await contexto(c)).not.toHaveProperty("campaign_origin");
   });
 
   it("conversa sem campanha: nenhum campo novo no contexto", async () => {

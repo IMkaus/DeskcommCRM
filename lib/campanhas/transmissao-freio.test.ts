@@ -25,6 +25,10 @@ const mundo = vi.hoisted(() => ({
   livroFalha: false,
   erroNoUpdateDaCampanha: null as { code: string; message: string } | null,
   erroNaListaDeExclusao: null as { message: string } | null,
+  erroNaContagem: null as { message: string } | null,
+  contagens: 0,
+  /** A partir de qual contagem o banco falha. */
+  contagemQueFalha: 1,
 }));
 
 vi.mock("@/lib/logger", () => ({ logger: { info: () => undefined, warn: () => undefined, error: () => undefined } }));
@@ -95,6 +99,7 @@ function fakeAdmin(tabelas: Record<string, Linha[]>) {
       if (tabela === "campaign_suppressions" && mundo.erroNaListaDeExclusao) {
         return { data: null, error: mundo.erroNaListaDeExclusao, count: null };
       }
+      if (soContagem && mundo.erroNaContagem && ++mundo.contagens >= mundo.contagemQueFalha) return { data: null, error: mundo.erroNaContagem, count: null };
       let linhas = (tabelas[tabela] ?? []).filter((l) => filtros.every((f) => f(l)));
       if (patch) for (const l of linhas) Object.assign(l, patch);
       if (faixa) linhas = linhas.slice(faixa[0], faixa[1] + 1);
@@ -121,6 +126,8 @@ function fakeAdmin(tabelas: Record<string, Linha[]>) {
                 if (opts?.head) soContagem = true;
                 return b;
               };
+            case "insert":
+              return (l: Linha) => ((tabelas[tabela] ??= []).push(l), b);
             case "update":
               return (p: Linha) => ((patch = p), b);
             case "eq":
@@ -242,6 +249,8 @@ beforeEach(() => {
   mundo.livroFalha = false;
   mundo.erroNoUpdateDaCampanha = null;
   mundo.erroNaListaDeExclusao = null;
+  mundo.erroNaContagem = null;
+  mundo.contagens = 0;
 });
 
 const tres = () => [
@@ -261,6 +270,10 @@ describe("o teto do número e da campanha vale para a lista inteira", () => {
     expect(r.detalhe).toBe("pausada:transmissao_acima_do_teto:3>2");
     expect(t.campaigns[0]).toMatchObject({ status: "paused", failure_code: "transmissao_acima_do_teto" });
     expect(t.campaigns[0]!.failure_detail).toBe(DETALHE_ACIMA_DO_TETO_DO_NUMERO);
+    // Parou sozinha: a Central avisa, uma vez, e aponta para a campanha.
+    const avisos = (t as Record<string, Linha[]>).agent_inbox_items ?? [];
+    expect(avisos).toHaveLength(1);
+    expect(avisos[0]).toMatchObject({ organization_id: ORG, ref_kind: "campaign", ref_id: "c1" });
     expect(chamadas.criar).toBe(0);
     expect(chamadas.adicionados).toEqual([]);
     expect(mundo.contados).toEqual([]);
@@ -835,6 +848,28 @@ describe("relatório truncado", () => {
 });
 
 // ─── Achado 6: todo mundo recusado ───────────────────────────────────────────
+
+describe("contagem que falha não encerra a campanha", () => {
+  it.each([1, 2])("⭐ o provedor terminou e o banco piscou na contagem %i: segue em andamento", async (qual) => {
+    mundo.contagemQueFalha = qual;
+    const t = mundoCom(null, [destinatario("r1", "+595981000001", "sending")], campanhaLinha({ provider_broadcast_id: "b1" }));
+    const { ops } = provedor({
+      ler: async () => ({ estado: "completed" }),
+      destinatarios: async () => ({
+        itens: [item("+595981000001", { status: "failed", codigoDoErro: "131049" })],
+        temMais: false,
+        lidos: 1,
+        total: 1,
+      }),
+    });
+    mundo.ops = ops;
+    mundo.erroNaContagem = { message: "timeout" };
+    await expect(
+      rodarCampanhaEmTransmissao(fakeAdmin(t), { ...CAMPANHA, provider_broadcast_id: "b1" }, AGORA),
+    ).rejects.toThrow(/não contad/);
+    expect(t.campaigns[0]!.status).toBe("running");
+  });
+});
 
 describe("a plataforma recusou todos", () => {
   it("a campanha falha com o motivo, em vez de «Concluída»", async () => {

@@ -84,6 +84,9 @@ export const REFERENCIAS_DE_AVISO = {
   // O botão de disparar mora na própria Central; este leva à aba Atividade, onde
   // o run mostra o que rodou e o que ficou parado. `manager`: a mesma régua da
   // tela de Webhooks e da rota que dispara.
+  // A campanha que pausou sozinha (`lib/campanhas/aviso-da-pausa.ts`). `manager`:
+  // a mesma régua da rota que abre a campanha.
+  campaign: { tabela: "campaigns", papel: "manager", rotulo: "Abrir campanha", href: (id: string) => `/app/campaigns/${id}` },
   automation_rule_run: { tabela: "automation_rule_runs", papel: "manager", rotulo: "Ver na atividade das automações", href: () => "/app/webhooks?aba=atividade" },
 } satisfies Record<string, Alvo>;
 
@@ -143,7 +146,7 @@ export const POLITICAS_DE_AVISO = {
   // é a lista de modelos do canal oficial, não a aba do parceiro. `agent`: quem
   // atende também precisa saber que o modelo que usa saiu do ar.
   channel_template_review_direct: { refs: ["channel_session"], orientacao: "Abra Modelos de mensagem: ali está o que a Meta respondeu e o que fazer agora.", geral: { papel: "agent", href: "/app/modelos", rotulo: "Ver modelos de mensagem" }, refSoEscopo: true },
-  channel_number_alert: { refs: ["channel_session"], orientacao: "Peça a quem administra para revisar a situação do número nas conexões.", geral: CONEXOES },
+  channel_number_alert: { refs: ["channel_session", "campaign"], orientacao: "Peça a quem administra para revisar a situação do número nas conexões.", geral: CONEXOES },
   // Sem `geral`, ao contrário do vizinho acima: o `canal-mudo-watcher` SEMPRE
   // nasce apontando para a conexão que ficou muda (`ref_kind: channel_session`),
   // nunca genérico — quem emite sem referência é uma ponte de canal que este
